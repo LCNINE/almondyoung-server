@@ -4,6 +4,7 @@ import { InternalKeyGuard, IS_PUBLIC_KEY } from '@app/authorization';
 import { ChannelListingController } from './channel-listing.controller';
 import { ChannelListingsInternalController } from './channel-listings-internal.controller';
 import { ChannelListingService } from './channel-listing.service';
+import { MarketQuantityService } from './market-quantity.service';
 
 /**
  * channel-adapter 의 주문 라인 식별(#674)이 부르는 리스팅 해석. 전에는 `@Public` 이었다 — 테넌트별 DB 에서 무인증 라우트는
@@ -43,7 +44,10 @@ describe('ChannelListingsInternalController', () => {
         },
       }),
     };
-    const controller = new ChannelListingsInternalController(stub as never as ChannelListingService);
+    const controller = new ChannelListingsInternalController(
+      stub as never as ChannelListingService,
+      {} as never as MarketQuantityService,
+    );
 
     it('채널 코드로 해석한 매핑을 돌려준다', async () => {
       await expect(controller.resolve(undefined, 'naver', 'item-1')).resolves.toMatchObject({
@@ -65,5 +69,18 @@ describe('ChannelListingsInternalController', () => {
       await expect(controller.resolve(undefined, 'naver', undefined)).rejects.toBeInstanceOf(BadRequestException);
       await expect(controller.resolve(undefined, undefined, 'item-1')).rejects.toBeInstanceOf(BadRequestException);
     });
+  });
+
+  it('마켓에 보낼 수량 — 아직 core 에 없는 주문을 그대로 넘기고 목록으로 감싼다', async () => {
+    const rows = [{ channelItemId: 'item-1', variantId: 'v-1', quantity: null, reason: 'MATCHING_PENDING' }];
+    const read = jest.fn().mockResolvedValue(rows);
+    const controller = new ChannelListingsInternalController(
+      {} as never as ChannelListingService,
+      { read } as never as MarketQuantityService,
+    );
+    const pendingItems = [{ channelCode: 'coupang', channelItemId: 'vendor-1', quantity: 2 }];
+
+    await expect(controller.marketQuantities({ channelCode: 'naver', pendingItems })).resolves.toEqual({ items: rows });
+    expect(read).toHaveBeenCalledWith('naver', pendingItems);
   });
 });
