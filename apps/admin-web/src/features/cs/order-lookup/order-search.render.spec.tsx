@@ -1659,6 +1659,112 @@ it('주문 검색이 권한 거절이면 기본 주문을 다시 요청하지 �
   expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1);
 });
 
+it('통합검색이 이름·연락처를 찾지 않았으면 결과가 없을 때 그렇게 알린다', async () => {
+  mockGetSalesOrders.mockResolvedValue({
+    data: [],
+    total: 0,
+    keywordScope: 'order-product',
+  });
+  showSearch(true, true);
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '가상 수령인' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await screen.findByText(
+    '받는 분·연락처로는 찾지 않았어요. 개인정보 보기 권한이 필요해요.'
+  );
+  expect(screen.queryByText(/주문번호·상품명만 찾습니다/)).toBeNull();
+});
+
+it('통합검색이 이름·연락처를 찾지 않았으면 결과가 있어도 범위를 알린다', async () => {
+  mockGetSalesOrders.mockResolvedValue({
+    data: [
+      {
+        id: 'so-1',
+        displayOrderNo: '1001',
+        channelOrderId: 'order_123',
+        salesChannel: 'medusa',
+        status: 'pending',
+        orderDate: '2026-11-27T01:00:00.000Z',
+        lines: [],
+      },
+    ],
+    total: 1,
+    keywordScope: 'order-product',
+  });
+  showSearch(true, true);
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '20261127-1001' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await screen.findByText('이 계정의 통합검색은 주문번호·상품명만 찾습니다.');
+  expect(screen.queryByText(/개인정보 보기 권한이 필요해요/)).toBeNull();
+});
+
+it('이름·연락처까지 찾았으면 검색 범위 안내를 붙이지 않는다', async () => {
+  mockGetSalesOrders.mockResolvedValue({
+    data: [],
+    total: 0,
+    keywordScope: 'full',
+  });
+  showSearch(true, true);
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '가상 수령인' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await screen.findByText(/맞는 주문이 없어요/);
+  expect(screen.queryByText(/주문번호·상품명만 찾습니다/)).toBeNull();
+  expect(screen.queryByText(/개인정보 보기 권한/)).toBeNull();
+});
+
+it.each([
+  ['receiver', '가상 수령인'],
+  ['phone', '01000000000'],
+])(
+  '%s 검색이 권한 거절이면 필요한 권한을 알리고 다시 시도를 권하지 않는다',
+  async (type, value) => {
+    mockGetSalesOrders.mockRejectedValue(
+      new CustomError({ message: 'Forbidden', statusCode: 403 })
+    );
+    showSearch(true, true);
+
+    fireEvent.change(screen.getByLabelText('찾을 기준'), {
+      target: { value: type },
+    });
+    fireEvent.change(screen.getByLabelText('검색어'), { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      '받는 분·연락처로 찾으려면 개인정보 보기 권한이 필요해요. 주문번호나 상품명으로 찾아 주세요.'
+    );
+    expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull();
+  }
+);
+
+it('받는 분 검색이 권한이 아닌 이유로 실패하면 다시 시도할 수 있다', async () => {
+  mockGetSalesOrders.mockRejectedValue(
+    new CustomError({ message: 'Unavailable', statusCode: 503 })
+  );
+  showSearch(true, true);
+
+  fireEvent.change(screen.getByLabelText('찾을 기준'), {
+    target: { value: 'receiver' },
+  });
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '가상 수령인' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await screen.findByText('주문을 찾지 못했어요.');
+  screen.getByRole('button', { name: '다시 시도' });
+});
+
 it('관리 검색의 부가 조회와 기본 조회가 모두 실패하면 두 번만 요청한다', async () => {
   mockGetSalesOrders.mockRejectedValue(
     new CustomError({ message: 'Unavailable', statusCode: 500 })

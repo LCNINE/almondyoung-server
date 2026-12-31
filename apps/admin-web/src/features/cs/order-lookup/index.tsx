@@ -65,6 +65,7 @@ import {
   CsFulfillmentWorkPanel,
   type FulfillmentWorkRequest,
 } from './cs-fulfillment-work-panel';
+import { SearchScopeNotice } from '@/components/common/search-scope-notice';
 import { OrderStatusStrip } from './order-status-strip';
 import { CsSearchWorkSummary } from './cs-search-work-summary';
 import { useReadGate } from '@/features/main/read-gate';
@@ -554,6 +555,12 @@ export function CsOrderSearch({
     enabled: search !== null,
     ...(management ? { retry: false } : {}),
   });
+  const personalSearchForbidden =
+    (search?.type === 'receiver' || search?.type === 'phone') &&
+    results.error instanceof CustomError &&
+    results.error.statusCode === 403;
+  const personalSkipped =
+    search?.type === 'all' && results.data?.keywordScope === 'order-product';
   const caseCountGate = useReadGate(['cs.inquiry.read']);
   const resultIds = results.data?.data.map((order) => order.id) ?? [];
   const caseCounts = useQuery({
@@ -1151,6 +1158,15 @@ export function CsOrderSearch({
               검색 결과 {results.data.total.toLocaleString('ko-KR')}건
             </p>
           )}
+          <SearchScopeNotice
+            active={
+              personalSkipped &&
+              !results.isError &&
+              (results.data?.data.length ?? 0) > 0
+            }
+            keyword={search?.keyword}
+            scope={results.data?.keywordScope}
+          />
           {management && search && (
             <label className="flex items-center gap-2 text-sm text-gray-700">
               표시 건수
@@ -1171,7 +1187,13 @@ export function CsOrderSearch({
             </label>
           )}
         </div>
-        {results.isError && (
+        {results.isError && personalSearchForbidden && (
+          <p role="alert" className="mt-3 text-sm text-red-700">
+            받는 분·연락처로 찾으려면 개인정보 보기 권한이 필요해요. 주문번호나
+            상품명으로 찾아 주세요.
+          </p>
+        )}
+        {results.isError && !personalSearchForbidden && (
           <div
             role="alert"
             className="mt-3 flex items-center gap-2 text-sm text-red-700"
@@ -1203,6 +1225,12 @@ export function CsOrderSearch({
                     ? '기본 조건에 맞는 주문이 없어요.'
                     : '맞는 주문이 없어요.'}
                 </p>
+                {personalSkipped && (
+                  <p className="text-gray-700">
+                    받는 분·연락처로는 찾지 않았어요. 개인정보 보기 권한이
+                    필요해요.
+                  </p>
+                )}
                 {(search?.defaultWeek ||
                   search?.unshippedOnly ||
                   search?.missingWaybillOnly) && (
