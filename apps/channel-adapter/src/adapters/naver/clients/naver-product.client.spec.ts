@@ -140,6 +140,8 @@ describe('NaverProductClient', () => {
     });
 
     it('상품 재고는 multi-update 의 STOCK 으로 보낸다', async () => {
+      reply.mockReturnValue(of({ data: { data: true } }));
+
       await client.updateProductStock('100', 4);
 
       expect(calls()).toEqual([
@@ -151,6 +153,13 @@ describe('NaverProductClient', () => {
           },
         },
       ]);
+    });
+
+    // 거절된 변경이 «보냈다»로 남으면 다시 보내지 않는다. 성공 본문은 discussions/3373.
+    it.each([{ data: false }, {}, ''])('상품 재고 응답이 %j 면 던진다', async (body) => {
+      reply.mockReturnValue(of({ data: body }));
+
+      await expect(client.updateProductStock('100', 4)).rejects.toThrow('상품 재고 변경이 받아들여지지 않았다');
     });
 
     // 품절이 아닐 때 수량을 실으면 네이버가 거절한다 (discussions/509·2156) — 품절을 풀 때만 부른다.

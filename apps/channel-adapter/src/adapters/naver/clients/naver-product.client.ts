@@ -5,6 +5,7 @@ import {
   NaverOriginProduct,
   NaverOriginProductResponseSchema,
   NaverProductSearchResponseSchema,
+  NaverProductStockResponseSchema,
 } from '../../../zods/naver/naver.product.zod';
 import { NaverAuthService } from './naver-auth.client';
 
@@ -65,13 +66,19 @@ export class NaverProductClient extends NaverApiClient {
   }
 
   async updateProductStock(originProductNo: string, stockQuantity: number): Promise<void> {
-    await this.send('PATCH', '/products/origin-products/multi-update', {
+    const response = await this.send<unknown>('PATCH', '/products/origin-products/multi-update', {
       body: {
         multiProductUpdateRequestVos: [
           { originProductNo: Number(originProductNo), multiUpdateTypes: ['STOCK'], stockQuantity },
         ],
       },
     });
+    // 200 이어도 거절일 수 있다 — 확인하지 않으면 안 바뀐 수량이 «보냈다»로 남는다.
+    if (!NaverProductStockResponseSchema.safeParse(response).success) {
+      throw new Error(
+        `네이버 상품 재고 변경이 받아들여지지 않았다: 원상품 ${originProductNo} — ${JSON.stringify(response)}`,
+      );
+    }
   }
 
   /** 품절 상품을 다시 판다. 품절이 아닐 때 수량을 실으면 네이버가 거절한다 (discussions/509·2156). */

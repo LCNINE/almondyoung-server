@@ -42,3 +42,8 @@ export const NaverProductSearchResponseSchema = z.looseObject({
     }),
   ),
 });
+
+/** 상품 재고 변경의 성공 본문 (commerce-api discussions/3373). */
+export const NaverProductStockResponseSchema = z.looseObject({
+  data: z.literal(true),
+});
