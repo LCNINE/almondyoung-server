@@ -188,6 +188,8 @@ export const orderQueryKeys = {
 
   // 정체 보드
   progressSummary: ['order-progress', 'summary'] as const,
+  progressShortage: (salesOrderId: string) =>
+    ['order-progress', 'shortage', salesOrderId] as const,
   progressOrders: (params: {
     stage: string;
     state: string;

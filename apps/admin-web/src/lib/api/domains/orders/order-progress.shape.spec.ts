@@ -15,6 +15,7 @@ import {
   isSplitQtyAllowed,
   shortageKindsText,
   splitUnreservedErrorText,
+  toOrderShortage,
   SPLIT_QTY_ERROR,
   STALL_BOARD_RESERVE_HREF,
   STALL_BOARD_AWAITING_MATCHING_HREF,
@@ -480,4 +481,28 @@ describe('정체 보드 묶음', () => {
     expect(defaultStageOf('ship', [cell('plan', 0, 0), cell('track', 0, 0)])).toBe('plan');
     expect(defaultStageOf('cs', [cell('cancel', null, 0)])).toBe('cancel_request');
   });
+});
+
+describe('toOrderShortage', () => {
+  const shortage = {
+    shipmentId: 'box-1',
+    manifestVersion: 2,
+    consolidated: false,
+    splittable: true,
+    skuKinds: 1,
+    shortSkuKinds: 1,
+    items: [{ skuId: 'sku-1', skuName: '집게', shortQty: 1, expectedArrival: null }],
+  };
+
+  it('부족과 «부족 없음»을 그대로 읽는다', () => {
+    expect(toOrderShortage({ shortage })).toEqual(shortage);
+    expect(toOrderShortage({ success: true, data: { shortage: null } })).toBeNull();
+  });
+
+  it.each([[{}], [null], [{ shortage: { ...shortage, items: [] } }]])(
+    '못 읽은 응답 %j 는 «부족 없음»이 아니라 오류다',
+    (body) => {
+      expect(() => toOrderShortage(body)).toThrow();
+    }
+  );
 });

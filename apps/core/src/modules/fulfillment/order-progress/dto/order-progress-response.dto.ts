@@ -80,6 +80,11 @@ export class ReserveShortageDto {
   items!: ReserveShortageItemDto[];
 }
 
+export class OrderReserveShortageResponseDto {
+  @ApiProperty({ nullable: true, type: ReserveShortageDto, description: '재고를 덜 잡은 상자가 없으면 null' })
+  shortage!: ReserveShortageDto | null;
+}
+
 export class OrderProgressItemDto {
   @ApiProperty() salesOrderId!: string;
   @ApiProperty({ description: 'display_order_no ?? channel_order_id' }) orderNo!: string;

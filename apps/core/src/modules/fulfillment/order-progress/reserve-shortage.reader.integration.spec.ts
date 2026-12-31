@@ -339,6 +339,28 @@ describeIfDb('ReserveShortageReader (PostgreSQL integration)', () => {
   }
 
   // 입점사 상자는 «덜 예약된 상자»가 아니다(K3 PR4, N5) — 나눠 보내기 대상도, 부족 품목도 아니다
+  it('배정에서 뺀 상자가 더 오래됐어도 기다리는 상자가 대표다. 뺀 상자뿐이면 그 상자다', async () => {
+    await rollback(async (tx, reader) => {
+      const w = await f.seedWorld(tx);
+      const s = await seedSku(tx, w, '클립');
+      const { order, foId } = await seedOrderFo(tx, w);
+      const held = await seedBoxOf(tx, w, [{ order, foId, skuId: s, qty: 2, reserved: 0 }], {
+        openedAt: new Date('2026-10-01T00:00:00Z'),
+      });
+      await tx.execute(sql`
+        UPDATE fulfillment_order_items SET allocation_tier = 'hold'
+         WHERE id IN (SELECT fulfillment_order_item_id FROM shipment_lines WHERE shipment_id = ${held.shipmentId}::uuid)
+      `);
+      const read = async () => (await reader.forOrders([order.salesOrderId], tx)).get(order.salesOrderId)?.shipmentId;
+      expect(await read()).toBe(held.shipmentId);
+
+      const waiting = await seedBoxOf(tx, w, [{ order, foId, skuId: s, qty: 3, reserved: 1 }], {
+        openedAt: new Date('2026-10-02T00:00:00Z'),
+      });
+      expect(await read()).toBe(waiting.shipmentId);
+    });
+  });
+
   it('입점사 draft 상자만 있는 주문은 맵에 없다', async () => {
     await rollback(async (tx, reader) => {
       const w = await f.seedWorld(tx);
@@ -362,6 +384,38 @@ describeIfDb('ReserveShortageReader (PostgreSQL integration)', () => {
       const got = (await reader.forOrders([order.salesOrderId], tx)).get(order.salesOrderId);
       expect(got).toMatchObject({ shipmentId: wh.shipmentId, skuKinds: 1, shortSkuKinds: 1, splittable: true });
       expect(got?.items.map((i) => [i.skuId, i.shortQty])).toEqual([[whSku, 1]]);
+    });
+  });
+
+  it('서비스: 주문 하나의 부족을 읽고, 덜 잡힌 상자가 없으면 null 을 준다', async () => {
+    await rollback(async (tx, reader) => {
+      const dbs = makeDbService(db);
+      const service = new OrderProgressService(
+        new OrderProgressReader(dbs),
+        reader,
+        new OrderCsReader(dbs),
+        new OrderAllocationTierReader(dbs),
+      );
+      const w = await f.seedWorld(tx);
+      const s = await seedSku(tx, w, '클립');
+      const short = await seedOrderFo(tx, w);
+      const box = await seedBoxOf(tx, w, [{ order: short.order, foId: short.foId, skuId: s, qty: 5, reserved: 2 }]);
+      await seedPoLine(tx, w, s, { expectedArrival: '2026-10-25' });
+      const full = await seedOrderFo(tx, w);
+      await seedBoxOf(tx, w, [{ order: full.order, foId: full.foId, skuId: s, qty: 1, reserved: 1 }]);
+
+      expect(await service.reserveShortage(short.order.salesOrderId, tx)).toEqual({
+        shortage: {
+          shipmentId: box.shipmentId,
+          manifestVersion: 1,
+          consolidated: false,
+          splittable: true,
+          skuKinds: 1,
+          shortSkuKinds: 1,
+          items: [{ skuId: s, skuName: '클립', shortQty: 3, expectedArrival: '2026-10-25' }],
+        },
+      });
+      expect(await service.reserveShortage(full.order.salesOrderId, tx)).toEqual({ shortage: null });
     });
   });
 

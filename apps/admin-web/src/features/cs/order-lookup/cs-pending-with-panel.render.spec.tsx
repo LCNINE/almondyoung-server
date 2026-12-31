@@ -100,6 +100,9 @@ jest.mock('@/features/order/one-order-direct/direct-delivery-dialog', () => ({
   DirectDeliveryDialog: () => null,
 }));
 jest.mock('./cs-ship-hold-dialog', () => ({ CsShipHoldDialog: () => null }));
+jest.mock('./order-shortage-notice', () => ({
+  OrderShortageNotice: () => null,
+}));
 jest.mock('sonner', () => ({
   toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() },
 }));

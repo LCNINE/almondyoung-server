@@ -231,6 +231,19 @@ jest.mock('./cs-ship-hold-dialog', () => ({
   },
 }));
 
+jest.mock('./order-shortage-notice', () => ({
+  OrderShortageNotice: (props: {
+    orderId: string;
+    fulfillmentOrderId: string;
+    boxes: { id: string }[];
+  }) => (
+    <div>
+      부족 안내 {props.orderId} {props.fulfillmentOrderId}{' '}
+      {props.boxes.map((b) => b.id).join(',')}
+    </div>
+  ),
+}));
+
 Element.prototype.hasPointerCapture = () => false;
 Element.prototype.scrollIntoView = () => {};
 
@@ -1805,4 +1818,26 @@ it('살아 있는 새 상자의 판정이 빠지면 숨기지 않고 다시 확�
     screen.getByRole('button', { name: '작업 가능 여부 다시 확인' })
   );
   expect(retry).toHaveBeenCalledTimes(1);
+});
+
+it('CS 작업대에서만 살아 있는 상자의 부족 안내를 잇는다', () => {
+  const { rerender } = render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      onSelectFulfillment={jest.fn()}
+    />
+  );
+  expect(screen.getByText('부족 안내 so-1 fo-1 aaaaaaaa-1111')).toBeTruthy();
+
+  rerender(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      variant="list"
+    />
+  );
+  expect(screen.queryByText(/부족 안내/)).toBeNull();
 });

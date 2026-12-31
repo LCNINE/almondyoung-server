@@ -49,6 +49,7 @@ import type { ShipmentAdminSummary } from '@/lib/types/dto/fulfillment';
 import { canStartFulfillmentWork } from './fulfillment-work-policy';
 import type { OrderActionReadinessView } from './order-action-readiness.client';
 import { readinessReason } from './order-action-readiness-copy';
+import { OrderShortageNotice } from './order-shortage-notice';
 
 // 이력 창은 주문 이력 표 모듈에 있다 — 누를 때만 불러온다
 const BusinessTimelineModal = dynamic(
@@ -742,6 +743,15 @@ function ShipmentLines({
             </li>
           ))}
         </ul>
+      )}
+      {onSelectFulfillment && !isPending && !isError && (
+        <OrderShortageNotice
+          key={orderId}
+          orderId={orderId}
+          fulfillmentOrderId={fo.id}
+          boxes={boxes}
+          onReloadBoxes={() => void refetch()}
+        />
       )}
       <AllocationTierDialog
         target={visibleTiering?.target ?? null}
