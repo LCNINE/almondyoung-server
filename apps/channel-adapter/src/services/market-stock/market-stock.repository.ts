@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, inArray, lt, notInArray, or, sql, sum } from 'drizzle-orm';
+import { and, eq, inArray, lt, lte, notInArray, or, sql, sum } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import type { SalesChannel } from '@packages/event-contracts/streams';
 import { channelAdapterSchema, marketStockItems, marketUnsettledOrderLines, wmsOrderMappings } from '../../schema';
@@ -10,6 +10,8 @@ export type UnsettledLine = { channelItemId: string; quantity: number };
 
 /** 한 문장에 싣는 행 수. postgres 는 바인딩 값을 65,535개까지만 받는다. */
 const ROWS_PER_STATEMENT = 1_000;
+
+const NO_FAILURE = { failureCount: 0, lastError: null, nextAttemptAt: null };
 
 /** 마켓에 보낼 재고의 저장소 (#1246) — 아직 core 에 없는 마켓 주문 줄과 상품별 전송 기록. */
 @Injectable()
@@ -121,6 +123,7 @@ export class MarketStockRepository {
     return new Set(rows.map((row) => row.externalOrderId));
   }
 
+  /** 원상품번호를 새로 배우면 실패 기록을 비운다 — «원상품번호 모름»으로 미뤄 둔 상품이 바로 나간다. */
   async rememberParents(channel: SalesChannel, parents: ReadonlyMap<string, string>): Promise<void> {
     const table = marketStockItems;
     const rows = [...parents].map(([channelItemId, parentProductId]) => ({ channel, channelItemId, parentProductId }));
@@ -130,7 +133,7 @@ export class MarketStockRepository {
         .values(batch)
         .onConflictDoUpdate({
           target: [table.channel, table.channelItemId],
-          set: { parentProductId: sql`excluded.parent_product_id`, updatedAt: sql`now()` },
+          set: { parentProductId: sql`excluded.parent_product_id`, ...NO_FAILURE, updatedAt: sql`now()` },
           setWhere: sql`${table.parentProductId} is distinct from excluded.parent_product_id`,
         });
     }
@@ -150,7 +153,70 @@ export class MarketStockRepository {
         .values(batch)
         .onConflictDoUpdate({
           target: [table.channel, table.channelItemId],
-          set: { resendRequestedAt: at, updatedAt: sql`now()` },
+          // 전송 직전에 세우는 표시(옛 시각)가 그사이 수집이 세운 표시를 덮지 않게 늦은 쪽을 남긴다.
+          set: {
+            resendRequestedAt: sql`greatest(${table.resendRequestedAt}, excluded.resend_requested_at)`,
+            updatedAt: sql`now()`,
+          },
+        });
+    }
+  }
+
+  /** `readAt` 은 보낸 수량을 계산하려고 읽은 때다. 그 뒤에 선 표시는 그 수량에 담기지 않았으므로 남긴다. */
+  async markSent(
+    channel: SalesChannel,
+    sends: readonly { channelItemId: string; quantity: number }[],
+    { readAt, sentAt }: { readAt: Date; sentAt: Date },
+  ): Promise<void> {
+    const table = marketStockItems;
+    const rows = sends.map(({ channelItemId, quantity }) => ({
+      channel,
+      channelItemId,
+      lastSentQuantity: quantity,
+      lastSentAt: sentAt,
+    }));
+    for (const batch of batchesOf(rows)) {
+      await this.dbService.db
+        .insert(table)
+        .values(batch)
+        .onConflictDoUpdate({
+          target: [table.channel, table.channelItemId],
+          set: {
+            lastSentQuantity: sql`excluded.last_sent_quantity`,
+            lastSentAt: sentAt,
+            resendRequestedAt: sql`case when ${lte(table.resendRequestedAt, readAt)} then null else ${table.resendRequestedAt} end`,
+            ...NO_FAILURE,
+            updatedAt: sql`now()`,
+          },
+        });
+    }
+  }
+
+  /** 보낸 기록과 다시 보낼 표시는 건드리지 않는다. */
+  async markFailed(
+    channel: SalesChannel,
+    failures: readonly { channelItemId: string; error: string; failureCount: number; nextAttemptAt: Date }[],
+  ): Promise<void> {
+    const table = marketStockItems;
+    const rows = failures.map(({ channelItemId, error, failureCount, nextAttemptAt }) => ({
+      channel,
+      channelItemId,
+      lastError: error,
+      failureCount,
+      nextAttemptAt,
+    }));
+    for (const batch of batchesOf(rows)) {
+      await this.dbService.db
+        .insert(table)
+        .values(batch)
+        .onConflictDoUpdate({
+          target: [table.channel, table.channelItemId],
+          set: {
+            lastError: sql`excluded.last_error`,
+            failureCount: sql`excluded.failure_count`,
+            nextAttemptAt: sql`excluded.next_attempt_at`,
+            updatedAt: sql`now()`,
+          },
         });
     }
   }
