@@ -32,8 +32,9 @@ import { OrderProcessingStageError, errorMessage } from './order-processing-stag
  */
 export class TranslatingOrderProvider implements ChannelOrderProvider {
   readonly channel: SalesChannel;
-  /** source 가 구현할 때만 생긴다 — 없는 채널(Medusa·네이버)에서는 `undefined` 라 오케스트레이터가 부르지 않는다. */
+  /** source 가 구현할 때만 생긴다 — 없는 채널(Medusa)에서는 `undefined` 라 오케스트레이터가 부르지 않는다. */
   readonly acknowledgeCollected?: (externalOrderIds: string[]) => Promise<void>;
+  readonly listUnacknowledged?: () => Promise<string[]>;
 
   constructor(
     protected readonly source: ChannelOrderSource,
@@ -42,6 +43,7 @@ export class TranslatingOrderProvider implements ChannelOrderProvider {
     this.channel = source.channel;
     if (isAcknowledgingSource(source)) {
       this.acknowledgeCollected = (externalOrderIds) => source.acknowledgeCollected(externalOrderIds);
+      this.listUnacknowledged = source.listUnacknowledged?.bind(source);
     }
   }
 

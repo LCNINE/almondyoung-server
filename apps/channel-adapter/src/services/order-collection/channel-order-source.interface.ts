@@ -208,12 +208,16 @@ export function isWindowedSource(source: ChannelOrderSource): source is Windowed
 }
 
 /**
- * 수집이 커밋된 주문을 채널 쪽에서 «접수됨» 상태로 넘기는 source (쿠팡 결제완료 → 상품준비중, 스펙 §3 결정 1).
- * 오케스트레이터가 항목 루프 뒤에 한 번 부른다. 실패는 주기를 바꾸지 않는다 — 그 주문은 채널에 결제완료로 남아
- * 다음 주기가 다시 넘긴다. Medusa·네이버는 구현하지 않는다.
+ * 수집이 커밋된 주문을 채널 쪽에서 «접수됨» 상태로 넘기는 source (쿠팡 결제완료 → 상품준비중, 네이버 발주확인).
+ * 오케스트레이터가 항목 루프 뒤에 한 번 부른다. 실패는 주기를 바꾸지 않고 다음 주기가 다시 넘긴다. Medusa 는 구현하지 않는다.
  */
 export interface AcknowledgingChannelOrderSource extends ChannelOrderSource {
   acknowledgeCollected(externalOrderIds: string[]): Promise<void>;
+  /**
+   * 채널에 아직 접수되지 않은 채 남은 주문번호. 접수에 실패한 주문이 다음 조회에 저절로 다시 나오지 않는 채널만 구현한다
+   * (네이버 변경 피드. 쿠팡은 결제완료 목록을 매번 훑어 필요 없다). 우리가 수집하지 않은 주문도 섞여 있다.
+   */
+  listUnacknowledged?(): Promise<string[]>;
 }
 
 export function isAcknowledgingSource(source: ChannelOrderSource): source is AcknowledgingChannelOrderSource {

@@ -408,13 +408,13 @@ export class NaverSmartstoreAdapter implements ChannelAdapter {
       // 2. API 호출 (naverOrderClient 사용)
       const response = await this.naverOrderClient.confirmOrders(validatedCommand.productOrderIds);
 
-      console.log(
-        `✅ 네이버 발주확인 완료: 성공 ${response.data?.successProductOrderIds?.length || 0}건, 실패 ${response.data?.failProductOrderInfos?.length || 0}건`,
-      );
+      const confirmed = (response.data?.successProductOrderInfos ?? []).map((info) => info.productOrderId);
+      const rejected = response.data?.failProductOrderInfos ?? [];
+      console.log(`✅ 네이버 발주확인 완료: 성공 ${confirmed.length}건, 실패 ${rejected.length}건`);
 
       // 3. 네이버 응답을 내부 표준 데이터로 변환
       return this.transformNaverResponseToInternalResult(
-        response,
+        { ...response, data: { successProductOrderIds: confirmed, failProductOrderInfos: rejected } },
         'order.confirm',
         validatedCommand.productOrderIds.length,
       );

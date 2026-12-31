@@ -4,8 +4,7 @@
  */
 process.env.COUPANG_READ_ONLY = 'true';
 
-import { execFileSync } from 'child_process';
-import { mkdirSync, realpathSync, writeFileSync } from 'fs';
+import { mkdirSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { HttpService } from '@nestjs/axios';
 import axios from 'axios';
@@ -16,24 +15,13 @@ import {
   CoupangOrderSheetReader,
   CoupangOrderSource,
 } from '../../../apps/channel-adapter/src/services/order-collection/coupang-order.source';
-import { isInsideRepo, realpathLoose } from './repo-guard';
+import { assertOutsideRepo } from './repo-guard';
 import { parseCoupangOrderSheet } from '../../../apps/channel-adapter/src/services/order-collection/coupang-order-fields';
 import { summarizeOrders } from './report';
 
 function argValue(name: string): string | undefined {
   const prefix = `--${name}=`;
   return process.argv.find((arg) => arg.startsWith(prefix))?.slice(prefix.length);
-}
-
-function assertOutsideRepo(out: string): void {
-  // 프로세스 cwd 가 아니라 이 스크립트가 있는 디렉터리의 레포를 기준으로 한다.
-  const top = realpathSync(
-    execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: __dirname, encoding: 'utf8' }).trim(),
-  );
-  if (isInsideRepo(top, realpathLoose(out))) {
-    console.error('--out 이 레포 안이다. 원 응답에는 실제 고객 정보가 들어 있어 레포 밖에만 쓴다.');
-    process.exit(2);
-  }
 }
 
 /** 받은 응답을 바로 파일로 쓴다 — 도중에 throw 해도 그때까지 받은 것은 남는다. */

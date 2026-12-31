@@ -1,40 +1,109 @@
 import { Logger } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
+import { firstValueFrom } from 'rxjs';
+import { naverThrottle } from './naver-throttle';
 
+const DEFAULT_API_ENDPOINT = 'https://api.commerce.naver.com/external/v1';
+/** 요청 하나의 상한. axios 기본(0)은 영원히 기다려 폴링 주기가 겹쳐 쌓인다. */
+const REQUEST_TIMEOUT_MS = 30_000;
+const MAX_RATE_LIMIT_RETRIES = 2;
+
+export type NaverMethod = 'GET' | 'POST' | 'PUT';
+
+export interface NaverRequestOptions {
+  params?: Record<string, unknown>;
+  body?: unknown;
+  headers?: Record<string, string>;
+}
+
+export const NAVER_TOKEN_PATH = '/oauth2/token';
 /**
- * 네이버 API 클라이언트들의 기본 클래스.
- * 공통 로직 (Logger, HttpService, BaseUrl)을 처리합니다.
+ * `NAVER_READ_ONLY=true` 에서도 보내는 POST. 네이버는 주문 상세 조회도 POST 라 메서드로는 읽기·쓰기를 못 가른다.
+ * 네이버에는 조회 전용 권한이 없어 이 목록이 유일한 차단이다 — 읽기만 하는 주소만 넣는다.
  */
+const READ_ONLY_POST_PATHS: ReadonlySet<string> = new Set([NAVER_TOKEN_PATH, '/pay-order/seller/product-orders/query']);
+
+/** 네이버 호출의 단일 통로 — 읽기 전용 검사 → 속도 제한 → 전송 → 429 재시도. */
 export abstract class NaverBaseClient {
   protected readonly logger: Logger;
-  protected readonly apiBaseUrl: string;
 
-  /**
-   * @param http NestJS HttpService
-   * @param loggerName 이 클라이언트를 상속받는 클래스의 이름 (Logger 컨텍스트용)
-   */
   constructor(
     protected readonly http: HttpService,
     loggerName: string,
   ) {
-    // 자식 클래스의 이름을 받아 Logger를 생성합니다.
     this.logger = new Logger(loggerName);
-    this.apiBaseUrl = this.getApiBaseUrl();
   }
 
-  /**
-   * API Base URL을 환경에 따라 결정합니다.
-   * (기존 NaverCommerceApiService.getApiBaseUrl() 로직과 동일)
-   */
-  private getApiBaseUrl(): string {
-    // Mock 서버 사용 시
-    if (process.env.NAVER_USE_MOCK_SERVER === 'true') {
-      const mockUrl = process.env.ADAPTER_MOCK_BASE_URL || 'http://localhost:3001';
-      this.logger.log(`🔧 네이버 Mock 서버 사용: ${mockUrl}`);
-      return `${mockUrl}/naver`;
+  protected get usesMockServer(): boolean {
+    return process.env.NAVER_USE_MOCK_SERVER === 'true';
+  }
+
+  private get apiBaseUrl(): string {
+    if (this.usesMockServer) return `${process.env.ADAPTER_MOCK_BASE_URL || 'http://localhost:3001'}/naver`;
+    return process.env.NAVER_API_ENDPOINT || DEFAULT_API_ENDPOINT;
+  }
+
+  /** HTTP 오류는 네이버의 code·message 를 메시지에, 원래 `response` 를 속성에 싣고 throw 한다. */
+  protected async request<T>(method: NaverMethod, path: string, options: NaverRequestOptions = {}): Promise<T> {
+    if (process.env.NAVER_READ_ONLY === 'true' && method !== 'GET' && !READ_ONLY_POST_PATHS.has(path)) {
+      throw new Error(`NAVER_READ_ONLY: ${method} ${path} 차단`);
     }
 
-    // 실제 네이버 API 사용
-    return process.env.NAVER_API_ENDPOINT || '';
+    for (let attempt = 1; ; attempt++) {
+      await naverThrottle.acquire(apiKeyOf(method, path));
+      try {
+        const response = await firstValueFrom(
+          this.http.request<T>({
+            method,
+            url: `${this.apiBaseUrl}${path}`,
+            params: options.params,
+            data: options.body,
+            headers: options.headers,
+            timeout: REQUEST_TIMEOUT_MS,
+          }),
+        );
+        return response.data;
+      } catch (error) {
+        const response = responseOf(error);
+        if (response?.status === 429 && attempt <= MAX_RATE_LIMIT_RETRIES) {
+          await naverThrottle.backoff(attempt);
+          continue;
+        }
+        // axios 오류를 `cause` 로 달지 않는다 — 요청 헤더의 토큰이 로그로 샐 수 있다.
+        throw Object.assign(
+          new Error(failureMessage(error, response, `${method} ${path}`)),
+          response ? { response, status: response.status } : {},
+        );
+      }
+    }
   }
+}
+
+/** 주소 안의 번호를 지워 같은 API 끼리 한도를 나눠 쓴다. */
+function apiKeyOf(method: NaverMethod, path: string): string {
+  return `${method} ${path.replace(/\/\d[^/]*(?=\/|$)/g, '/:id')}`;
+}
+
+interface NaverErrorResponse {
+  status: number;
+  data?: unknown;
+}
+
+function responseOf(error: unknown): NaverErrorResponse | undefined {
+  if (typeof error !== 'object' || error === null || !('response' in error)) return undefined;
+  const { response } = error;
+  if (typeof response !== 'object' || response === null || !('status' in response)) return undefined;
+  if (typeof response.status !== 'number') return undefined;
+  return { status: response.status, ...('data' in response ? { data: response.data } : {}) };
+}
+
+/** `traceId` 는 네이버에 문의할 때 필요하다. */
+function failureMessage(error: unknown, response: NaverErrorResponse | undefined, call: string): string {
+  if (!response) return `네이버 네트워크: ${call} — ${error instanceof Error ? error.message : String(error)}`;
+  const body = typeof response.data === 'object' && response.data !== null ? response.data : {};
+  const detail = ['code', 'message', 'traceId']
+    .map((key) => Object.entries(body).find(([name]) => name === key)?.[1])
+    .filter((value) => typeof value === 'string')
+    .join(' ');
+  return `네이버 ${response.status}: ${call}${detail ? ` — ${detail}` : ''}`;
 }

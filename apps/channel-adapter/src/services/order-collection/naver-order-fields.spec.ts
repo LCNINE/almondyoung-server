@@ -11,6 +11,7 @@ const raw = {
     productOrderId: '2026081900001',
     productOrderStatus: 'PAYED',
     productId: '13700000002',
+    itemNo: '40000000001',
     productName: '아몬드영 세럼',
     quantity: 2,
     unitPrice: 12000,
@@ -30,7 +31,8 @@ describe('parseNaverProductOrderInfo', () => {
     const parsed = parseNaverProductOrderInfo(raw);
     expect(parsed.orderId).toBe('2026081900000');
     expect(parsed.productOrderId).toBe('2026081900001');
-    expect(parsed.channelProductId).toBe('13700000002');
+    // 조회 키는 상품이 아니라 옵션이다 — 같은 상품의 옵션이 서로 다른 품목을 가리킨다 (discussions/3595).
+    expect(parsed.channelProductId).toBe('40000000001');
     expect(parsed.quantity).toBe(2);
     expect(parsed.shippingAddress.postalCode).toBe('06236');
   });
@@ -40,10 +42,12 @@ describe('parseNaverProductOrderInfo', () => {
   });
 
   it('필수 식별자가 없으면 throw 한다 — 조용히 넘기지 않는다', () => {
-    expect(() => parseNaverProductOrderInfo({ ...raw, productOrder: { ...raw.productOrder, productOrderId: undefined } })).toThrow();
+    expect(() =>
+      parseNaverProductOrderInfo({ ...raw, productOrder: { ...raw.productOrder, productOrderId: undefined } }),
+    ).toThrow();
   });
 
-  // 클레임 칸은 공식 Q&A(commerce-api discussions/1773) 기준 추정 이름이다 — shadow 점검 전까지 선택 칸.
+  // 클레임 칸은 공식 Q&A(commerce-api discussions/1773·3300) 기준이다. 클레임이 없는 주문에는 오지 않는다.
   it('클레임 식별·종류·현재 클레임의 취소 요청 수량을 읽는다', () => {
     const parsed = parseNaverProductOrderInfo({
       ...raw,
@@ -65,18 +69,14 @@ describe('parseNaverProductOrderInfo', () => {
     expect(parsed).not.toHaveProperty('claimId');
     expect(parsed).not.toHaveProperty('claimType');
     expect(parsed).not.toHaveProperty('cancelClaimQuantity');
-    expect(() =>
-      parseNaverProductOrderInfo({ ...raw, currentClaim: { cancel: null } }),
-    ).not.toThrow();
+    expect(() => parseNaverProductOrderInfo({ ...raw, currentClaim: { cancel: null } })).not.toThrow();
     expect(() =>
       parseNaverProductOrderInfo({ ...raw, currentClaim: { cancel: { requestQuantity: null } } }),
     ).not.toThrow();
   });
 
   it('클레임 수량이 있는데 모양이 틀리면 throw 한다 — 틀린 수량으로 조용히 취소하지 않는다', () => {
-    expect(() =>
-      parseNaverProductOrderInfo({ ...raw, currentClaim: { cancel: { requestQuantity: '1' } } }),
-    ).toThrow();
+    expect(() => parseNaverProductOrderInfo({ ...raw, currentClaim: { cancel: { requestQuantity: '1' } } })).toThrow();
   });
 
   it('클레임 식별이 숫자로 와도 문자열로 받는다', () => {
@@ -93,6 +93,74 @@ describe('parseNaverProductOrderInfo', () => {
   });
 
   it('unitPrice 누락 시 throw 한다 — 매출이 0 으로 조용히 기록되는 회복 불가 사태를 방지한다', () => {
-    expect(() => parseNaverProductOrderInfo({ ...raw, productOrder: { ...raw.productOrder, unitPrice: undefined } })).toThrow();
+    expect(() =>
+      parseNaverProductOrderInfo({ ...raw, productOrder: { ...raw.productOrder, unitPrice: undefined } }),
+    ).toThrow();
+  });
+
+  const withProductOrder = (overrides: Record<string, unknown>) => ({
+    ...raw,
+    productOrder: { ...raw.productOrder, ...overrides },
+  });
+
+  it('itemNo 가 없으면 throw 한다 — 상품번호로 짐작하면 다른 옵션이 나간다', () => {
+    expect(() => parseNaverProductOrderInfo(withProductOrder({ itemNo: undefined }))).toThrow(/itemNo/);
+  });
+
+  it('옵션명을 상품명 뒤에 붙인다 — 미매핑 화면에서 어느 옵션인지 보여야 한다', () => {
+    expect(parseNaverProductOrderInfo(withProductOrder({ productOption: '색상: 블랙' })).productName).toBe(
+      '아몬드영 세럼 (색상: 블랙)',
+    );
+    expect(parseNaverProductOrderInfo(raw).productName).toBe('아몬드영 세럼');
+  });
+
+  it('줄 수량·금액은 주문 시점 값이다 — 제거 예고된 칸이 빠져도 읽는다', () => {
+    const parsed = parseNaverProductOrderInfo(
+      withProductOrder({
+        quantity: undefined,
+        totalPaymentAmount: undefined,
+        initialQuantity: 3,
+        remainQuantity: 1,
+        initialPaymentAmount: 33000,
+      }),
+    );
+    expect(parsed).toMatchObject({ quantity: 3, remainQuantity: 1, lineTotal: 33000 });
+  });
+
+  it('수량 칸이 하나도 없으면 throw 한다', () => {
+    expect(() => parseNaverProductOrderInfo(withProductOrder({ quantity: undefined }))).toThrow(/initialQuantity/);
+  });
+
+  it('배송 메모를 읽는다. 빈 메모는 두지 않는다', () => {
+    expect(
+      parseNaverProductOrderInfo(withProductOrder({ shippingMemo: ' 문 앞에 놓아 주세요 ' })).shippingAddress
+        .deliveryNote,
+    ).toBe('문 앞에 놓아 주세요');
+    expect(parseNaverProductOrderInfo(withProductOrder({ shippingMemo: ' ' })).shippingAddress).not.toHaveProperty(
+      'deliveryNote',
+    );
+  });
+
+  it('수락 전 선물하기 주문은 배송지가 null 이어도 읽는다', () => {
+    const parsed = parseNaverProductOrderInfo(
+      withProductOrder({ giftReceivingStatus: 'WAIT_FOR_RECEIVING', shippingAddress: null }),
+    );
+    expect(parsed.awaitingGiftAcceptance).toBe(true);
+    expect(
+      parseNaverProductOrderInfo(withProductOrder({ giftReceivingStatus: 'RECEIVED' })).awaitingGiftAcceptance,
+    ).toBe(false);
+  });
+
+  it('배송비는 지역 추가분을 더하고 할인을 뺀 값이고 묶음배송 번호를 함께 돌려준다', () => {
+    expect(
+      parseNaverProductOrderInfo(
+        withProductOrder({
+          packageNumber: 'pkg-1',
+          deliveryFeeAmount: 3000,
+          sectionDeliveryFee: 5000,
+          deliveryDiscountAmount: 1000,
+        }),
+      ),
+    ).toMatchObject({ packageNumber: 'pkg-1', shippingFee: 7000 });
   });
 });
