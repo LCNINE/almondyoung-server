@@ -75,6 +75,7 @@ async function readCapState(container: any, cartId: string): Promise<CapState | 
         promotion_id: adjustment.promotion_id,
         amount: Number(adjustment.amount),
         item_id: item.id,
+        line_id: item.id,
       });
     }
   }
@@ -87,6 +88,7 @@ async function readCapState(container: any, cartId: string): Promise<CapState | 
         promotion_id: adjustment.promotion_id,
         amount: Number(adjustment.amount),
         shipping_method_id: shippingMethod.id,
+        line_id: shippingMethod.id,
       });
     }
   }

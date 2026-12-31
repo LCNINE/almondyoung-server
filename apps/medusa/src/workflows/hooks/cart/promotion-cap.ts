@@ -13,6 +13,8 @@ export interface CappableAdjustment {
   id: string;
   promotion_id?: string | null;
   amount: number;
+  /** 할인이 붙은 상품 줄·배송수단. 쿠폰이 겹칠 때 한 줄의 할인이 그 금액을 넘지 않게 한다. */
+  line_id?: string;
 }
 
 /** 되써야 하는 adjustment 만. 안 바뀌는 것은 담기지 않는다. */
@@ -65,20 +67,33 @@ export function planPromotionCap(
   adjustments: readonly CappableAdjustment[],
   capByPromotionId: ReadonlyMap<string, number>,
 ): CapWriteback[] {
-  const writebacks: CapWriteback[] = [];
-
-  for (const [promotionId, group] of groupByPromotion(adjustments)) {
+  const plans = [...groupByPromotion(adjustments)].map(([promotionId, group]) => {
     const cap = validCap(capByPromotionId.get(promotionId)) ?? Infinity;
     const total = sumAmount(group);
-    const target = floorWon(Math.min(total, cap));
-    if (total === target && group.every(({ amount }) => Number.isInteger(amount))) continue;
-
     const shares = group.map((adjustment) => {
       const exact = total > cap ? (adjustment.amount * cap) / total : adjustment.amount;
-      const floored = floorWon(exact);
-      return { adjustment, floored, fraction: exact - floored };
+      const floored = Math.floor(exact);
+      return { adjustment, line: adjustment.line_id ?? adjustment.id, exact, floored, fraction: exact - floored };
     });
+    return { target: floorWon(Math.min(total, cap)), shares };
+  });
 
+  // 줄마다 더 얹을 수 있는 금액. 쿠폰들이 같은 줄에 1원씩 얹어 상품 금액을 넘기는 것을 막는다.
+  const exactByLine = new Map<string, number>();
+  const flooredByLine = new Map<string, number>();
+  for (const { line, exact, floored } of plans.flatMap(({ shares }) => shares)) {
+    exactByLine.set(line, (exactByLine.get(line) ?? 0) + exact);
+    flooredByLine.set(line, (flooredByLine.get(line) ?? 0) + floored);
+  }
+  const roomByLine = new Map(
+    [...exactByLine].map(([line, exact]) => [
+      line,
+      Math.ceil(Number(exact.toFixed(6))) - (flooredByLine.get(line) ?? 0),
+    ]),
+  );
+
+  const writebacks: CapWriteback[] = [];
+  for (const { target, shares } of plans) {
     shares.sort(
       (a, b) =>
         b.fraction - a.fraction ||
@@ -87,12 +102,14 @@ export function planPromotionCap(
     );
 
     let remainder = target - shares.reduce((sum, share) => sum + share.floored, 0);
-    for (const share of shares) {
-      const bonus = remainder > 0 ? 1 : 0;
+    for (const { adjustment, line, floored } of shares) {
+      const room = roomByLine.get(line) ?? 0;
+      const bonus = remainder > 0 && room > 0 ? 1 : 0;
       remainder -= bonus;
-      const next = share.floored + bonus;
-      if (next !== share.adjustment.amount) {
-        writebacks.push({ id: share.adjustment.id, amount: next });
+      roomByLine.set(line, room - bonus);
+      const next = floored + bonus;
+      if (next !== adjustment.amount) {
+        writebacks.push({ id: adjustment.id, amount: next });
       }
     }
   }

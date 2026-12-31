@@ -164,6 +164,27 @@ describe('planPromotionCap: 할인 합계의 원 미만을 버린다', () => {
     ]);
     expect(planPromotionCap(plan.map((p, i) => ({ ...adjustments[i], ...p })), caps([]))).toEqual([]);
   });
+
+  it('쿠폰이 겹쳐도 한 상품의 할인이 상품 금액을 넘지 않는다', () => {
+    // 1,000원 상품 두 개에 쿠폰 둘이 겹쳐 전액 할인된 상태
+    const adjustments = [
+      { id: 'a1', promotion_id: 'promo_1', line_id: 'a', amount: 499.5 },
+      { id: 'b1', promotion_id: 'promo_1', line_id: 'b', amount: 499.5 },
+      { id: 'a2', promotion_id: 'promo_2', line_id: 'a', amount: 500.5 },
+      { id: 'b2', promotion_id: 'promo_2', line_id: 'b', amount: 500.5 },
+    ];
+    const amounts = new Map(planPromotionCap(adjustments, caps([])).map((p) => [p.id, p.amount]));
+    expect(amounts.get('a1')! + amounts.get('a2')!).toBe(1000);
+    expect(amounts.get('b1')! + amounts.get('b2')!).toBe(1000);
+  });
+
+  it('정수에 아주 가까운 할인이 여럿이어도 합계보다 더 할인하지 않는다', () => {
+    const plan = planPromotionCap(
+      ['a', 'b'].map((id) => ({ id, promotion_id: 'promo_1', amount: 36.9999996 })),
+      caps([]),
+    );
+    expect(sum(plan)).toBe(73);
+  });
 });
 
 describe('findCapViolations — 백스톱이 묻는 질문', () => {
