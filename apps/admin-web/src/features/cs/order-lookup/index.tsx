@@ -2814,7 +2814,13 @@ function CsOrderLookupInner({
           {management && (
             <div className="min-w-0">
               <OrderActionChoices
+                key={order.id}
                 status={order.status}
+                returnTarget={{
+                  medusaOrderId,
+                  status: order.status,
+                  phase: toShipmentPhase(order.shipmentPhase),
+                }}
                 hasLines={lines.length > 0}
                 readiness={readiness}
                 onSelect={(action, opener) => {
