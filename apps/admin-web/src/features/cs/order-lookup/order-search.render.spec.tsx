@@ -1422,6 +1422,19 @@ it('주문일 한쪽만 적용해도 걸린 조건에 보이고 해제할 수 �
   );
 });
 
+it('기간 없이 2글자로 찾으면 같은 안내를 한 번만 보여 준다', () => {
+  showSearch(true);
+
+  fireEvent.click(screen.getByRole('button', { name: /최근 7일/ }));
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '가나' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  expect(mockSearchSalesOrders).not.toHaveBeenCalled();
+  expect(screen.getAllByText(/2글자는/)).toHaveLength(1);
+});
+
 it('접힌 추가 검색어 조건이 칩 해제를 막으면 걸린 조건 바로 아래에 이유를 보여 준다', async () => {
   showSearch(true);
 

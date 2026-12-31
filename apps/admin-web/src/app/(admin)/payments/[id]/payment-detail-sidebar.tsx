@@ -6,6 +6,7 @@ import { Header } from '@/components/admin-ui-experimental/common/header/header'
 import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
 import { usePermissionCheck } from '@/hooks/use-permission';
+import { UNKNOWN_RESULT_MESSAGE } from '@/lib/api/transport-message';
 import {
   usePaymentIntentDetail,
   useCaptureIntent,
@@ -260,7 +261,12 @@ function ActionButtonsContent({ intentId }: { intentId: string }) {
       try {
         waiting = (await startWait.mutateAsync()) !== null;
       } catch (e) {
-        toast.error(`출고를 멈추지 못해 환불을 보내지 않았습니다. 다시 눌러 주세요. ${errMessage(e, '')}`.trim());
+        const reason = errMessage(e, '');
+        toast.error(
+          reason === UNKNOWN_RESULT_MESSAGE
+            ? '출고를 멈췄는지 확인하지 못해 환불을 보내지 않았습니다. 다시 눌러 주세요.'
+            : `출고를 멈추지 못해 환불을 보내지 않았습니다. 다시 눌러 주세요. ${reason}`.trim()
+        );
         return;
       }
       // 탭이 멈췄다가 늦게 이어지면 서버가 이미 보류를 풀었을 수 있다

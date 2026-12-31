@@ -1125,7 +1125,7 @@ export function CsOrderSearch({
             {appliedError}
           </p>
         )}
-        {shortKeywordBlocked && (
+        {shortKeywordBlocked && formError?.field !== 'keyword' && (
           <p className="mt-2 text-sm text-amber-900">
             1글자 검색은 지원하지 않습니다. 2글자는 주문일을 31일 이내로
             지정하거나, 3글자 이상 입력해 주세요.
