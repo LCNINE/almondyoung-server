@@ -93,6 +93,10 @@ it('CS 입력은 연락 유형을 직접 고르기 전에는 저장할 수 없�
       .getByRole<HTMLButtonElement>('button', { name: '통화함' })
       .getAttribute('aria-pressed')
   ).toBe('false');
+  expect(screen.getByText(/연락 유형을 먼저 골라/)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: '통화함' }));
+  expect(screen.queryByText(/연락 유형을 먼저 골라/)).toBeNull();
 });
 
 it('CS 관리 입력은 바깥 유형 선택을 쓰므로 연락 유형 단추를 중복으로 그리지 않는다', () => {

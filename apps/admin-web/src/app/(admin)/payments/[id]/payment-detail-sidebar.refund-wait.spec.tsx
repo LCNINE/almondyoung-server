@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import type { RefundWait } from '@/lib/api/domains/orders/refund-wait.shape';
+import { UNKNOWN_RESULT_MESSAGE } from '@/lib/api/transport-message';
 import { recoverRefundedMedusaOrder } from '@/lib/services/wallet/refund-order-recovery';
 import { PaymentDetailSidebar } from './payment-detail-sidebar';
 
@@ -107,6 +108,26 @@ it('출고를 멈추지 못하면 환불을 보내지 않는다', async () => {
   start.mockRejectedValue(new Error('연결 실패'));
   await submit('1000');
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('환불을 보내지 않았습니다')));
+  expect(refund).not.toHaveBeenCalled();
+});
+
+it('출고를 멈췄는지 모르면 환불은 보내지 않았다는 것만 알린다', async () => {
+  start.mockRejectedValue(new Error(UNKNOWN_RESULT_MESSAGE));
+  await submit('1000');
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith(
+      '출고를 멈췄는지 확인하지 못해 환불을 보내지 않았습니다. 다시 눌러 주세요.'
+    )
+  );
+  expect(refund).not.toHaveBeenCalled();
+});
+
+it('서버가 이유를 알려 주면 그 이유를 함께 보여 준다', async () => {
+  start.mockRejectedValue(new Error('환불 상태가 방금 바뀌었습니다.'));
+  await submit('1000');
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('환불 상태가 방금 바뀌었습니다.'))
+  );
   expect(refund).not.toHaveBeenCalled();
 });
 

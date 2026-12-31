@@ -360,6 +360,11 @@ export function ContactLog(props: ContactLogProps) {
             {create.isPending ? '저장 중…' : '남기기'}
           </button>
         </div>
+        {userId && !draft.outcome && (
+          <p className="mt-1 text-xs text-gray-600">
+            연락 유형을 먼저 골라 주세요. 골라야 남길 수 있습니다.
+          </p>
+        )}
       </Can>
       <p className="text-xs text-gray-500">
         연락 기록에 저장합니다. 저장 뒤에는 고치거나 지울 수 없습니다.
