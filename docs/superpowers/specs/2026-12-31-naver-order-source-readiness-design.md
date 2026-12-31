@@ -18,7 +18,8 @@
 | 일부 취소 누적 | 이번 클레임 수량을 누적으로 가정 | `PAYED` 줄의 `initialQuantity − remainQuantity`. 클레임 상태와 무관하게 낸다 — 두 번째 요청이 들어와 상태가 바뀌어도 첫 취소를 놓치지 않는다 | 3300, 3332 |
 | 취소요청 수량 | 못 읽으면 줄 전량 | `requestQuantity` 가 없으면 전체라는 뜻이므로 남은 수량 | 2885 |
 | 선물하기 | 구분 안 함 | 수락 전(`giftReceivingStatus=WAIT_FOR_RECEIVING`)은 `pending`. 배송지 `null` 허용 | 15, 810 |
-| 배송 메모 | 안 읽음 | `shippingMemo` → `deliveryNote` | 점검에서 확인 |
+| 배송 메모 | 안 읽음 | `shippingMemo` → `deliveryNote` | 읽기 점검으로 확인함 |
+| 단가 | `unitPrice` | `unitPrice + optionPrice`(옵션 추가금, 음수 가능) | 읽기 점검: 상품주문 전부에서 `initialProductAmount` 와 맞음 |
 | 배송비 | 줄마다 더함 | `packageNumber` 마다 한 번, `deliveryFeeAmount + sectionDeliveryFee − deliveryDiscountAmount`. 주문 총액에 더한다(쿠팡·Medusa 와 같다) | 4100, 2805 |
 
 **발주확인 재시도.** 네이버는 바뀐 주문만 알려 주므로 실패한 발주확인은 저절로 다시 오지 않는다. 주기마다 최근 7일의 `PAYED` 상품주문 중 발주확인이 안 된 주문번호를 읽고, **우리가 이미 수집한 주문만** 다시 발주확인한다. 수집하지 않은 주문(셀메이트 몫)은 건드리지 않는다. 격리를 풀어 뒤늦게 수집된 주문과 발송기한이 지나 자동 해제된 주문(838)도 이 길로 잡힌다. 새 테이블은 없다.
@@ -43,5 +44,8 @@
 
 ## 남는 확인 (켜기 전)
 
-- [ ] 내스토어 애플리케이션 등록·API 권한·호출 IP 등록, 읽기 점검 실행
+- [x] 내스토어 애플리케이션 등록, 읽기 점검 1회(2026-12-31) — 해석 실패 0, 결과는 #1244 댓글
+- [ ] 일부 수량 취소가 있는 주문으로 `initialQuantity − remainQuantity` 확인(첫 점검에는 전체 취소만 있었다)
+- [ ] 옵션이 있는데 `itemNo` 가 상품번호로 오는 상품을 어떻게 할지 정한다(첫 점검에서 1건)
+- [ ] 배포 서버의 호출 IP 등록
 - [ ] 실주문 1건: 수집 → 발주확인 → 출고 → 송장, 취소요청 → 출고 정지
