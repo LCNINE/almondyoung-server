@@ -574,6 +574,9 @@ export const useSplitUnreservedShipment = () => {
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['order-progress'] });
     queryClient.invalidateQueries({ queryKey: orderQueryKeys.fulfillments });
+    // CS 작업대의 상태 띠와 «할 수 있는 일»도 상자를 본다
+    queryClient.invalidateQueries({ queryKey: ['sales-orders', 'work-view'] });
+    queryClient.invalidateQueries({ queryKey: ['order-action-readiness'] });
     // 메인·통계·주문내역의 «출고 불가» 카드가 같은 집합을 센다 — 나누면 숫자가 줄어야 한다
     queryClient.invalidateQueries({ queryKey: orderQueryKeys.orderStats });
   };

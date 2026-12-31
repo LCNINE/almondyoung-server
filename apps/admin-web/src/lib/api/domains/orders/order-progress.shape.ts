@@ -226,6 +226,15 @@ export function toShortageView(value: unknown): ReserveShortageView | null {
   };
 }
 
+/** 주문 하나의 부족. 못 읽은 값을 «부족 없음»(null)으로 바꾸지 않는다 */
+export function toOrderShortage(body: unknown): ReserveShortageView | null {
+  const v = unwrap(body);
+  if (isRecord(v) && v.shortage === null) return null;
+  const shortage = isRecord(v) ? toShortageView(v.shortage) : null;
+  if (!shortage) throw new Error('모자란 상품 응답을 읽지 못했습니다.');
+  return shortage;
+}
+
 const ALLOCATION_TIER_VALUES: readonly string[] = ['priority', 'normal', 'low', 'hold', 'mixed'];
 function toAllocationTier(value: unknown): AllocationTier | 'mixed' | null {
   return typeof value === 'string' && ALLOCATION_TIER_VALUES.includes(value)

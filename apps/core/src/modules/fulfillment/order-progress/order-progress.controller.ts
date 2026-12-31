@@ -2,7 +2,11 @@ import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ListOrderProgressQueryDto } from './dto/list-order-progress.dto';
 import { OrderCsContextDto } from './dto/order-cs.dto';
-import { OrderProgressPageDto, OrderProgressSummaryResponseDto } from './dto/order-progress-response.dto';
+import {
+  OrderProgressPageDto,
+  OrderProgressSummaryResponseDto,
+  OrderReserveShortageResponseDto,
+} from './dto/order-progress-response.dto';
 import { OrderProgressService } from './order-progress.service';
 import { RequirePermission, PiiResponse, OPEN_WITH_RECIPIENT } from '@app/authorization';
 
@@ -60,5 +64,13 @@ export class OrderProgressController {
   @ApiResponse({ status: 200, type: OrderCsContextDto })
   csContext(@Param('salesOrderId', ParseUUIDPipe) salesOrderId: string) {
     return this.service.csContext(salesOrderId);
+  }
+
+  @RequirePermission('fulfillment.order.read')
+  @Get('orders/:salesOrderId/reserve-shortage')
+  @ApiOperation({ summary: '주문 하나의 모자란 상품·입고 예정 — 정체 보드 예약 줄과 같은 값' })
+  @ApiResponse({ status: 200, type: OrderReserveShortageResponseDto })
+  reserveShortage(@Param('salesOrderId', ParseUUIDPipe) salesOrderId: string) {
+    return this.service.reserveShortage(salesOrderId);
   }
 }

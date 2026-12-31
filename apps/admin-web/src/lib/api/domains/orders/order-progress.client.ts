@@ -5,8 +5,8 @@
 
 import { ALMONDYOUNG_API_BASE_URL } from '@/const';
 import { client } from '../../client';
-import { toProgressPage, toProgressSummary } from './order-progress.shape';
-import type { ProgressPage, ProgressSummary } from './order-progress.shape';
+import { toOrderShortage, toProgressPage, toProgressSummary } from './order-progress.shape';
+import type { ProgressPage, ProgressSummary, ReserveShortageView } from './order-progress.shape';
 
 export type OrderProgressListParams = {
   stage: string;
@@ -32,6 +32,12 @@ export const orderProgressClient = {
       { params }
     );
     return toProgressPage(response.data);
+  },
+  shortage: async (salesOrderId: string): Promise<ReserveShortageView | null> => {
+    const response = await client.get(
+      `${ALMONDYOUNG_API_BASE_URL}/order-progress/orders/${encodeURIComponent(salesOrderId)}/reserve-shortage`
+    );
+    return toOrderShortage(response.data);
   },
   recheckWalletRefund: async (salesOrderId: string): Promise<void> => {
     await client.post(
