@@ -308,6 +308,20 @@ it('자동 처리가 멈춘 줄은 무엇이 안 끝났는지와 다음 할 일�
   expect(b.textContent).not.toContain('자동 멈춤');
 });
 
+it('세부 상태 칸은 멈춘 줄이 있을 때만 넓어진다', () => {
+  const stateCol = (el: HTMLElement) => el.querySelectorAll('col')[5].style.width;
+  answerItems([item('a')]);
+  const plain = render(<Host />);
+  expect(stateCol(plain.container)).toBe('90px');
+  plain.unmount();
+
+  const gaveUp = [
+    { rule: 'retry-channel-settlement', row: 36, since: '2026-11-23T00:00:00.000Z', lastError: null },
+  ];
+  answerItems([item('a'), { ...item('b'), gaveUp }]);
+  expect(stateCol(render(<Host />).container)).toBe('190px');
+});
+
 describe('배정 순위', () => {
   const tierMenus = () =>
     screen.queryAllByRole('button', { name: /순위 바꾸기/ });
