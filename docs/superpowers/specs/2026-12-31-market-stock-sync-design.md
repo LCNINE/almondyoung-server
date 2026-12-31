@@ -189,5 +189,5 @@ channel-adapter 에 1분 크론(`@CronOnce`) 하나를 둔다. 재고 이벤트�
 - [ ] 다시 켜기 직전에 아래 SQL 을 돌린다. 꺼 둔 동안 다른 사람이나 도구가 마켓 재고를 바꿨을 수 있는데, 우리는 마지막으로 보낸 값과만 비교한다. 돌리지 않으면 값이 같은 상품은 최대 24시간 동안 틀린 재고로 남는다
 
 ```sql
-UPDATE market_stock_items SET last_sent_quantity = NULL, last_sent_at = NULL WHERE channel = 'naver';
+UPDATE market_stock_items SET last_sent_quantity = NULL, last_sent_at = NULL, failure_count = 0, last_error = NULL, next_attempt_at = NULL WHERE channel = 'naver';
 ```
