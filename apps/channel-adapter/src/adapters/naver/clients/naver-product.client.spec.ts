@@ -1,6 +1,7 @@
 import { HttpService } from '@nestjs/axios';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { NaverAuthService } from './naver-auth.client';
+import { isNaverUnavailable } from './naver-base.client';
 import { NaverProductClient } from './naver-product.client';
 import { naverThrottle } from './naver-throttle';
 
@@ -190,6 +191,51 @@ describe('NaverProductClient', () => {
       await expect(client.reopenSale('100', 1)).rejects.toThrow('NAVER_READ_ONLY');
 
       expect(calls().map((call) => call.method)).toEqual(['GET', 'POST']);
+    });
+  });
+
+  describe('isNaverUnavailable — 네이버 전체의 장애인가, 그 요청만의 실패인가', () => {
+    const failWith = (error: object) => reply.mockImplementation(() => throwError(() => error));
+    const http = (status: number) => Object.assign(new Error('x'), { response: { status, data: {} } });
+    const thrownBy = (call: Promise<unknown>) =>
+      call.then(
+        () => Promise.reject(new Error('던지지 않았다')),
+        (error: unknown) => error,
+      );
+
+    beforeEach(() => jest.spyOn(naverThrottle, 'backoff').mockResolvedValue());
+
+    it('응답을 못 받으면 장애다', async () => {
+      failWith(new Error('timeout of 30000ms exceeded'));
+
+      expect(isNaverUnavailable(await thrownBy(client.getOriginProduct('100')))).toBe(true);
+    });
+
+    it.each([
+      [500, true],
+      [503, true],
+      [429, true],
+      [401, true],
+      [400, false],
+      [403, false], // 우리 것이 아닌 상품번호에도 403 을 준다 (discussions/3880)
+      [404, false],
+    ])('HTTP %s → %s', async (status, expected) => {
+      failWith(http(status));
+
+      expect(isNaverUnavailable(await thrownBy(client.getOriginProduct('100')))).toBe(expected);
+    });
+
+    it('응답을 못 읽거나 받아들여지지 않은 것은 장애가 아니다', async () => {
+      reply.mockReturnValue(of({ data: { unexpected: true } }));
+
+      expect(isNaverUnavailable(await thrownBy(client.getOriginProduct('100')))).toBe(false);
+      expect(isNaverUnavailable(await thrownBy(client.updateProductStock('100', 1)))).toBe(false);
+    });
+
+    it('NAVER_READ_ONLY 로 막은 것은 장애가 아니다', async () => {
+      process.env.NAVER_READ_ONLY = 'true';
+
+      expect(isNaverUnavailable(await thrownBy(client.updateProductStock('100', 1)))).toBe(false);
     });
   });
 });

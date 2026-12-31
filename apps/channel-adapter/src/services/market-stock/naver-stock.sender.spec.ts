@@ -31,6 +31,10 @@ const item = (channelItemId: string, parentProductId: string | null, failureCoun
   updatedAt: NOW,
 });
 
+/** 네이버 클라이언트가 던지는 모양 (`isNaverUnavailable`) */
+const httpError = (status: number) => Object.assign(new Error(`네이버 ${status}`), { status });
+const noResponse = () => Object.assign(new Error('네이버 네트워크: timeout'), { noResponse: true });
+
 type Send = { channelItemId: string; quantity: number };
 type Failure = { channelItemId: string; error: string; failureCount: number; nextAttemptAt: Date };
 
@@ -214,26 +218,52 @@ describe('NaverStockSender', () => {
     expect(market.size).toBe(0);
   });
 
-  it('네이버가 연달아 3번 실패하면 남은 상품은 기록 없이 다음 회차로 미룬다', async () => {
-    const { run, writer, failures } = setup(['a', 'b', 'c', 'd', 'e'].map((id) => [id, `P-${id}`]));
-    writer.prepare.mockRejectedValue(new Error('네이버 500'));
+  // 쓰기만 실패할 때도 멈춘다 — 앞선 조회의 성공은 장애가 풀린 증거가 아니다.
+  it.each(['prepare', 'write'] as const)(
+    '네이버 장애로 %s 가 연달아 3번 실패하면 남은 상품은 기록 없이 다음 회차로 미룬다',
+    async (step) => {
+      const { run, writer, failures } = setup(['a', 'b', 'c', 'd', 'e'].map((id) => [id, `P-${id}`]));
+      writer[step]
+        .mockRejectedValueOnce(noResponse())
+        .mockRejectedValueOnce(httpError(503))
+        .mockRejectedValueOnce(httpError(500));
 
-    const result = await run(['a', 'b', 'c', 'd', 'e'].map((id) => send(id, 1)));
+      const result = await run(['a', 'b', 'c', 'd', 'e'].map((id) => send(id, 1)));
 
-    expect(writer.prepare).toHaveBeenCalledTimes(3);
+      expect([...failures.keys()]).toEqual(['a', 'b', 'c']);
+      expect(result).toEqual({ sent: 0, failed: 3, deferred: 2 });
+    },
+  );
+
+  it('그 상품만의 실패가 앞에 몰려 있어도 뒤의 상품을 보낸다', async () => {
+    const { run, writer, sent, failures } = setup(['a', 'b', 'c', 'd'].map((id) => [id, `P-${id}`]));
+    writer.prepare
+      .mockRejectedValueOnce(httpError(404))
+      .mockRejectedValueOnce(httpError(400))
+      .mockRejectedValueOnce(httpError(403));
+
+    const result = await run(['a', 'b', 'c', 'd'].map((id) => send(id, 0)));
+
     expect([...failures.keys()]).toEqual(['a', 'b', 'c']);
-    expect(result).toEqual({ sent: 0, failed: 3, deferred: 2 });
+    expect([...sent.keys()]).toEqual(['d']);
+    expect(result).toEqual({ sent: 1, failed: 3, deferred: 0 });
   });
 
-  it('사이에 성공이 있으면 연달아 실패한 것이 아니다', async () => {
-    const { run, writer, sent } = setup(['a', 'b', 'c', 'd', 'e'].map((id) => [id, id]));
+  it.each([
+    ['성공이', undefined],
+    ['그 상품만의 실패가', httpError(404)],
+  ])('장애 사이에 %s 있으면 연달아 실패한 것이 아니다', async (_name, answer) => {
+    const { run, writer, sent } = setup(['a', 'b', 'c', 'd', 'e', 'f'].map((id) => [id, id]));
     writer.write.mockImplementation(async ({ originProductNo }) => {
-      if (originProductNo !== 'c' && originProductNo !== 'e') throw new Error('네이버 500');
+      if (originProductNo === 'c') {
+        if (answer) throw answer;
+      } else if (originProductNo !== 'f') throw httpError(500);
     });
 
-    await run(['a', 'b', 'c', 'd', 'e'].map((id) => send(id, 1)));
+    const result = await run(['a', 'b', 'c', 'd', 'e', 'f'].map((id) => send(id, 1)));
 
-    expect([...sent.keys()]).toEqual(['c', 'e']);
+    expect(result.deferred).toBe(0);
+    expect(sent.has('f')).toBe(true);
   });
 
   it('지원하지 않는 옵션 셋이 앞에 있어도 네 번째 상품을 보낸다', async () => {

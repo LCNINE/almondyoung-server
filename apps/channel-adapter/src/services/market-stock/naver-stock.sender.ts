@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { isNaverUnavailable } from '../../adapters/naver/clients/naver-base.client';
 import type { MarketStockItem } from '../../types';
 import { errorMessage } from '../order-collection/order-processing-stage.error';
 import type { PlannedSend } from './market-stock.plan';
@@ -6,8 +7,11 @@ import { MarketStockRepository } from './market-stock.repository';
 import { NaverStockWriter, type StockSend } from './naver-stock.writer';
 
 const CHANNEL = 'naver';
-/** 네이버가 이만큼 연달아 실패하면 상품이 아니라 네이버 쪽 문제로 본다. */
-const MAX_CONSECUTIVE_FAILURES = 3;
+/**
+ * 네이버 장애(`isNaverUnavailable`)가 이만큼 연달아 나면 남은 상품을 다음 회차로 미룬다. 지워진 상품처럼 그 상품만의
+ * 실패는 세지 않는다 — 한 번도 못 보낸 상품이 앞에 서므로, 세면 그런 상품 셋이 뒤의 품절까지 막는다.
+ */
+const MAX_CONSECUTIVE_OUTAGES = 3;
 const FIRST_RETRY_MS = 60 * 1000;
 const MAX_RETRY_MS = 60 * 60 * 1000;
 
@@ -50,9 +54,9 @@ export class NaverStockSender {
     );
     result.failed += orphans.length;
 
-    let consecutiveFailures = 0;
+    let consecutiveOutages = 0;
     for (const [originProductNo, group] of groups) {
-      if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES || Date.now() >= deadline.getTime()) {
+      if (consecutiveOutages >= MAX_CONSECUTIVE_OUTAGES || Date.now() >= deadline.getTime()) {
         result.deferred += group.length;
         continue;
       }
@@ -62,7 +66,7 @@ export class NaverStockSender {
       );
       if (!prepared.ok) {
         result.failed += group.length;
-        consecutiveFailures += 1;
+        consecutiveOutages = prepared.unavailable ? consecutiveOutages + 1 : 0;
         continue;
       }
       const { write, unsupported } = prepared.value;
@@ -85,13 +89,13 @@ export class NaverStockSender {
         );
         if (!written.ok) {
           result.failed += sends.length;
-          consecutiveFailures += 1;
+          consecutiveOutages = written.unavailable ? consecutiveOutages + 1 : 0;
           continue;
         }
         await this.repository.markSent(CHANNEL, sends, { readAt, sentAt: new Date() });
         result.sent += sends.length;
       }
-      consecutiveFailures = 0;
+      consecutiveOutages = 0;
     }
     return result;
   }
@@ -102,7 +106,7 @@ export class NaverStockSender {
     sends: readonly StockSend[],
     items: Items,
     call: () => Promise<T>,
-  ): Promise<{ ok: true; value: T } | { ok: false }> {
+  ): Promise<{ ok: true; value: T } | { ok: false; unavailable: boolean }> {
     try {
       return { ok: true, value: await call() };
     } catch (error) {
@@ -112,7 +116,7 @@ export class NaverStockSender {
         items,
         sends.map(({ channelItemId }) => ({ channelItemId, reason })),
       );
-      return { ok: false };
+      return { ok: false, unavailable: isNaverUnavailable(error) };
     }
   }
 
