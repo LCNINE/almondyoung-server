@@ -96,12 +96,14 @@ function show(boxes: ShipmentAdminSummary[], onReloadBoxes = jest.fn()) {
   };
 }
 
+let issuedKeys = 0;
 Object.defineProperty(globalThis.crypto, 'randomUUID', {
   configurable: true,
-  value: () => '00000000-0000-4000-8000-000000000001',
+  value: () => `00000000-0000-4000-8000-00000000000${++issuedKeys}`,
 });
 
 beforeEach(() => {
+  issuedKeys = 0;
   readShortage.mockReset();
   splitBox.mockReset();
   mockPermissions.clear();
@@ -216,10 +218,6 @@ it('기다리는 상자가 새로 생기면 한 번만 읽는다', async () => {
 });
 
 it('나누기 창을 연 채 예약이 바뀌어도 창과 요청 키가 남는다', async () => {
-  let keys = 0;
-  jest
-    .spyOn(globalThis.crypto, 'randomUUID')
-    .mockImplementation(() => `00000000-0000-4000-8000-00000000000${++keys}`);
   readShortage.mockResolvedValue(shortage());
   splitBox.mockRejectedValueOnce(new Error('network'));
   splitBox.mockResolvedValueOnce({} as never);
