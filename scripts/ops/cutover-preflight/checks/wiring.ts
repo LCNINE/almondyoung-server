@@ -2,7 +2,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Report } from '../report';
-import { channelInventoryIsManual, isPlaceholderValue, linkedSecretValue, orderSourceWired } from '../rules';
+import {
+  channelInventoryIsManual,
+  isPlaceholderValue,
+  linkedSecretValue,
+  marketStockActChannels,
+  orderSourceWired,
+} from '../rules';
 
 const repo = join(__dirname, '../../../..');
 const read = (path: string): string => readFileSync(join(repo, path), 'utf8');
@@ -44,9 +50,15 @@ export function checkWiring(r: Report): void {
     else r.later(`주문 수집 source 가 없다: ${source} — 그 채널 주문이 들어오지 않는다`, issue);
   }
   const capabilities = read('apps/channel-adapter/src/services/channel-capabilities.ts');
+  const stockActing = marketStockActChannels(iac);
   for (const channel of ['naver', 'coupang']) {
     if (channelInventoryIsManual(capabilities, channel))
       r.later(`${channel} 재고·품절 반영이 manual — 셀메이트를 끊으면 마켓에 품절이 안 간다`, '#1246');
+    else if (!stockActing.includes(channel))
+      r.later(
+        `${channel} 재고 전송 스위치가 꺼져 있어 셀메이트를 끊으면 마켓에 품절이 안 간다`,
+        'MARKET_STOCK_ACT_CHANNELS 에 채널을 넣고 배포 (#1246)',
+      );
     else r.ok(`${channel} 재고 반영 배선됨`);
   }
 }

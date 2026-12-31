@@ -108,7 +108,10 @@ OrderPollerOrchestrator (@Cron 5분)
 - `Record<SalesChannel, …>` 가 exhaustive 라 채널 추가 시 컴파일러가 모든 결정을 요구한다
 
 ### 3-5c. 마켓에 보낼 재고 (#1246)
-`services/market-stock/` 이 네이버·쿠팡에 보낼 재고를 매분 정해 `market_stock_items.planned_*` 에 남긴다. **아직 마켓에 보내지 않는다** — 스위치 env `MARKET_STOCK_OBSERVE_CHANNELS`(쉼표 목록, 비면 꺼짐).
+`services/market-stock/` 이 네이버·쿠팡에 보낼 재고를 매분 정해 `market_stock_items.planned_*` 에 남기고, `act` 인 채널에는 보낸다. 스위치 env 는 둘이다(쉼표 목록, 둘 다 비면 꺼짐). `MARKET_STOCK_OBSERVE_CHANNELS` 는 정해서 남기기만 하고, `MARKET_STOCK_ACT_CHANNELS` 는 마켓에 보낸다(둘 다 있으면 act). 전송은 네이버만 있어 act 에 다른 채널을 적으면 기동이 거부된다. 판매채널이 꺼져 있으면 보내지 않는다.
+- 회차는 DB 잠금(`cycle-lock.ts` 의 `MARKET_STOCK_LOCK`)으로 감싼다. 앞 회차가 아직 돌면 건너뛴다 — 겹치면 옛 수량이 나중에 나갈 수 있다.
+- 마켓에 쓰기 **전에** «다시 보낼 표시»(`requestResend`)를 달고, 성공하면 `markSent` 가 지운다. 응답을 못 받거나 중간에 죽어도 다음 회차가 다시 보낸다.
+- 네이버 장애(응답 없음, 5xx, 429, 401, 토큰 발급 실패)가 상품 3개 연달아 나면 남은 상품은 다음 회차로 미룬다. 상품 하나만의 거절은 세지 않는다.
 수량은 core 가 정한다(`POST /internal/channel-listings/market-quantities`). 이 앱은 core 가 아직 모르는 마켓 주문의 수량(`market_unsettled_order_lines`)만 실어 보낸다.
 - 마켓 주문을 읽는 길(수집 주기, 재시도, 격리 풀기, 즉시 끌어오기)은 모두 주문을 처리하기 **전에** `MarketOrderTracker.observe` 를 부른다. 매핑이 먼저 생기면 새 주문이 «이미 core 에 들어간 주문»으로 보여 팔린 수량을 빼지 못한다.
 - 0 은 언제든 보낸다. 0 이 아닌 값은 `sync_statuses.caught_up_at` 이 차 있을 때(수집이 현재까지 다 읽고 끝난 뒤)만 보낸다.
