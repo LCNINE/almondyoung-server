@@ -1527,6 +1527,13 @@
       "when": 1798611462195,
       "tag": "20261230061742_add-waybill-print-requests",
       "breakpoints": true
+    },
+    {
+      "idx": 218,
+      "version": "7",
+      "when": 1798677939991,
+      "tag": "20261231004539_add-sales-order-refund-waits",
+      "breakpoints": true
     }
   ]
 }

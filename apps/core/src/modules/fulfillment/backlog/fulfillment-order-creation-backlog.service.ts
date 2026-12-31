@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectTypedDb } from '@app/db/decorators';
 import { DbService } from '@app/db';
 import { DbTx, FulfillmentOrderCreationBacklog, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { FulfillmentWorkflowGate } from '../services/fulfillment-workflow-gate.service';
 
 export type FulfillmentCreationMissingLine = {
@@ -193,6 +193,21 @@ export class FulfillmentOrderCreationBacklogService {
   }
 
   /** 환불이 진행 중이면 완료 여부가 정해질 때까지 출고를 보류한다. */
+  /** 전액 환불이 끝나기를 기다리는 주문인가. 판매주문을 잠근 뒤에 물어야 기다림의 시작과 엇갈리지 않는다 */
+  async isWaitingForFullRefund(salesOrderId: string, tx: DbTx): Promise<boolean> {
+    const [row] = await tx
+      .select({ id: wmsTables.salesOrderRefundWaits.id })
+      .from(wmsTables.salesOrderRefundWaits)
+      .where(
+        and(
+          eq(wmsTables.salesOrderRefundWaits.salesOrderId, salesOrderId),
+          isNull(wmsTables.salesOrderRefundWaits.outcome),
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
+  }
+
   async markWalletPending(backlogId: string, attempts: number, tx?: DbTx) {
     return this.dbService.run(
       (trx) =>

@@ -281,6 +281,17 @@ export const usePrintStatusByIntent = (intentId: string) => {
   });
 };
 
+// 전액 환불을 기다리는 주문. 기다리는 동안만 1분마다 다시 읽는다
+export const useRefundWait = (intentId: string) => {
+  return useQuery({
+    queryKey: walletQueryKeys.refundWait(intentId),
+    queryFn: () => salesOrders.refundWait(intentId),
+    staleTime: 30 * 1000,
+    refetchInterval: (query) =>
+      query.state.data && query.state.data.outcome === null ? 60_000 : false,
+  });
+};
+
 // 수집 전 결제에만 켠다. Medusa 를 부르는 건 그 드문 화면에서뿐이다
 export const useMedusaOrderBySession = (sessionId: string | null, enabled: boolean) => {
   return useQuery({

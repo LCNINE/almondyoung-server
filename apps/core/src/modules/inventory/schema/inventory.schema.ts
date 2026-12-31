@@ -2759,6 +2759,55 @@ export const orderReconcileState = pgTable(
   }),
 );
 
+/** 환불을 기다리며 우리가 건 발송 보류. 사람이 풀거나 다시 건 보류와 가리려고 건 시각까지 적는다. */
+export interface RefundWaitHold {
+  fulfillmentOrderId: string;
+  setAt: string;
+}
+
+/**
+ * 결제 전액을 돌려주는 동안 출고를 멈추고, 환불이 끝나면 주문을 취소하려고 남기는 기록.
+ * 환불의 끝은 Wallet 만 안다. outcome 이 비어 있으면 아직 기다리는 중이다.
+ */
+export const salesOrderRefundWaits = pgTable(
+  'sales_order_refund_waits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    salesOrderId: uuid('sales_order_id')
+      .notNull()
+      .references(() => salesOrders.id, { onDelete: 'cascade' }),
+    walletIntentId: varchar('wallet_intent_id', { length: 255 }).notNull(),
+    requestedBy: varchar('requested_by', { length: 255 }).notNull(),
+    requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+    // 실패한 뒤 다시 환불하면 이 시각만 바뀐다
+    lastRequestedAt: timestamp('last_requested_at', { withTimezone: true }).notNull().defaultNow(),
+    refundState: varchar('refund_state', { length: 16 })
+      .$type<'pending' | 'failed' | 'not_sent' | 'unknown' | 'completed'>()
+      .notNull()
+      .default('unknown'),
+    holds: jsonb('holds').$type<RefundWaitHold[]>().notNull().default([]),
+    lastError: text('last_error'),
+    // 비어 있으면 더 확인하지 않는다. 보류를 푼 기록은 늦게 나간 환불을 잡으려고 하루 더 본다
+    nextCheckAt: timestamp('next_check_at', { withTimezone: true }).defaultNow(),
+    outcome: varchar('outcome', { length: 16 }).$type<'cancelled' | 'shipped' | 'released' | 'not_sent'>(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+  },
+  (t) => ({
+    uqOpenPerOrder: uniqueIndex('uq_sales_order_refund_waits_open')
+      .on(t.salesOrderId)
+      .where(sql`${t.outcome} IS NULL`),
+    idxDue: index('idx_sales_order_refund_waits_due')
+      .on(t.nextCheckAt)
+      .where(sql`${t.nextCheckAt} IS NOT NULL`),
+    idxIntent: index('idx_sales_order_refund_waits_intent').on(t.walletIntentId, t.requestedAt),
+    ckOutcome: check(
+      'ck_sales_order_refund_waits_outcome',
+      sql`${t.outcome} IS NULL OR ${t.outcome} IN ('cancelled', 'shipped', 'released', 'not_sent')`,
+    ),
+    ckClosed: check('ck_sales_order_refund_waits_closed', sql`(${t.outcome} IS NULL) = (${t.closedAt} IS NULL)`),
+  }),
+);
+
 /*───────────────────────────
  * RESERVATIONS
  *──────────────────────────*/
@@ -5289,6 +5338,7 @@ export const wmsTables = {
   salesOrderAmendments,
   orderProgress,
   orderReconcileState,
+  salesOrderRefundWaits,
   shipmentReconcileState,
   salesOrderCancellations,
   salesOrderCancellationLines,
@@ -6468,6 +6518,7 @@ export type NewSalesOrderAmendment = InferInsertModel<typeof salesOrderAmendment
 
 export type OrderProgressRow = InferSelectModel<typeof orderProgress>;
 export type OrderReconcileStateRow = InferSelectModel<typeof orderReconcileState>;
+export type SalesOrderRefundWait = InferSelectModel<typeof salesOrderRefundWaits>;
 export type ShipmentReconcileStateRow = InferSelectModel<typeof shipmentReconcileState>;
 
 export type SalesOrderCancellation = InferSelectModel<typeof salesOrderCancellations>;
