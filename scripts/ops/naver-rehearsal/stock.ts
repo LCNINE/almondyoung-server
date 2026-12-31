@@ -2,17 +2,15 @@
  * 상품 하나로 재고 전송 점검 (#1246). 사용법은 README.md.
  * 🔴 `--send` 가 없으면 읽기 전용이다. `--send` 는 실제 스토어의 재고를 바꾼다.
  */
-if (process.argv.includes('--send')) delete process.env.NAVER_READ_ONLY;
-else process.env.NAVER_READ_ONLY = 'true';
+if (!process.argv.includes('--send')) process.env.NAVER_READ_ONLY = 'true';
 
 import { HttpService } from '@nestjs/axios';
 import axios from 'axios';
 import { NaverAuthService } from '../../../apps/channel-adapter/src/adapters/naver/clients/naver-auth.client';
 import { NaverProductClient } from '../../../apps/channel-adapter/src/adapters/naver/clients/naver-product.client';
 import { NaverStockWriter } from '../../../apps/channel-adapter/src/services/market-stock/naver-stock.writer';
-import type { NaverStockTarget } from '../../../apps/channel-adapter/src/services/market-stock/naver-stock.target';
 import type { NaverOriginProduct } from '../../../apps/channel-adapter/src/zods/naver/naver.product.zod';
-import { changedPaths, unexpectedChanges, type Change } from './product-diff';
+import { changedPaths, unexpectedChanges, type Change, type SendTarget } from './product-diff';
 
 const USAGE = '사용법: stock.ts --origin=<원상품번호> --item=<옵션 ID 또는 채널상품번호> --quantity=<0~9999> [--send]';
 
@@ -29,10 +27,15 @@ function readArgs(): { origin: string; item: string; quantity: number; send: boo
     console.error(USAGE);
     process.exit(2);
   }
-  return { origin, item, quantity: Number(quantity), send: process.argv.includes('--send') };
+  const send = process.argv.includes('--send');
+  if (send && process.env.NAVER_READ_ONLY === 'true') {
+    console.error(
+      '셸에 NAVER_READ_ONLY=true 가 켜져 있어 --send 를 하지 않는다. 정말 보내려면 먼저 끈다(unset NAVER_READ_ONLY).',
+    );
+    process.exit(2);
+  }
+  return { origin, item, quantity: Number(quantity), send };
 }
-
-type SendTarget = Exclude<NaverStockTarget, { kind: 'unsupported' }>;
 
 /** 보낼 자리의 지금 수량 — 옵션이면 그 옵션, 상품이면 상품의 것. */
 function currentQuantity(product: NaverOriginProduct, target: SendTarget): unknown {
@@ -87,14 +90,25 @@ async function main(): Promise<void> {
     process.exitCode = 1;
   }
 
-  const after = await client.getOriginProduct(origin);
+  let after: NaverOriginProduct;
+  try {
+    after = await client.getOriginProduct(origin);
+  } catch (error) {
+    console.error(`🔴 보낸 뒤 다시 조회하지 못했다: ${describeError(error)}`);
+    console.error('재고가 이미 바뀌었을 수 있다 — 판매자센터에서 수량·가격·판매 상태를 확인한다.');
+    process.exitCode = 1;
+    return;
+  }
   console.log(`판매 상태: ${after.statusType}, 수량: ${String(currentQuantity(after, target))}`);
   const changes = changedPaths(before, after);
   console.log(changes.length ? `바뀐 칸:\n${changes.map(describeChange).join('\n')}` : '바뀐 칸 없음');
 
-  const unexpected = unexpectedChanges(changes);
+  const unexpected = unexpectedChanges(changes, before, target);
   if (unexpected.length) {
-    console.error(`🔴 수량·판매 상태 말고 바뀐 칸이 있다:\n${unexpected.map(describeChange).join('\n')}`);
+    console.error(`🔴 보낸 재고와 판매 상태 말고 바뀐 칸이 있다:\n${unexpected.map(describeChange).join('\n')}`);
+    if (unexpected.some(({ path }) => path.endsWith('.stockQuantity'))) {
+      console.error('다른 옵션의 재고는 그 순간 주문이 들어왔거나 다른 도구가 재고를 바꿔도 달라진다 — 먼저 확인한다.');
+    }
     process.exitCode = 1;
   }
 }
