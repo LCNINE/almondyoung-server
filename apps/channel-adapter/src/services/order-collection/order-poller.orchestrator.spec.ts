@@ -2906,6 +2906,15 @@ describe('OrderPollerOrchestrator — 마켓이 판 수량 기록 (#1246)', () =
     expect(caughtUp()).toBe(false);
   });
 
+  it('읽었지만 해석하지 못한 주문은 못 읽은 주문으로 세지 않는다', async () => {
+    const untranslated = (id: string): OrderProcessingFailureItem => ({ ...unread(id), stage: 'translate' });
+    const { orchestrator, caughtUp } = setup(read([], [untranslated('X'), untranslated('Y')]));
+
+    await orchestrator.poll();
+
+    expect(caughtUp()).toBe(true);
+  });
+
   it('못 읽은 주문이 있어도 처리된 주문이 있으면 따라잡은 것이다', async () => {
     const { orchestrator, caughtUp, db } = setup(read([collectable('00')], [unread('X'), unread('Y')]));
 

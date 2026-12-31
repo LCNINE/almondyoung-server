@@ -1,6 +1,7 @@
 import { DbService } from '@app/db';
 import { and, eq } from 'drizzle-orm';
 import { channelAdapterSchema, marketStockItems, marketUnsettledOrderLines, wmsOrderMappings } from '../../schema';
+import { planMarketStock, type SendCause } from './market-stock.plan';
 import { MarketStockRepository } from './market-stock.repository';
 
 /**
@@ -282,6 +283,49 @@ describeIfDb('MarketStockRepository (PostgreSQL integration)', () => {
     const items = await repo.items('naver');
     expect(items.get('same')).toMatchObject({ failureCount: 2, lastError: 'boom', nextAttemptAt: retryAt });
     expect(items.get('learned')).toMatchObject({ ...noFailure, parentProductId: 'p2' });
+  });
+
+  it('보낼 수량이 바뀔 때만 실패 칸을 비운다 — 이유만 바뀌면 그대로 둔다', async () => {
+    const save = (quantity: number, causes: { changed: SendCause; same: SendCause }, at: Date) =>
+      repo.savePlan(
+        'naver',
+        [
+          { channelItemId: 'changed', quantity, cause: causes.changed },
+          { channelItemId: 'same', quantity: 5, cause: causes.same },
+        ],
+        at,
+      );
+    await save(5, { changed: 'changed', same: 'changed' }, older);
+    await repo.markFailed('naver', [failure('changed'), failure('same')]);
+
+    await save(0, { changed: 'zero', same: 'resend' }, newer);
+
+    const items = await repo.items('naver');
+    expect(items.get('changed')).toMatchObject({ ...noFailure, plannedQuantity: 0, plannedAt: newer });
+    expect(items.get('same')).toMatchObject({
+      plannedCause: 'resend',
+      failureCount: 2,
+      lastError: 'boom',
+      nextAttemptAt: retryAt,
+    });
+  });
+
+  it('실패 뒤 값이 바뀌었는데 이번 회차에 미뤄졌어도 다음 회차가 바로 보낸다', async () => {
+    const planFor = async (quantity: number, now: Date) =>
+      planMarketStock({
+        targets: [{ channelItemId: 'a', quantity }],
+        items: await repo.items('naver'),
+        caughtUp: true,
+        now,
+      });
+    await repo.savePlan('naver', await planFor(5, older), older);
+    await repo.markFailed('naver', [failure('a')]);
+    expect(await planFor(5, readAt)).toEqual([]);
+
+    // 이 회차는 시간이 모자라 보내지 못했다 — 남긴 것은 보낼 값뿐이다.
+    await repo.savePlan('naver', await planFor(0, readAt), readAt);
+
+    expect(await planFor(0, newer)).toEqual([{ channelItemId: 'a', quantity: 0, cause: 'zero' }]);
   });
 
   it('빈 목록을 저장해도 오류가 없다', async () => {

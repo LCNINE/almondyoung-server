@@ -108,8 +108,11 @@ describe('NaverStockWriter', () => {
   });
 
   describe('상품 재고', () => {
-    it('같은 상품의 채널상품이 둘이면 작은 수량을 한 번 보낸다', async () => {
-      await send({ channelItemId: '200', quantity: 9 }, { channelItemId: '201', quantity: 4 });
+    it.each([
+      [9, 4],
+      [4, 9],
+    ])('같은 상품의 채널상품이 둘이면 작은 수량을 한 번 보낸다 (%i, %i)', async (first, second) => {
+      await send({ channelItemId: '200', quantity: first }, { channelItemId: '201', quantity: second });
 
       expect(updateProduct.mock.calls).toEqual([['100', 4]]);
       expect(updateOption).not.toHaveBeenCalled();
@@ -137,6 +140,13 @@ describe('NaverStockWriter', () => {
       await send({ channelItemId: '200', quantity: 5 });
 
       expect(reopen.mock.calls).toEqual([['100', 3]]);
+    });
+
+    it('판매 재개가 거절되면 던진다 — 보낸 것으로 남으면 품절인 채 멈춘다', async () => {
+      get.mockResolvedValueOnce(soldOut()).mockResolvedValueOnce(read({ statusType: 'OUTOFSTOCK', stockQuantity: 5 }));
+      reopen.mockRejectedValueOnce(new Error('네이버 400'));
+
+      await expect(send({ channelItemId: '200', quantity: 5 })).rejects.toThrow('네이버 400');
     });
 
     it.each<[string, Partial<NaverOriginProduct>]>([

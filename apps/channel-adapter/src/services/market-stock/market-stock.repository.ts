@@ -226,9 +226,13 @@ export class MarketStockRepository {
     return new Map(rows.map((row) => [row.channelItemId, row]));
   }
 
-  /** 매분 불리므로 값이 바뀐 행만 쓴다. `planned_at` 은 그 값을 처음 정한 때다. */
+  /**
+   * 매분 불리므로 값이 바뀐 행만 쓴다. `planned_at` 은 그 값을 처음 정한 때다. 수량이 바뀌면 실패 기록을 비운다 —
+   * 이번 회차에 못 보내고 미뤄도 다음 회차가 옛 실패 때문에 기다리지 않는다.
+   */
   async savePlan(channel: SalesChannel, plan: readonly PlannedSend[], at: Date): Promise<void> {
     const table = marketStockItems;
+    const quantityChanged = sql`${table.plannedQuantity} is distinct from excluded.planned_quantity`;
     const rows = plan.map(({ channelItemId, quantity, cause }) => ({
       channel,
       channelItemId,
@@ -247,12 +251,12 @@ export class MarketStockRepository {
             plannedQuantity: sql`excluded.planned_quantity`,
             plannedCause: sql`excluded.planned_cause`,
             plannedAt: at,
+            failureCount: sql`case when ${quantityChanged} then 0 else ${table.failureCount} end`,
+            lastError: sql`case when ${quantityChanged} then null else ${table.lastError} end`,
+            nextAttemptAt: sql`case when ${quantityChanged} then null else ${table.nextAttemptAt} end`,
             updatedAt: at,
           },
-          setWhere: or(
-            sql`${table.plannedQuantity} is distinct from excluded.planned_quantity`,
-            sql`${table.plannedCause} is distinct from excluded.planned_cause`,
-          ),
+          setWhere: or(quantityChanged, sql`${table.plannedCause} is distinct from excluded.planned_cause`),
         });
     }
   }

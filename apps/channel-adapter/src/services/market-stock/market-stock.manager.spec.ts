@@ -162,6 +162,19 @@ describe('MarketStockManager', () => {
       expect(log).toHaveBeenCalledWith(expect.stringMatching(/전송.*보냄 7, 실패 8, 미룸 9/));
     });
 
+    it('보낼 값을 남긴 뒤 다시 읽은 기록을 넘긴다 — 값이 바뀐 상품은 앞선 실패 횟수가 비어 있다', async () => {
+      const { manager, repository, sender } = setup();
+      let failureCount = 6;
+      repository.items.mockImplementation(async () => new Map([['n1', { channelItemId: 'n1', failureCount }]]));
+      repository.savePlan.mockImplementation(async () => {
+        failureCount = 0;
+      });
+
+      await manager.run([NAVER_ACT]);
+
+      expect(sender.send.mock.calls[0][0].items.get('n1')).toMatchObject({ failureCount: 0 });
+    });
+
     it('observe 인 채널은 다른 채널이 act 여도 보내지 않는다', async () => {
       const { manager, sender, saved } = setup();
 

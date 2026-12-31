@@ -7,7 +7,8 @@ const NOW = new Date('2027-01-01T03:00:00Z');
 const READ_AT = new Date('2027-01-01T02:59:50Z');
 const DEADLINE = new Date('2027-01-01T03:00:35Z');
 const MINUTE = 60_000;
-const later = (ms: number) => new Date(NOW.getTime() + ms);
+/** 크론 틱을 놓치지 않게 10초 이르다 */
+const retryIn = (minutes: number) => new Date(NOW.getTime() + minutes * MINUTE - 10_000);
 
 const send = (channelItemId: string, quantity: number): PlannedSend => ({
   channelItemId,
@@ -150,8 +151,8 @@ describe('NaverStockSender', () => {
 
     expect(sent.size).toBe(0);
     expect([...failures.values()]).toEqual([
-      { channelItemId: 'a', error: '네이버 400', failureCount: 1, nextAttemptAt: later(MINUTE) },
-      { channelItemId: 'b', error: '네이버 400', failureCount: 3, nextAttemptAt: later(4 * MINUTE) },
+      { channelItemId: 'a', error: '네이버 400', failureCount: 1, nextAttemptAt: retryIn(1) },
+      { channelItemId: 'b', error: '네이버 400', failureCount: 3, nextAttemptAt: retryIn(4) },
     ]);
   });
 
@@ -161,7 +162,16 @@ describe('NaverStockSender', () => {
 
     await run([send('a', 1)]);
 
-    expect(failures.get('a')).toMatchObject({ failureCount: 7, nextAttemptAt: later(60 * MINUTE) });
+    expect(failures.get('a')).toMatchObject({ failureCount: 7, nextAttemptAt: retryIn(60) });
+  });
+
+  it.each(['prepare', 'write'] as const)('네이버 장애로 %s 가 실패하면 늦어도 5분 뒤에 다시 한다', async (step) => {
+    const { run, writer, failures } = setup([['a', 'P', 6]]);
+    writer[step].mockRejectedValueOnce(httpError(503));
+
+    await run([send('a', 1)]);
+
+    expect(failures.get('a')).toMatchObject({ failureCount: 7, nextAttemptAt: retryIn(5) });
   });
 
   it('쓰기보다 먼저 다시 보낼 표시를 단다 — 응답을 못 받아도 다음 회차가 다시 보낸다', async () => {
@@ -280,7 +290,7 @@ describe('NaverStockSender', () => {
     expect(failures.get('x1')).toMatchObject({
       error: '이 상품에 없는 옵션이다',
       failureCount: 1,
-      nextAttemptAt: later(MINUTE),
+      nextAttemptAt: retryIn(1),
     });
     expect(result).toEqual({ sent: 1, failed: 3, deferred: 0 });
   });
@@ -322,16 +332,41 @@ describe('NaverStockSender', () => {
         channelItemId: 'a',
         error: '원상품번호를 모른다 — 첫 주문이 오면 배운다',
         failureCount: 2,
-        nextAttemptAt: later(2 * MINUTE),
+        nextAttemptAt: retryIn(2),
       },
       {
         channelItemId: '처음 보는 상품',
         error: '원상품번호를 모른다 — 첫 주문이 오면 배운다',
         failureCount: 1,
-        nextAttemptAt: later(MINUTE),
+        nextAttemptAt: retryIn(1),
       },
     ]);
     expect(result).toEqual({ sent: 0, failed: 2, deferred: 0 });
+  });
+
+  it('못 보내는 상품은 회차에 한 줄로, 이유와 함께 10개까지 로그에 남긴다', async () => {
+    const orphans = Array.from({ length: 10 }, (_, index) => `o${index}`);
+    const { run, warn } = setup([...orphans.map((id): [string, null] => [id, null]), ['x1', 'P'], ['x2', 'Q']]);
+
+    await run([...orphans, 'x1', 'x2'].map((id) => send(id, 1)));
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    const [line] = warn.mock.calls[0];
+    expect(line).toContain('12 (o0(원상품번호를 모른다');
+    expect(line).toContain('o9(');
+    expect(line).not.toContain('x1');
+
+    warn.mockClear();
+    await run([send('x1', 1)]);
+    expect(warn.mock.calls).toEqual([[expect.stringContaining('1 (x1(이 상품에 없는 옵션이다))')]]);
+  });
+
+  it('못 보내는 상품이 없으면 로그도 없다', async () => {
+    const { run, warn } = setup([['a', 'P']]);
+
+    await run([send('a', 1)]);
+
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('보낸 기록을 못 남기면 던진다 — 표시가 남아 다음 회차가 다시 보낸다', async () => {
@@ -345,7 +380,14 @@ describe('NaverStockSender', () => {
 });
 
 describe('retryDelayMs', () => {
-  it('1분에서 두 배씩, 최대 1시간', () => {
-    expect([0, 1, 5, 6, 5_000].map((count) => retryDelayMs(count) / MINUTE)).toEqual([1, 2, 32, 60, 60]);
+  const seconds = (unavailable: boolean, counts: number[]) =>
+    counts.map((count) => retryDelayMs(count, unavailable) / 1000);
+
+  it('그 상품만의 실패는 1분에서 두 배씩, 최대 1시간 — 모두 10초 이르다', () => {
+    expect(seconds(false, [0, 1, 5, 6, 5_000])).toEqual([50, 110, 1910, 3590, 3590]);
+  });
+
+  it('네이버 장애는 최대 5분 — 풀린 뒤 품절이 오래 밀리지 않는다', () => {
+    expect(seconds(true, [0, 1, 2, 3, 5_000])).toEqual([50, 110, 230, 290, 290]);
   });
 });

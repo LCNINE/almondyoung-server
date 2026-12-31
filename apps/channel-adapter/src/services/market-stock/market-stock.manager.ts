@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { MarketQuantityClient, type PendingMarketItem } from '../clients/market-quantity.client';
 import { errorMessage } from '../order-collection/order-processing-stage.error';
 import { SyncStatusService } from '../sync-status.service';
+import { sampleOf } from './log-sample';
 import { MARKET_CHANNELS, type MarketChannel, type MarketStockMode } from './market-channels';
 import { MarketOrderTracker } from './market-order-tracker';
 import { planMarketStock, type PlannedSend, type SendCause } from './market-stock.plan';
@@ -17,8 +18,6 @@ const CAUGHT_UP_VALID_MS = 10 * 60 * 1000;
 const UNSETTLED_TOO_LONG_MS = 60 * 60 * 1000;
 /** 회차가 이만큼 지나면 새 상품을 보내기 시작하지 않는다. 다음 회차가 1분 뒤에 이어서 보낸다. */
 const SEND_WINDOW_MS = 45 * 1000;
-/** 로그 한 줄에 싣는 주문번호 수. */
-const LOGGED_ORDER_IDS = 10;
 
 /** 어느 상품에 몇 개를 보낼지 정해 남기고 (#1246, 설계 §5), `act` 인 채널에만 보낸다. `observe` 는 마켓을 부르지 않는다. */
 @Injectable()
@@ -80,7 +79,8 @@ export class MarketStockManager {
       mode === 'act' && channel === 'naver'
         ? await this.naverSender.send({
             plan,
-            items,
+            // `savePlan` 이 값이 바뀐 상품의 실패 횟수를 비웠다 — 옛 횟수로 다음 시도를 늦추지 않게 다시 읽는다.
+            items: await this.repository.items(channel),
             readAt: startedAt,
             deadline: new Date(startedAt.getTime() + SEND_WINDOW_MS),
             canRaise: async () => isCaughtUp(caughtUpBefore, await this.caughtUpAt(channel), new Date()),
@@ -109,10 +109,4 @@ function isCaughtUp(before: Date | null, after: Date | null, now: Date): boolean
 
 function countOf(plan: readonly PlannedSend[], cause: SendCause): number {
   return plan.filter((send) => send.cause === cause).length;
-}
-
-function sampleOf(orderIds: readonly string[]): string {
-  if (orderIds.length === 0) return '0';
-  const rest = orderIds.length > LOGGED_ORDER_IDS ? ', …' : '';
-  return `${orderIds.length} (${orderIds.slice(0, LOGGED_ORDER_IDS).join(', ')}${rest})`;
 }
