@@ -63,6 +63,7 @@ describe('parseCoupangOrderSheet', () => {
       postalCode: '00000',
       roadAddress: '서울시 테스트구 1',
       detailAddress: '2층',
+      deliveryNote: '문 앞에 두세요',
     });
     expect(info.items).toEqual([
       {
@@ -94,6 +95,16 @@ describe('parseCoupangOrderSheet', () => {
   it('수취인 실번호가 빈 값이면 안심번호를 쓴다', () => {
     expect(parseCoupangOrderSheet(rawSheet('')).shippingAddress.phone).toBe('050-0000-0000');
     expect(parseCoupangOrderSheet(rawSheet('  ')).shippingAddress.phone).toBe('050-0000-0000');
+  });
+
+  it('배송 메모는 앞뒤 공백을 떼고 싣는다. 빈 메모는 두지 않는다', () => {
+    const addressWith = (parcelPrintMessage: string | null | undefined) =>
+      parseCoupangOrderSheet({ ...rawSheet(), parcelPrintMessage }).shippingAddress;
+
+    expect(addressWith(' 경비실에 맡겨 주세요 ').deliveryNote).toBe('경비실에 맡겨 주세요');
+    for (const blank of ['', '  ', null, undefined]) {
+      expect(addressWith(blank)).not.toHaveProperty('deliveryNote');
+    }
   });
 
   it('vendorItemId 가 없는 품목이면 칸 이름을 담아 throw', () => {
