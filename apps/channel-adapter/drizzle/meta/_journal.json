@@ -134,6 +134,13 @@
       "when": 1796198786642,
       "tag": "20261202080626_record-collection-run-starter",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798709773469,
+      "tag": "20261231093613_add-market-stock-tables",
+      "breakpoints": true
     }
   ]
 }

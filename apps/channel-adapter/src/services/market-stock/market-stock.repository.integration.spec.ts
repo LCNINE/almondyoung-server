@@ -1,0 +1,212 @@
+import { DbService } from '@app/db';
+import { and, eq } from 'drizzle-orm';
+import { channelAdapterSchema, marketStockItems, marketUnsettledOrderLines, wmsOrderMappings } from '../../schema';
+import { MarketStockRepository } from './market-stock.repository';
+
+/**
+ * 실행: 마이그레이션이 끝난 새 DB 에
+ * `DATABASE_URL=… npx jest --runInBand apps/channel-adapter/src/services/market-stock/market-stock.repository.integration.spec.ts`
+ */
+const DATABASE_URL = process.env.DATABASE_URL;
+const describeIfDb = DATABASE_URL ? describe : describe.skip;
+
+describeIfDb('MarketStockRepository (PostgreSQL integration)', () => {
+  jest.setTimeout(60_000);
+  let dbService: DbService<typeof channelAdapterSchema>;
+  let repo: MarketStockRepository;
+
+  beforeAll(() => {
+    dbService = new DbService({ connectionString: DATABASE_URL as string }, channelAdapterSchema);
+    repo = new MarketStockRepository(dbService);
+  });
+  beforeEach(async () => {
+    for (const channel of ['naver', 'coupang'] as const) {
+      await dbService.db.delete(marketUnsettledOrderLines).where(eq(marketUnsettledOrderLines.channel, channel));
+      await dbService.db.delete(marketStockItems).where(eq(marketStockItems.channel, channel));
+      await dbService.db.delete(wmsOrderMappings).where(eq(wmsOrderMappings.salesChannel, channel));
+    }
+  });
+  afterAll(async () => {
+    await dbService.onApplicationShutdown();
+  });
+
+  const firstSeenAt = async (externalOrderId: string, channelItemId: string) => {
+    const [row] = await dbService.db
+      .select({ at: marketUnsettledOrderLines.firstSeenAt })
+      .from(marketUnsettledOrderLines)
+      .where(
+        and(
+          eq(marketUnsettledOrderLines.externalOrderId, externalOrderId),
+          eq(marketUnsettledOrderLines.channelItemId, channelItemId),
+        ),
+      );
+    return row.at;
+  };
+
+  it('줄을 다시 쓰면 빠진 줄은 지우고 수량을 바꾸되 처음 본 시각은 그대로 둔다', async () => {
+    await repo.replaceUnsettled('naver', 'o1', [
+      { channelItemId: 'a', quantity: 3 },
+      { channelItemId: 'b', quantity: 1 },
+    ]);
+    const before = await firstSeenAt('o1', 'a');
+
+    await repo.replaceUnsettled('naver', 'o1', [
+      { channelItemId: 'a', quantity: 2 },
+      { channelItemId: 'c', quantity: 4 },
+    ]);
+
+    const lines = (await repo.unsettledLines('naver')).get('o1');
+    expect(lines).toHaveLength(2);
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        { channelItemId: 'a', quantity: 2 },
+        { channelItemId: 'c', quantity: 4 },
+      ]),
+    );
+    expect(await firstSeenAt('o1', 'a')).toEqual(before);
+  });
+
+  it('빈 줄로 다시 쓰면 그 주문만 지운다', async () => {
+    await repo.replaceUnsettled('naver', 'o1', [{ channelItemId: 'a', quantity: 3 }]);
+    await repo.replaceUnsettled('naver', 'o2', [{ channelItemId: 'a', quantity: 1 }]);
+    await repo.replaceUnsettled('coupang', 'o1', [{ channelItemId: 'a', quantity: 9 }]);
+
+    await repo.replaceUnsettled('naver', 'o1', []);
+
+    expect([...(await repo.unsettledLines('naver')).keys()]).toEqual(['o2']);
+    expect([...(await repo.unsettledLines('coupang')).keys()]).toEqual(['o1']);
+  });
+
+  it('주문번호를 주면 그 주문만 돌려주고, 빈 목록이면 아무것도 돌려주지 않는다', async () => {
+    await repo.replaceUnsettled('naver', 'o1', [{ channelItemId: 'a', quantity: 3 }]);
+    await repo.replaceUnsettled('naver', 'o2', [{ channelItemId: 'a', quantity: 1 }]);
+
+    expect([...(await repo.unsettledLines('naver', ['o2', 'o3'])).keys()]).toEqual(['o2']);
+    expect((await repo.unsettledLines('naver', [])).size).toBe(0);
+  });
+
+  it('deleteUnsettled 는 그 채널의 그 주문만 지운다', async () => {
+    await repo.replaceUnsettled('naver', 'o1', [{ channelItemId: 'a', quantity: 3 }]);
+    await repo.replaceUnsettled('naver', 'o2', [{ channelItemId: 'a', quantity: 1 }]);
+    await repo.replaceUnsettled('coupang', 'o1', [{ channelItemId: 'a', quantity: 9 }]);
+
+    await repo.deleteUnsettled('naver', ['o1']);
+    await repo.deleteUnsettled('coupang', []);
+
+    expect([...(await repo.unsettledLines('naver')).keys()]).toEqual(['o2']);
+    expect([...(await repo.unsettledLines('coupang')).keys()]).toEqual(['o1']);
+  });
+
+  it('allUnsettled 는 채널과 상품마다 여러 주문의 수량을 합친다', async () => {
+    await repo.replaceUnsettled('naver', 'o1', [{ channelItemId: 'a', quantity: 3 }]);
+    await repo.replaceUnsettled('naver', 'o2', [{ channelItemId: 'a', quantity: 2 }]);
+    await repo.replaceUnsettled('coupang', 'o1', [{ channelItemId: 'a', quantity: 4 }]);
+
+    const all = await repo.allUnsettled();
+
+    expect(all).toHaveLength(2);
+    expect(all).toEqual(
+      expect.arrayContaining([
+        { channelCode: 'naver', channelItemId: 'a', quantity: 5 },
+        { channelCode: 'coupang', channelItemId: 'a', quantity: 4 },
+      ]),
+    );
+  });
+
+  it('unsettledOrderIdsSeenBefore 는 그 전에 처음 본 주문번호를 한 번씩 돌려준다', async () => {
+    await repo.replaceUnsettled('naver', 'o1', [
+      { channelItemId: 'a', quantity: 3 },
+      { channelItemId: 'b', quantity: 1 },
+    ]);
+
+    expect(await repo.unsettledOrderIdsSeenBefore('naver', new Date(Date.now() + 60_000))).toEqual(['o1']);
+    expect(await repo.unsettledOrderIdsSeenBefore('naver', new Date(Date.now() - 60_000))).toEqual([]);
+  });
+
+  it('collectedOrderIds 는 우리 매핑이 있는 주문만 돌려준다', async () => {
+    await dbService.db.insert(wmsOrderMappings).values({
+      salesChannel: 'naver',
+      channelOrderId: 'o1',
+      wmsOrderId: '11111111-1111-4111-8111-111111111111',
+    });
+
+    expect(await repo.collectedOrderIds('naver', ['o1', 'o2'])).toEqual(new Set(['o1']));
+    expect(await repo.collectedOrderIds('coupang', ['o1'])).toEqual(new Set());
+    expect(await repo.collectedOrderIds('naver', [])).toEqual(new Set());
+  });
+
+  it('원상품번호·다시 보낼 표시·보낼 값은 서로의 칸을 지우지 않는다', async () => {
+    const at = new Date('2026-12-31T01:00:00.000Z');
+    await repo.rememberParents('naver', new Map([['a', 'p1']]));
+    await repo.requestResend('naver', ['a', 'a', 'b'], at);
+    await repo.savePlan('naver', [{ channelItemId: 'a', quantity: 4, cause: 'changed' }], at);
+    await repo.rememberParents('naver', new Map([['b', 'p2']]));
+
+    const items = await repo.items('naver');
+
+    expect(items.get('a')).toMatchObject({
+      parentProductId: 'p1',
+      resendRequestedAt: at,
+      plannedQuantity: 4,
+      plannedCause: 'changed',
+      plannedAt: at,
+      lastSentQuantity: null,
+      failureCount: 0,
+    });
+    expect(items.get('b')).toMatchObject({ parentProductId: 'p2', resendRequestedAt: at, plannedQuantity: null });
+    expect((await repo.items('coupang')).size).toBe(0);
+  });
+
+  it('같은 보낼 값이면 행을 다시 쓰지 않는다', async () => {
+    const first = new Date('2026-12-31T01:00:00.000Z');
+    const second = new Date('2026-12-31T01:01:00.000Z');
+    await repo.savePlan(
+      'naver',
+      [
+        { channelItemId: 'a', quantity: 4, cause: 'changed' },
+        { channelItemId: 'b', quantity: 0, cause: 'zero' },
+      ],
+      first,
+    );
+
+    await repo.savePlan(
+      'naver',
+      [
+        { channelItemId: 'a', quantity: 4, cause: 'changed' },
+        { channelItemId: 'b', quantity: 7, cause: 'changed' },
+      ],
+      second,
+    );
+
+    const items = await repo.items('naver');
+    expect(items.get('a')).toMatchObject({ plannedAt: first, updatedAt: first });
+    expect(items.get('b')).toMatchObject({ plannedQuantity: 7, plannedAt: second, updatedAt: second });
+  });
+
+  it('수집과 크론이 같은 상품들을 서로 다른 순서로 동시에 써도 교착하지 않는다', async () => {
+    const ids = Array.from({ length: 800 }, (_, index) => `item-${String(index).padStart(4, '0')}`);
+    const reversed = [...ids].reverse();
+    await repo.requestResend('naver', ids, new Date());
+
+    for (let round = 0; round < 15; round++) {
+      await Promise.all([
+        repo.requestResend('naver', ids, new Date()),
+        repo.savePlan(
+          'naver',
+          reversed.map((channelItemId) => ({ channelItemId, quantity: round, cause: 'changed' })),
+          new Date(),
+        ),
+        repo.rememberParents('naver', new Map(reversed.map((id) => [id, `p${round}`]))),
+      ]);
+    }
+
+    expect((await repo.items('naver')).get('item-0000')).toMatchObject({ plannedQuantity: 14, parentProductId: 'p14' });
+  });
+
+  it('빈 목록을 저장해도 오류가 없다', async () => {
+    await repo.savePlan('naver', [], new Date());
+    await repo.requestResend('naver', [], new Date());
+    await repo.rememberParents('naver', new Map());
+    expect((await repo.items('naver')).size).toBe(0);
+  });
+});

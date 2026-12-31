@@ -137,6 +137,11 @@ import { OrderCollectionFailureService } from './services/order-collection/order
 import { OrderCollectionRunService } from './services/order-collection/order-collection-run.service';
 import { OrderCollectionStatusReader } from './services/order-collection/order-collection-status.reader';
 import { OrderPollerOrchestrator } from './services/order-collection/order-poller.orchestrator';
+import { MarketStockRepository } from './services/market-stock/market-stock.repository';
+import { MarketOrderTracker } from './services/market-stock/market-order-tracker';
+import { MarketStockManager } from './services/market-stock/market-stock.manager';
+import { MarketStockJob } from './services/market-stock/market-stock.job';
+import { MarketQuantityClient } from './services/clients/market-quantity.client';
 import { ChannelOrderCancelManager } from './services/order-cancel/channel-order-cancel.manager';
 import { CustomerCancelApprover } from './services/order-cancel/customer-cancel-approver';
 import { ChannelReturnSettleManager } from './services/order-cancel/channel-return-settle.manager';
@@ -411,8 +416,15 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
         ]
       : [{ provide: CHANNEL_ORDER_PROVIDER, useValue: [] }]),
     OrderPollerOrchestrator,
+    // 오케스트레이터가 주입받으므로 데모 모드에서도 등록한다 (#1246)
+    MarketStockRepository,
+    MarketOrderTracker,
+    CoreSalesOrderLookupClient,
     OrderCollectionFailureService,
     ...(!IS_SAFE_DEMO_MODE ? [OrderCollectionStatusReader, OrderCollectionRunService] : []),
+
+    // 마켓에 보낼 재고를 매분 정해 남긴다 (#1246). 마켓에는 보내지 않는다.
+    ...(!IS_SAFE_DEMO_MODE ? [MarketQuantityClient, MarketStockManager, MarketStockJob] : []),
 
     // 채널 주문 대사 (#1016 45번). source 는 «since 이후 갱신 전부»를 주는 열린 질의만 — 지금은 Medusa.
     ...(!IS_SAFE_DEMO_MODE
@@ -422,7 +434,6 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
             useFactory: (medusa: MedusaOrderSource) => [medusa],
             inject: [MedusaOrderSource],
           },
-          CoreSalesOrderLookupClient,
           OrderReconcileFindingRepository,
           ChannelOrderRedeliveryManager,
           ChannelOrderReconcileManager,

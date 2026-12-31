@@ -513,6 +513,91 @@ describe('NaverOrderSource', () => {
     const to = new Date(secondCall.lastChangedTo).getTime();
     expect(to - from).toBe(24 * 60 * 60 * 1000);
   });
+
+  describe('마켓 재고에서 빠졌는데 core 가 모를 수 있는 수량 (#1246)', () => {
+    const marketStockOf = async (...details: Array<ReturnType<typeof detail>>) => {
+      client.getProductOrderIdsByOrderId.mockResolvedValue({
+        data: details.map((entry) => entry.productOrder.productOrderId),
+      });
+      client.getOrderDetails.mockResolvedValue({ data: details });
+      return (await source.fetchOrder('ord-1'))?.marketStock;
+    };
+
+    it('입금 대기 주문도 센다 — 네이버는 결제와 관계없이 주문이 들어온 순간 재고를 뺀다', async () => {
+      const waiting = detail('po-1', 'ord-1', { productOrderStatus: 'PAYMENT_WAITING', quantity: 2 });
+
+      expect(await marketStockOf(waiting)).toEqual([{ channelItemId: '40000000001', unsettledQuantity: 2 }]);
+    });
+
+    it('선물 수락 전과 취소요청 중인 주문도 센다', async () => {
+      const gift = detail('po-1', 'ord-1', { itemNo: 'gift', giftReceivingStatus: 'WAIT_FOR_RECEIVING', quantity: 1 });
+      const cancelling = detail('po-2', 'ord-1', { itemNo: 'cancelling', claimStatus: 'CANCEL_REQUEST', quantity: 3 });
+
+      expect(await marketStockOf(gift, cancelling)).toEqual([
+        { channelItemId: 'gift', unsettledQuantity: 1 },
+        { channelItemId: 'cancelling', unsettledQuantity: 3 },
+      ]);
+    });
+
+    it('일부 취소되면 남은 수량만 센다', async () => {
+      const partial = detail('po-1', 'ord-1', { initialQuantity: 3, remainQuantity: 1 });
+
+      expect(await marketStockOf(partial)).toEqual([{ channelItemId: '40000000001', unsettledQuantity: 1 }]);
+    });
+
+    it.each(['CANCELED', 'CANCELED_BY_NOPAYMENT', 'RETURNED', 'EXCHANGED'])('%s 줄은 0 이다', async (status) => {
+      const ended = detail('po-1', 'ord-1', { productOrderStatus: status, quantity: 2 });
+
+      expect(await marketStockOf(ended)).toEqual([{ channelItemId: '40000000001', unsettledQuantity: 0 }]);
+    });
+
+    it('재고 API 가 요구하는 원상품번호를 싣는다', async () => {
+      const line = detail('po-1', 'ord-1', { originalProductId: 13600000001 });
+
+      expect(await marketStockOf(line)).toEqual([
+        { channelItemId: '40000000001', unsettledQuantity: 1, parentProductId: '13600000001' },
+      ]);
+    });
+  });
+
+  describe('현재 시각까지 다 읽었는가 (#1246)', () => {
+    const caughtUpSince = async (hoursAgo: number) =>
+      (await source.fetchOrdersInWindow(new Date(Date.now() - hoursAgo * 60 * 60 * 1000))).caughtUp;
+
+    it('1시간 전부터 읽었으면 따라잡았다', async () => {
+      client.getLastChangedStatuses.mockResolvedValue({ data: { count: 0, lastChangeStatuses: [] } });
+
+      expect(await caughtUpSince(1)).toBe(true);
+    });
+
+    it('하루 넘게 멈췄다가 다시 돌면 하루치만 읽으므로 아직 아니다', async () => {
+      client.getLastChangedStatuses.mockResolvedValue({ data: { count: 0, lastChangeStatuses: [] } });
+
+      expect(await caughtUpSince(30)).toBe(false);
+    });
+
+    it('페이지 상한에서 끊기면 아니다', async () => {
+      client.getLastChangedStatuses.mockResolvedValue({
+        data: {
+          count: 300,
+          lastChangeStatuses: [],
+          more: { moreFrom: '2026-08-19T02:00:00.000+09:00', moreSequence: '17' },
+        },
+      });
+
+      expect(await caughtUpSince(1)).toBe(false);
+    });
+
+    it('못 읽은 주문이 있어도 따라잡은 것으로 본다 — 상품을 모르는 주문 하나가 전송을 멈추지 않는다', async () => {
+      client.getLastChangedStatuses.mockResolvedValue({
+        data: { count: 1, lastChangeStatuses: [changed('po-1', 'ord-1')] },
+      });
+      client.getProductOrderIdsByOrderId.mockResolvedValue({ data: [] });
+
+      expect(await caughtUpSince(1)).toBe(true);
+    });
+  });
+
   // 이미 core 에 들어간 주문에 나중에 붙은 취소요청 (스펙 §5.1). 오케스트레이터는 매핑이 있을 때만 낸다.
   describe('취소요청·일부 수량 취소 관측', () => {
     const fetchOne = async (...details: Array<ReturnType<typeof detail> & { currentClaim?: unknown }>) => {

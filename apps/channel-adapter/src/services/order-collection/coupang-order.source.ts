@@ -11,6 +11,8 @@ import {
   ChannelOrderSnapshot,
   ChannelPaymentState,
   LifecycleObservation,
+  MarketOrder,
+  MarketStockLine,
   AcknowledgingChannelOrderSource,
   ReplayableChannelOrderSource,
   WindowedChannelOrderSource,
@@ -173,6 +175,7 @@ export class CoupangOrderSource
     });
 
     const fetchFailures: ChannelOrderFetchFailure[] = [];
+    const cancelledOrders: MarketOrder[] = [];
     const failedOrderIds = new Set<string>();
     const recordFailure = (orderId: string, error: unknown) => {
       if (failedOrderIds.has(orderId)) return;
@@ -221,6 +224,12 @@ export class CoupangOrderSource
           throw new Error(`쿠팡 발주서 단건 조회가 비었다: 출고중지요청이 있는 주문 ${orderId}`);
         } else {
           // 즉시취소만 있는 주문 — 관측할 발주서가 없다. 매 주기 처리 실패 행을 만들면 격리함이 소음으로 찬다.
+          cancelledOrders.push({
+            externalOrderId: orderId,
+            lines: receipts.flatMap(({ info }) =>
+              info.items.map((entry) => ({ channelItemId: entry.vendorItemId, unsettledQuantity: 0 })),
+            ),
+          });
           this.logger.warn(`[coupang] 즉시취소된 주문 ${orderId} 의 발주서 단건 조회가 비었다 — 이번 주기는 건너뛴다.`);
         }
       } catch (error) {
@@ -242,7 +251,14 @@ export class CoupangOrderSource
       `[coupang] 발주서 ${scannedRows.length}상자(상품준비중 주문 ${instructOrderIds.size}건 단건 조회)·출고중지요청 ${rawReleaseStops.length}건·즉시취소 ${rawInstantCancels.length}건 → 주문 ${snapshots.length}건, 수집 실패 ${fetchFailures.length}건`,
     );
     // 실패가 있으면 창을 다 봤다고 말하지 않는다 — 네이버와 같은 마지막 방어선(항목이 있으면 이 값은 쓰이지 않는다).
-    return { snapshots, fetchFailures, completedWindowEnd: fetchFailures.length > 0 ? null : cycleStartedAt };
+    return {
+      snapshots,
+      fetchFailures,
+      completedWindowEnd: fetchFailures.length > 0 ? null : cycleStartedAt,
+      // 매 주기 범위를 통째로 훑고 스캔이 실패하면 throw 하므로, 여기까지 왔으면 다 본 것이다.
+      caughtUp: true,
+      cancelledOrders,
+    };
   }
 
   /**
@@ -437,6 +453,7 @@ export class CoupangOrderSource
       shippingAddress: this.buildShippingAddress(externalOrderId, infos),
       ...(allCancelled ? { orderCancelled: true } : {}),
       createdAt: infos[0].paidAt,
+      marketStock: this.buildMarketStock(infos),
       lifecycle: [
         ...this.buildCancellations(externalOrderId, items, sourceUpdatedAt),
         ...this.buildCancelRequests(externalOrderId, receipts),
@@ -515,6 +532,18 @@ export class CoupangOrderSource
     if (allCancelled) return 'terminal';
     if (infos.some((info) => info.status === 'ACCEPT')) return 'accepted';
     return 'pending';
+  }
+
+  /** 결제완료 상자가 없으면 우리가 수집해 넘겼거나 셀메이트가 가져간 주문이다 — 어느 쪽인지는 매핑을 보는 쪽이 가른다. */
+  private buildMarketStock(infos: CoupangOrderSheetInfo[]): MarketStockLine[] {
+    const accepted = infos.some((info) => info.status === 'ACCEPT');
+    return infos.flatMap((info) =>
+      info.items.map((entry) => ({
+        channelItemId: entry.vendorItemId,
+        unsettledQuantity: liveQuantity(entry),
+        ...(accepted ? {} : { onlyIfCollected: true as const }),
+      })),
+    );
   }
 
   /**

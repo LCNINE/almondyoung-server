@@ -23,6 +23,16 @@ describe('ReplayableTranslatingOrderProvider.fetchOrderForSync', () => {
     expect(translator.translate).toHaveBeenCalledWith('medusa', snapshot);
   });
 
+  it('마켓 주문이면 판 수량도 함께 돌려준다 — 되살릴 때도 폴링처럼 기록해야 한다 (#1246)', async () => {
+    const lines = [{ channelItemId: 'a', unsettledQuantity: 1 }];
+    const { provider } = make({ ...snapshot, marketStock: lines });
+
+    await expect(provider.fetchOrderForSync('order_1')).resolves.toEqual({
+      ...translated,
+      marketOrder: { externalOrderId: 'order_1', lines },
+    });
+  });
+
   it('채널에 없으면 null', async () => {
     const { provider, translator } = make(null);
     await expect(provider.fetchOrderForSync('order_1')).resolves.toBeNull();
@@ -86,6 +96,57 @@ describe('TranslatingOrderProvider.fetchOrders — 주문 단위 실패 (#1016 1
         input: {},
       },
     ]);
+  });
+});
+
+describe('TranslatingOrderProvider.fetchOrders — 마켓 재고 신호 (#1246)', () => {
+  const lines = (channelItemId: string) => [{ channelItemId, unsettledQuantity: 1 }];
+
+  it('격리되거나 번역에 실패한 주문의 수량도 올린다 — 마켓은 이미 팔았다', async () => {
+    const snapshots = ['collected', 'quarantined', 'broken'].map((externalOrderId) => ({
+      externalOrderId,
+      sourceUpdatedAt: '2026-12-31T01:00:00.000Z',
+      raw: {},
+      marketStock: lines(externalOrderId),
+    }));
+    const source = {
+      channel: 'coupang',
+      fetchOrders: jest.fn(),
+      fetchOrdersInWindow: jest.fn().mockResolvedValue({
+        snapshots,
+        fetchFailures: [],
+        completedWindowEnd: null,
+        caughtUp: true,
+        cancelledOrders: [{ externalOrderId: 'gone', lines: [{ channelItemId: 'gone', unsettledQuantity: 0 }] }],
+      }),
+    };
+    const translator = {
+      translate: jest.fn(async (_channel: string, { externalOrderId }: { externalOrderId: string }) => {
+        if (externalOrderId === 'broken') throw new Error('translator broke');
+        return externalOrderId === 'quarantined'
+          ? { outcome: { kind: 'failure', failure: { externalOrderId } }, lifecycle: [] }
+          : { outcome: { kind: 'order', order: { externalOrderId } }, lifecycle: [] };
+      }),
+    };
+
+    const result = await createOrderProvider(source as any, translator as any).fetchOrders(null);
+
+    expect(result.marketOrders).toEqual([
+      { externalOrderId: 'collected', lines: lines('collected') },
+      { externalOrderId: 'quarantined', lines: lines('quarantined') },
+      { externalOrderId: 'broken', lines: lines('broken') },
+      { externalOrderId: 'gone', lines: [{ channelItemId: 'gone', unsettledQuantity: 0 }] },
+    ]);
+    expect(result.caughtUp).toBe(true);
+  });
+
+  it('열린 질의를 쓰는 source(Medusa)는 이 칸들을 내지 않는다', async () => {
+    const source = { channel: 'medusa', fetchOrders: jest.fn().mockResolvedValue([]) };
+
+    const result = await createOrderProvider(source as any, { translate: jest.fn() } as any).fetchOrders(null);
+
+    expect(result).not.toHaveProperty('marketOrders');
+    expect(result).not.toHaveProperty('caughtUp');
   });
 });
 

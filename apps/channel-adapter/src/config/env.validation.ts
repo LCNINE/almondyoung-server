@@ -1,5 +1,15 @@
 import { z } from 'zod';
 import { hasAnyDemoSetting, isSafeDemoMode } from '../demo/demo-mode';
+import { parseMarketChannels } from '../services/market-stock/market-channels';
+
+function isMarketChannelList(raw: string): boolean {
+  try {
+    parseMarketChannels(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export const channelAdapterEnvSchema = z
   .object({
@@ -42,6 +52,8 @@ export const channelAdapterEnvSchema = z
 
     // 고객 취소요청 자동 승인 — 채널별 스위치 (쉼표 목록, 예: coupang). 옛 CHANNEL_CANCEL_APPROVAL_MODE=act 는 두 채널 모두
     CHANNEL_CANCEL_APPROVAL_ACT_CHANNELS: z.string().optional(),
+    // 마켓에 보낼 재고를 계산해 남기는 채널 (쉼표 목록, 예: naver,coupang). 비면 끈다. 마켓에는 보내지 않는다 (#1246)
+    MARKET_STOCK_OBSERVE_CHANNELS: z.string().refine(isMarketChannelList, '모르는 마켓 채널이 있다').optional(),
 
     // Channel Management
     // ACTIVE_CHANNELS / ADAPTER_REQUIRED_CHANNELS / REQUIRED_CHANNELS 는 소비자 0곳인 채로 선언만

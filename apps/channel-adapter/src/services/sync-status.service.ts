@@ -50,6 +50,7 @@ export class SyncStatusService {
       // sync_statuses 테이블에서 기존 레코드 조회 또는 생성
       await this.upsertSyncStatus(channel, dataType, {
         status: 'in_progress',
+        caughtUpAt: null,
         ...(starter && starterColumns(starter, new Date())),
       });
 
@@ -76,6 +77,8 @@ export class SyncStatusService {
       processingTime: number;
       sessionId?: string;
       watermark?: Date | null;
+      /** 현재 시각까지의 변경을 다 읽고 끝났는가 — 네이버·쿠팡 수집만 알려 준다 (#1246). */
+      caughtUp?: boolean;
     },
   ): Promise<void> {
     try {
@@ -97,6 +100,7 @@ export class SyncStatusService {
         totalSyncs: newTotalSyncs,
         successfulSyncs: (currentStats?.successfulSyncs || 0) + 1,
         avgProcessingTimeMs: newAvgProcessingTime,
+        caughtUpAt: result.caughtUp ? new Date() : null,
         lastErrorMessage: null, // 성공 시 에러 메시지 클리어
       };
 

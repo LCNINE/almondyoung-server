@@ -107,6 +107,14 @@ OrderPollerOrchestrator (@Cron 5분)
 - `route: 'none'`(비대상)과 `'manual'`(미구현, 운영 큐에 남김)을 **섞지 말 것**
 - `Record<SalesChannel, …>` 가 exhaustive 라 채널 추가 시 컴파일러가 모든 결정을 요구한다
 
+### 3-5c. 마켓에 보낼 재고 (#1246)
+`services/market-stock/` 이 네이버·쿠팡에 보낼 재고를 매분 정해 `market_stock_items.planned_*` 에 남긴다. **아직 마켓에 보내지 않는다** — 스위치 env `MARKET_STOCK_OBSERVE_CHANNELS`(쉼표 목록, 비면 꺼짐).
+수량은 core 가 정한다(`POST /internal/channel-listings/market-quantities`). 이 앱은 core 가 아직 모르는 마켓 주문의 수량(`market_unsettled_order_lines`)만 실어 보낸다.
+- 마켓 주문을 읽는 길(수집 주기, 재시도, 격리 풀기, 즉시 끌어오기)은 모두 주문을 처리하기 **전에** `MarketOrderTracker.observe` 를 부른다. 매핑이 먼저 생기면 새 주문이 «이미 core 에 들어간 주문»으로 보여 팔린 수량을 빼지 못한다.
+- 0 은 언제든 보낸다. 0 이 아닌 값은 `sync_statuses.caught_up_at` 이 차 있을 때(수집이 현재까지 다 읽고 끝난 뒤)만 보낸다.
+- 새 마켓 source 는 스냅샷에 `marketStock` 을, 결과에 `caughtUp` 을 낸다. Medusa 는 내지 않는다.
+설계 `docs/superpowers/specs/2026-12-31-market-stock-sync-design.md`.
+
 ### 3-6. Core(legacy PIM) → Medusa 상품 동기화 흐름
 ```
 Core(구 PIM) (Kafka) → PimProductEventConsumer → inbox_events
@@ -152,7 +160,8 @@ Core(구 PIM) (Kafka) → PimProductEventConsumer → inbox_events
 | user-service | `UserServiceClient` | 사용자 정보 조회 |
 | Core (내부 라우트) | `ChannelListingClient` | 주문 라인의 채널 상품 ID → variant 해석 `GET /internal/channel-listings/resolve` (`CORE_INTERNAL_KEY` + 테넌트 헤더). 실패는 삼키지 않고 그 주문을 처리 실패로 격리한다 |
 | Core (내부 라우트) | `SalesChannelClient` | 활성 판매채널 `site` 목록 조회 (수집 게이트, `CORE_INTERNAL_KEY` 필요) |
-| Core (내부 라우트) | `CoreSalesOrderLookupClient` | 채널 대사의 판매주문 묶음 조회 `POST /internal/sales-orders/lookup` (`CORE_INTERNAL_KEY`). 실패는 «SO 없음»이 아니라 그 주기 건너뛰기 |
+| Core (내부 라우트) | `MarketQuantityClient` | 마켓에 보낼 수량 `POST /internal/channel-listings/market-quantities`. 실패·틀린 응답은 그 채널의 회차를 건너뛴다 |
+| Core (내부 라우트) | `CoreSalesOrderLookupClient` | 채널 대사·마켓 재고의 판매주문 묶음 조회 `POST /internal/sales-orders/lookup` (`CORE_INTERNAL_KEY`). 실패는 «SO 없음»이 아니라 그 주기 건너뛰기 |
 
 ## 5. 스키마 구조
 
@@ -166,6 +175,8 @@ channelAdapterSchema
 ├── pending_orders          — (죽음) writer/reader 0. 삭제 대기 #642
 ├── order_collection_failures — 수집 실패 격리 (channel + externalOrderId + reason 유니크)
 ├── order_reconcile_findings — 채널 대사 결과 (열린 행은 channel + externalOrderId + kind 당 1행, 부분 유니크)
+├── market_unsettled_order_lines — 마켓은 팔았는데 core 에 아직 없는 주문 줄 (channel + externalOrderId + channelItemId PK)
+├── market_stock_items      — 채널 상품별 보낼·보낸 재고 (channel + channelItemId PK)
 ├── inbox_events            — Inbox 패턴 이벤트 큐 (pending → processing → published/failed)
 ├── pim_medusa_mappings     — PIM ↔ Medusa 상품 매핑 (pimMasterId 유니크)
 ├── migration_progress      — 마이그레이션 진행 추적 (일회성 백필 스크립트용)
