@@ -6,7 +6,6 @@ import remarkGfm from 'remark-gfm';
 import {
   parseProductImageDirective,
   PRODUCT_IMAGE_DIRECTIVE_NAME,
-  readProductImage,
   SECTION_TITLES,
   toInlineMarkdown,
 } from '@packages/product-description';
@@ -110,13 +109,13 @@ const components: Components = {
   img: (props: ProductImageProps) => {
     const src = typeof props.src === 'string' ? props.src : '';
     if (!src.startsWith(PRODUCT_FILE_URL_PREFIX)) {
-      const image = readProductImage({ type: 'image', url: src });
+      const drawable = /^(https?:)?\/\//i.test(src);
 
       return (
         <ProductDescriptionImage
-          fileId={image ? src : null}
+          fileId={drawable ? src : null}
           alt={props.alt ?? ''}
-          error={image ? null : 'raw_url_image_not_supported'}
+          error={drawable ? null : 'raw_url_image_not_supported'}
         />
       );
     }

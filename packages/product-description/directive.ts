@@ -52,6 +52,7 @@ const FILE_HOSTS = [
   'file.dev.almondyoung-next.com',
   'api.almondyoung.com',
   'localhost:3010',
+  'almondyoung-demo.s3.ap-northeast-2.amazonaws.com',
 ];
 
 function toUrl(address: string): URL | null {
@@ -68,7 +69,8 @@ function hostOf(address = ''): string | undefined {
 
 function readFileAddress(address: string): string | null {
   const url = toUrl(address);
-  const fileId = url?.pathname.split('/').pop() ?? '';
+  // S3 주소는 파일 번호 뒤에 확장자가 붙는다
+  const fileId = (url?.pathname.split('/').pop() ?? '').replace(/\.\w+$/, '');
   const domain = hostOf(process.env.NEXT_PUBLIC_BACKEND_DOMAIN);
   const hosts = [
     ...FILE_HOSTS,

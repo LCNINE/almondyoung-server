@@ -45,6 +45,7 @@ it.each([
   `https://file.almondyoung-next.com/files/${FILE}`,
   `//file.almondyoung.com/files/public/${FILE}`,
   `https://file.almondyoung.com:443/files/public/${FILE}`,
+  `https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/products/description-image/2026/05/${FILE}.jpg`,
 ])('우리 파일 주소로 넣은 사진을 파일 번호로 그린다: %s', (address) => {
   const drawn = render(`::product-image{fileId="${FILE}" alt="병"}`);
 
@@ -67,14 +68,22 @@ it.each([
 
 it.each([
   `https://image.example/${FILE}`,
-  'https://image.example/a.png',
+  `https://image.example/${FILE}.jpg`,
+  'http://image.example/a.png',
   'https://file.almondyoung.com/logo.png',
-])('다른 주소로 넣은 사진 자리에는 안내를 둔다: %s', (address) => {
-  const html = render(`![병](${address})`);
-
-  expect(html).not.toContain('<img');
-  expect(html).toContain('raw_url_image_not_supported');
+])('바깥 주소로 넣은 사진은 주소 그대로 그린다: %s', (address) => {
+  expect(render(`![병](${address})`)).toContain(`<img src="${address}"`);
 });
+
+it.each(['/a.png', 'a.png'])(
+  '주소가 아닌 사진 자리에는 안내를 둔다: %s',
+  (address) => {
+    const html = render(`![병](${address})`);
+
+    expect(html).not.toContain('<img');
+    expect(html).toContain('raw_url_image_not_supported');
+  }
+);
 
 it.each(PRIMARY_FIXTURES)('$name', ({ markdown, shown }) => {
   const html = render(markdown, FILE);
