@@ -45,6 +45,7 @@ import {
 import { OrderProcessingStageError, errorMessage } from './order-processing-stage.error';
 import { OrderCollectionFailure } from '../../types';
 import { SalesChannelClient } from '../clients/sales-channel.client';
+import { MarketOrderTracker } from '../market-stock/market-order-tracker';
 import { StartedChannelCycle, startWithChannelCycleLock } from './channel-cycle-lock';
 import { SyncableChannel } from './syncable-channels';
 import { CRON_STARTER, CycleStarter, RunningCycle, runningCycleOf, startedByOf } from './cycle-starter';
@@ -121,6 +122,7 @@ export class OrderPollerOrchestrator {
     private readonly orderCollectionFailureService: OrderCollectionFailureService,
     private readonly db: DbService<typeof channelAdapterSchema>,
     private readonly salesChannelClient: SalesChannelClient,
+    private readonly marketOrderTracker: MarketOrderTracker,
   ) {}
 
   @CronOnce('*/5 * * * *', { name: 'order-poll' })
@@ -280,7 +282,12 @@ export class OrderPollerOrchestrator {
         lifecycleEvents = [],
         processingFailures = [],
         completedWindowEnd,
+        marketOrders,
+        caughtUp = false,
       } = await provider.fetchOrders(since);
+      // 항목을 처리하기 **전에** 남긴다. 처리하면 매핑이 생겨 새 주문이 «이미 core 에 들어간 주문»으로 보인다.
+      // 실패하면 주기도 실패한다 — 기록 없이 수집만 앞서가면 팔린 수량을 빼지 못한 재고가 마켓에 나간다 (#1246).
+      if (marketOrders) await this.marketOrderTracker.observe(provider.channel, marketOrders);
       const orderedItems: OrderedPollItem[] = [
         ...orders.map((item) => ({ kind: 'order' as const, item })),
         ...failures.map((item) => ({ kind: 'failure' as const, item })),
@@ -327,6 +334,8 @@ export class OrderPollerOrchestrator {
       };
       // 이번 주기에 «주문 후보»가 처리에 성공해 Core 주문이 있는 주문 — 채널 접수 상태로 넘길 후보(`acknowledgeCollected`).
       const acknowledgeCandidates = new Set<string>();
+      // 이번 주기에 core 로 새 사실(생성·변경·취소)이 나간 주문 — 그 상품의 마켓 재고가 바뀌었을 수 있다 (#1246).
+      const emittedOrderIds = new Set<string>();
       let watermark: Date | null = null;
       // An unrecorded lifecycle observation (no Core mapping yet) for an order that is still
       // collectable — currently quarantined and awaiting replay — must NOT let the durable
@@ -433,6 +442,7 @@ export class OrderPollerOrchestrator {
             noteSucceeded(orderedItem.item.externalOrderId, result.wmsOrderId, false);
           }
           emitted += result.emitted;
+          if (result.emitted > 0) emittedOrderIds.add(orderedItem.item.externalOrderId);
           dedupedUnchanged += result.dedupedUnchanged;
           lifecycleRecorded += result.emitted;
           if (!result.recorded && quarantinedExternalOrderIds.has(orderedItem.item.externalOrderId)) {
@@ -472,6 +482,7 @@ export class OrderPollerOrchestrator {
         }
         itemsHandled++;
         emitted += result.emitted;
+        if (result.emitted > 0) emittedOrderIds.add(orderedItem.item.externalOrderId);
         dedupedUnchanged += result.dedupedUnchanged;
         noteSucceeded(
           orderedItem.item.externalOrderId,
@@ -492,6 +503,10 @@ export class OrderPollerOrchestrator {
         provider,
         [...acknowledgeCandidates].filter((externalOrderId) => !failedExternalOrderIds.has(externalOrderId)),
       );
+
+      if (marketOrders) {
+        await this.marketOrderTracker.requestResend(provider.channel, marketOrders, emittedOrderIds);
+      }
 
       // 🔴 조용한 창은 워터마크를 영원히 묶는다. 닫힌 조회 창(`[since, since+24h]`)을 쓰는
       // source 는 그 창에 변경이 하나도 없으면 항목 0건을 낸다 — 그러면 워터마크가 `null` 로
@@ -527,7 +542,8 @@ export class OrderPollerOrchestrator {
         );
       }
 
-      if (processingFailed > 0 && itemsHandled === 0) {
+      const allFailed = processingFailed > 0 && itemsHandled === 0;
+      if (allFailed) {
         // 한 건도 성공하지 못했다 — 계약 배포 사고처럼 모든 적재가 실패하는 경우다. 주문 단위 격리 덕에 워터마크는
         // 전진하므로 sync 상태도 «성공»으로 남는다. warn 으로만 두면 그 사고가 일상적인 격리 로그에 묻힌다.
         this.logger.error(
@@ -543,6 +559,7 @@ export class OrderPollerOrchestrator {
         eventCount: emitted,
         processingTime: Date.now() - startTime,
         watermark,
+        caughtUp: caughtUp && !allFailed,
       });
 
       this.logger.log(

@@ -1,0 +1,193 @@
+import type { MarketStockLine } from '../order-collection/channel-order-source.interface';
+import { MarketOrderTracker } from './market-order-tracker';
+import type { UnsettledLine } from './market-stock.repository';
+import { InMemoryMarketStock } from './testing/in-memory-market-stock';
+
+const line = (channelItemId: string, unsettledQuantity: number, rest: Partial<MarketStockLine> = {}) => ({
+  channelItemId,
+  unsettledQuantity,
+  ...rest,
+});
+
+function setup(options: { collected?: boolean; recorded?: UnsettledLine[]; lookup?: jest.Mock } = {}) {
+  const store = new InMemoryMarketStock(new Map(options.collected ? [['coupang:o1', true]] : []));
+  if (options.recorded) store.lines.set('o1', options.recorded);
+  const lookup = options.lookup ?? jest.fn();
+  const tracker = new MarketOrderTracker(store as any, { lookup } as any);
+  const observe = (...lines: MarketStockLine[]) => tracker.observe('coupang', [{ externalOrderId: 'o1', lines }]);
+  return { tracker, store, lookup, observe };
+}
+
+describe('MarketOrderTracker.observe', () => {
+  it('아직 수집하지 않은 주문을 처음 보면 줄을 남기고 그 상품을 다시 보내게 한다', async () => {
+    const { store, observe } = setup();
+
+    await observe(line('a', 2), line('b', 0));
+
+    expect(store.lines.get('o1')).toEqual([{ channelItemId: 'a', quantity: 2 }]);
+    expect([...store.resend]).toEqual(['a']);
+  });
+
+  it('수집했지만 core 가 아직 모를 수 있는 주문은 남긴 줄을 새 수량으로 바꾼다', async () => {
+    const { store, observe } = setup({ collected: true, recorded: [{ channelItemId: 'a', quantity: 3 }] });
+
+    await observe(line('a', 1));
+
+    expect(store.lines.get('o1')).toEqual([{ channelItemId: 'a', quantity: 1 }]);
+  });
+
+  it('이미 core 에 들어간 주문은 다시 남기지 않는다 — 쿠팡은 같은 주문을 매 주기 다시 읽는다', async () => {
+    const { store, observe } = setup({ collected: true });
+
+    await observe(line('a', 2));
+
+    expect(store.lines.size).toBe(0);
+    expect(store.resend.size).toBe(0);
+  });
+
+  it('취소로 끝나면 줄을 지우고 그 상품을 다시 보내게 한다 — 마켓이 재고를 스스로 되돌렸다', async () => {
+    const { store, observe } = setup({ recorded: [{ channelItemId: 'a', quantity: 2 }] });
+
+    await observe(line('a', 0));
+
+    expect(store.lines.size).toBe(0);
+    expect([...store.resend]).toEqual(['a']);
+  });
+
+  it('줄 없이 끝난 주문도 남긴 줄을 지운다', async () => {
+    const { store, observe } = setup({ recorded: [{ channelItemId: 'a', quantity: 2 }] });
+
+    await observe();
+
+    expect(store.lines.size).toBe(0);
+    expect([...store.resend]).toEqual(['a']);
+  });
+
+  it('남긴 적 없는 주문이 취소돼 있으면 아무 일도 하지 않는다', async () => {
+    const { store, observe } = setup();
+
+    await observe(line('a', 0));
+
+    expect(store.lines.size).toBe(0);
+    expect(store.resend.size).toBe(0);
+  });
+
+  it('일부만 취소되면 수량이 바뀐 상품만 다시 보내게 한다', async () => {
+    const { store, observe } = setup({
+      recorded: [
+        { channelItemId: 'a', quantity: 3 },
+        { channelItemId: 'b', quantity: 1 },
+      ],
+    });
+
+    await observe(line('a', 2), line('b', 1));
+
+    expect([...store.resend]).toEqual(['a']);
+  });
+
+  it('같은 상품이 두 줄이면 합쳐서 남긴다', async () => {
+    const { store, observe } = setup();
+
+    await observe(line('a', 2), line('a', 1));
+
+    expect(store.lines.get('o1')).toEqual([{ channelItemId: 'a', quantity: 3 }]);
+  });
+
+  describe('쿠팡 상품준비중 주문', () => {
+    it('우리가 수집해 넘긴 주문이면 core 가 알 때까지 줄을 둔다', async () => {
+      const recorded = [{ channelItemId: 'a', quantity: 2 }];
+      const { store, observe } = setup({ collected: true, recorded });
+
+      await observe(line('a', 2, { onlyIfCollected: true }));
+
+      expect(store.lines.get('o1')).toEqual(recorded);
+      expect(store.resend.size).toBe(0);
+    });
+
+    it('셀메이트가 가져간 주문은 남기지 않는다', async () => {
+      const { store, observe } = setup();
+
+      await observe(line('a', 2, { onlyIfCollected: true }));
+
+      expect(store.lines.size).toBe(0);
+    });
+
+    it('격리해 둔 주문을 셀메이트가 가져가면 줄을 지운다', async () => {
+      const { store, observe } = setup({ recorded: [{ channelItemId: 'a', quantity: 2 }] });
+
+      await observe(line('a', 2, { onlyIfCollected: true }));
+
+      expect(store.lines.size).toBe(0);
+    });
+  });
+
+  it('원상품번호는 주문을 남기는지와 상관없이 기억한다', async () => {
+    const { store, observe } = setup({ collected: true });
+
+    await observe(line('a', 0, { parentProductId: 'p1' }), line('b', 1));
+
+    expect([...store.parents]).toEqual([['a', 'p1']]);
+  });
+
+  it('줄을 쓰기 전에 다시 보낼 표시부터 남긴다 — 반대면 표시가 실패했을 때 다음 주기가 변화를 못 본다', async () => {
+    const { store, observe } = setup();
+    jest.spyOn(store, 'requestResend').mockRejectedValue(new Error('db down'));
+
+    await expect(observe(line('a', 2))).rejects.toThrow('db down');
+
+    expect(store.lines.size).toBe(0);
+  });
+});
+
+describe('MarketOrderTracker.requestResend', () => {
+  it('새 변화가 나간 주문의 상품만 표시한다 — 취소돼 0 이 된 줄도 포함한다', async () => {
+    const { tracker, store } = setup();
+
+    await tracker.requestResend(
+      'coupang',
+      [
+        { externalOrderId: 'o1', lines: [line('a', 0), line('b', 1)] },
+        { externalOrderId: 'o2', lines: [line('c', 1)] },
+      ],
+      new Set(['o1']),
+    );
+
+    expect([...store.resend]).toEqual(['a', 'b']);
+  });
+});
+
+describe('MarketOrderTracker.settleKnown', () => {
+  const answer = (known: Record<string, boolean>) =>
+    jest
+      .fn()
+      .mockResolvedValue(
+        new Map(
+          Object.entries(known).map(([externalOrderId, exists]) => [
+            externalOrderId,
+            { externalOrderId, salesOrder: exists ? { status: 'confirmed' } : null, openEventFailure: false },
+          ]),
+        ),
+      );
+
+  it('core 에 판매주문이 생긴 주문의 줄만 지운다', async () => {
+    const { tracker, store, lookup } = setup({ lookup: answer({ o1: true, o2: false }) });
+    store.lines.set('o1', [{ channelItemId: 'a', quantity: 1 }]);
+    store.lines.set('o2', [{ channelItemId: 'a', quantity: 1 }]);
+
+    await tracker.settleKnown('coupang');
+
+    expect(lookup).toHaveBeenCalledWith('coupang', [{ externalOrderId: 'o1' }, { externalOrderId: 'o2' }]);
+    expect([...store.lines.keys()]).toEqual(['o2']);
+  });
+
+  it('core 조회가 실패하면 던지고 아무것도 지우지 않는다', async () => {
+    const { tracker, store } = setup({
+      recorded: [{ channelItemId: 'a', quantity: 1 }],
+      lookup: jest.fn().mockRejectedValue(new Error('core down')),
+    });
+
+    await expect(tracker.settleKnown('coupang')).rejects.toThrow('core down');
+
+    expect(store.lines.size).toBe(1);
+  });
+});

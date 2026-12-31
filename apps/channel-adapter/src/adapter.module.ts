@@ -137,6 +137,8 @@ import { OrderCollectionFailureService } from './services/order-collection/order
 import { OrderCollectionRunService } from './services/order-collection/order-collection-run.service';
 import { OrderCollectionStatusReader } from './services/order-collection/order-collection-status.reader';
 import { OrderPollerOrchestrator } from './services/order-collection/order-poller.orchestrator';
+import { MarketStockRepository } from './services/market-stock/market-stock.repository';
+import { MarketOrderTracker } from './services/market-stock/market-order-tracker';
 import { ChannelOrderCancelManager } from './services/order-cancel/channel-order-cancel.manager';
 import { CustomerCancelApprover } from './services/order-cancel/customer-cancel-approver';
 import { ChannelReturnSettleManager } from './services/order-cancel/channel-return-settle.manager';
@@ -411,6 +413,10 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
         ]
       : [{ provide: CHANNEL_ORDER_PROVIDER, useValue: [] }]),
     OrderPollerOrchestrator,
+    // 오케스트레이터가 주입받으므로 데모 모드에서도 등록한다 (#1246)
+    MarketStockRepository,
+    MarketOrderTracker,
+    CoreSalesOrderLookupClient,
     OrderCollectionFailureService,
     ...(!IS_SAFE_DEMO_MODE ? [OrderCollectionStatusReader, OrderCollectionRunService] : []),
 
@@ -422,7 +428,6 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
             useFactory: (medusa: MedusaOrderSource) => [medusa],
             inject: [MedusaOrderSource],
           },
-          CoreSalesOrderLookupClient,
           OrderReconcileFindingRepository,
           ChannelOrderRedeliveryManager,
           ChannelOrderReconcileManager,
