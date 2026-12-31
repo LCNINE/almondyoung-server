@@ -18,6 +18,7 @@
 1. 품절·해제만이 아니라 **실제 수량**을 보낸다.
 2. 0 은 먼저 보내고, 나머지 수량은 마켓 주문을 가져온 뒤에 보낸다(§4 «다»).
 3. 주문을 가져온 직후 몇 초 사이에 팔려 생기는 초과 판매는 받아들인다.
+4. 마켓에서는 선판매하지 않는다. 자사몰에서 재고 없이 파는 상품도 마켓에는 실제 재고만 보낸다.
 
 ## 3. 바깥 규칙
 
@@ -71,7 +72,7 @@ channel-adapter 에 1분 크론(`@CronOnce`) 하나를 둔다. 재고 이벤트�
 |---|---|
 | `SELLABLE`(재고 있음) | `sellableQuantity` |
 | 창고 재고를 세지 않음 — `unlimitedStock`(직배송·무한 SKU), void 매칭 | 9,999 |
-| 재고 없이도 팖 — `PRE_STOCK_SELLABLE`(선판매), `ALWAYS_SELLABLE_ZERO_STOCK`(항상 판매) | **실제 재고 수량, 없으면 0 — ⏳ 사용자 확인 대기.** 국내 상품은 정책상 선판매라(`docs/runbooks/selmate-stock-pipeline.md` ②-B) 9,999 로 보내면 품절이 마켓에 거의 가지 않는다 |
+| 재고 없이도 팖 — `PRE_STOCK_SELLABLE`(선판매), `ALWAYS_SELLABLE_ZERO_STOCK`(항상 판매) | 실제 재고 수량, 없으면 0. 국내 상품은 정책상 선판매지만(`docs/runbooks/selmate-stock-pipeline.md` ②-B) 마켓에서는 선판매하지 않는다 |
 | `INSUFFICIENT_COMPONENT_STOCK`, `MANUAL_OUT_OF_STOCK`, `COMING_SOON`, `SALES_NOT_STARTED`, `SALES_ENDED`, `VARIANT_INACTIVE`, `NOT_ACTIVE_VERSION`(판매중지 포함) | 0 |
 | 리스팅을 꺼 둠(`is_active=false`) — 주문이 와도 격리되므로 팔리면 안 된다 | 0 |
 | 창고 품목과 연결 안 됨 — `MATCHING_*` 전부, 투영 행 없음 | 보내지 않음 |
