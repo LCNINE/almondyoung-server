@@ -78,6 +78,7 @@ describe('product description image directive', () => {
       `http://file.almondyoung.com:80/files/public/${fileId}`,
       `//file.almondyoung.com:443/files/public/${fileId}`,
       `https://file.almondyoung-next.com/files/public/${fileId}`,
+      `https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/products/description-image/2026/05/${fileId}.jpg`,
       `https://file.dev.almondyoung-next.com/files/${fileId}`,
       `https://api.almondyoung.com/file-service/files/public/${fileId}`,
       `http://localhost:3010/files/public/${fileId}`,
