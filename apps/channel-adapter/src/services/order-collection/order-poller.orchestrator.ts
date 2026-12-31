@@ -556,11 +556,15 @@ export class OrderPollerOrchestrator {
         );
       }
 
+      // 번역·적재 실패는 추적기가 수량을 이미 남겼다. 내용을 못 읽은(fetch) 주문만 모르는 판매이고,
+      // 한 건 몫의 초과 판매는 받아들인다 — 그 한 건이 채널 전체의 재고 전송을 멈추지 않게 한다 (#1246).
+      const unreadOrders = processingFailures.filter((failure) => failure.stage === 'fetch').length;
+
       await this.syncStatusService.recordSyncComplete(channelType, 'orders', {
         eventCount: emitted,
         processingTime: Date.now() - startTime,
         watermark,
-        caughtUp: caughtUp && !allFailed,
+        caughtUp: caughtUp && !(unreadOrders >= 2 && itemsHandled === 0),
       });
 
       this.logger.log(
