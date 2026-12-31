@@ -457,6 +457,8 @@ export function setup(infra: SharedInfra) {
     COUPANG_VENDOR_ID: coupangVendorId.value,
     // 고객 취소요청 자동 승인을 켜는 채널(쉼표 목록). 네이버는 실주문으로 확인한 뒤 켠다(#1244).
     CHANNEL_CANCEL_APPROVAL_ACT_CHANNELS: 'coupang',
+    // 마켓에 보낼 재고를 계산해 남기기만 하는 채널(쉼표 목록). 비면 꺼짐(#1246).
+    MARKET_STOCK_OBSERVE_CHANNELS: '',
     SKIP_VARIANTS_WITHOUT_PRICE: 'true',
     INBOX_MAX_CONCURRENT_HANDLERS: '2',
     INBOX_HANDLER_START_INTERVAL_MS: '3000',
