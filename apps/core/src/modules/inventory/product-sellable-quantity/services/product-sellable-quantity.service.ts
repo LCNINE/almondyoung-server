@@ -65,7 +65,15 @@ export class ProductSellableQuantityService {
     return projection;
   }
 
-  async getByVariantIds(variantIds: string[], tx?: AnyTx): Promise<ProductSellableQuantityResult[]> {
+  /**
+   * `soldBySku` 는 이미 팔렸지만 예약되지 않은 SKU 수량이다. 주면 가용 수량에서 뺀 뒤 계산한다 — 외부 마켓에 보낼
+   * 수량만 쓴다(#1246). 안 주면 투영·이벤트와 같은 값이다.
+   */
+  async getByVariantIds(
+    variantIds: string[],
+    tx?: AnyTx,
+    options: { soldBySku?: ReadonlyMap<string, number> } = {},
+  ): Promise<ProductSellableQuantityResult[]> {
     const uniqueVariantIds = [...new Set(variantIds.filter(Boolean))];
 
     if (uniqueVariantIds.length === 0) {
@@ -261,7 +269,12 @@ export class ProductSellableQuantityService {
           linksByMatchingId.set(link.productMatchingId, links);
         }
 
-        const availableBySkuId = new Map(stockRows.map((stock) => [stock.skuId, Number(stock.availableQuantity ?? 0)]));
+        const availableBySkuId = new Map(
+          stockRows.map((stock) => [
+            stock.skuId,
+            Math.max(0, Number(stock.availableQuantity ?? 0) - (options.soldBySku?.get(stock.skuId) ?? 0)),
+          ]),
+        );
 
         return uniqueVariantIds
           .map((variantId) => {

@@ -10,6 +10,8 @@ import { ChannelCategoriesService } from './channel-categories.service';
 import { ChannelListingService } from './channel-listing.service';
 import { ChannelVariantListReader } from './channel-variant-list.reader';
 import { ChannelVariantListService } from './channel-variant-list.service';
+import { MarketQuantityReader } from './market-quantity.reader';
+import { MarketQuantityService } from './market-quantity.service';
 import { ProductsModule } from '../products/products.module';
 import { ProductSellableQuantityModule } from '../../../inventory/product-sellable-quantity/product-sellable-quantity.module';
 
@@ -28,6 +30,8 @@ import { ProductSellableQuantityModule } from '../../../inventory/product-sellab
     ChannelListingService,
     ChannelVariantListReader,
     ChannelVariantListService,
+    MarketQuantityReader,
+    MarketQuantityService,
     // `InternalKeyGuard` 가 읽을 env 이름. core 로 들어오는 서비스 간 호출은 이 키 하나를 쓴다.
     { provide: INTERNAL_KEY_ENV, useValue: 'CORE_INTERNAL_KEY' },
   ],

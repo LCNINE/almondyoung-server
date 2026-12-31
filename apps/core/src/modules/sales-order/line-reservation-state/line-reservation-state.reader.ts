@@ -3,6 +3,7 @@ import type { SalesOrderLineReservationStatePayload } from '@packages/event-cont
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { readLineQuantities } from '../line-quantities/line-quantities.reader';
 import { heldSalesUnits } from '../line-quantities/line-sales-units';
+import { CLOSED_SALES_ORDER_STATUSES } from '../line-quantities/unheld-demand.reader';
 
 /**
  * 주문별 줄 예약 상태 스냅샷 (#1247) — Medusa 예약 투영이 «목표 = max(0, demand − heldUnits)» 를 계산할 사실만 싣는다.
@@ -126,7 +127,7 @@ export async function readLineReservationCandidates(
     .where(
       and(
         eq(so.salesChannel, args.salesChannel),
-        notInArray(so.status, ['cancelled', 'shipped', 'delivered', 'timeout']),
+        notInArray(so.status, [...CLOSED_SALES_ORDER_STATUSES]),
         gte(so.orderDate, args.orderedAtOrAfter),
         isNotNull(sol.channelOrderItemId),
         args.afterLineId ? gt(sol.id, args.afterLineId) : undefined,
