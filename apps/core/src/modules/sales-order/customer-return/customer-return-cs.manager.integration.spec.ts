@@ -85,6 +85,7 @@ describeIfDb('CustomerReturnCsManager — 미도착 닫기·보류 정산·선�
       quantity?: number;
       composition?: Array<{ skuId: string; qtyPerUnit: number }>;
       kind?: 'return' | 'exchange';
+      unitPrice?: number | null;
     } = {},
   ) {
     const quantity = opts.quantity ?? 2;
@@ -101,7 +102,7 @@ describeIfDb('CustomerReturnCsManager — 미도착 닫기·보류 정산·선�
     const channelOrderItemId = `item_${randomUUID().slice(0, 8)}`;
     await tx
       .update(wmsTables.salesOrderLines)
-      .set({ channelOrderItemId })
+      .set({ channelOrderItemId, unitPrice: opts.unitPrice === undefined ? 10_000 : opts.unitPrice })
       .where(eq(wmsTables.salesOrderLines.id, line.lineId));
     const [so] = await tx
       .select({ channelOrderId: wmsTables.salesOrders.channelOrderId })
@@ -514,6 +515,67 @@ describeIfDb('CustomerReturnCsManager — 미도착 닫기·보류 정산·선�
           holdDeduction: { amount: 1000, memo: '사용감' },
         });
         expect(view.csResolution).toMatchObject({ missing: { memo: '1개 미도착' }, hold: { deduction: 1000 } });
+      });
+    });
+
+    it('상품값을 넘는 차감 → 400, 반품은 보류 그대로라 고쳐서 다시 낼 수 있다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const w = await seedWorld(tx);
+        const wired = wire();
+        const s = await seed(tx, w, wired);
+        await s.arrive([{ skuId: w.skuId, quantity: 2 }]);
+        await s.inspect([{ skuId: w.skuId, accepted: 1, held: 1 }]);
+        const input = { customerReturnId: s.customerReturnId, memo: '포장 훼손', actorId };
+
+        await expect(wired.cs.settleHeld({ ...input, deduction: 20_001 }, tx)).rejects.toThrow(
+          new BadRequestError('차감액이 상품값 20,000원보다 큽니다'),
+        );
+        expect(wired.commandsOf('SettleChannelReturn')).toHaveLength(0);
+        expect(await recordOf(tx, s.customerReturnId)).toMatchObject({ status: 'held', settlement: null });
+
+        const settled = await wired.cs.settleHeld({ ...input, deduction: 20_000 }, tx);
+        expect(settled.status).toBe('inspected');
+
+        // 이미 받아들인 요청의 재전송은 상한을 다시 따지지 않는다
+        await tx
+          .update(wmsTables.salesOrderLines)
+          .set({ unitPrice: 1 })
+          .where(eq(wmsTables.salesOrderLines.id, s.lineId));
+        await expect(wired.cs.settleHeld({ ...input, deduction: 20_000 }, tx)).resolves.toMatchObject({
+          status: 'inspected',
+        });
+        expect(wired.commandsOf('SettleChannelReturn')).toHaveLength(1);
+      });
+    });
+
+    it('미도착으로 닫은 수량은 차감 상한에서 뺀다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const w = await seedWorld(tx);
+        const wired = wire();
+        const s = await seed(tx, w, wired);
+        await s.arrive([{ skuId: w.skuId, quantity: 1 }]);
+        const input = { customerReturnId: s.customerReturnId, memo: '1개 미도착', actorId };
+        await wired.cs.closeMissing(input, tx);
+        await s.inspect([{ skuId: w.skuId, accepted: 0, held: 1 }]);
+
+        await expect(wired.cs.settleHeld({ ...input, deduction: 10_001 }, tx)).rejects.toBeInstanceOf(BadRequestError);
+        await expect(wired.cs.settleHeld({ ...input, deduction: 10_000 }, tx)).resolves.toMatchObject({
+          status: 'inspected',
+        });
+      });
+    });
+
+    it('단가를 모르는 줄이 있으면 상한을 따지지 않는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const w = await seedWorld(tx);
+        const wired = wire();
+        const s = await seed(tx, w, wired, { unitPrice: null });
+        await s.arrive([{ skuId: w.skuId, quantity: 2 }]);
+        await s.inspect([{ skuId: w.skuId, accepted: 1, held: 1 }]);
+
+        await expect(
+          wired.cs.settleHeld({ customerReturnId: s.customerReturnId, deduction: 3000, memo: '사용감', actorId }, tx),
+        ).resolves.toMatchObject({ status: 'inspected' });
       });
     });
 
