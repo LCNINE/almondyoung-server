@@ -144,17 +144,18 @@ describe('order-progress shape', () => {
   });
 
   it('반품 단계 세부 상태는 반품 예정 기록의 상태 이름이다 (K8 PR 10)', () => {
-    for (const status of ['expected', 'arrived', 'inspected', 'held', 'refund_pending'] as const) {
+    for (const status of ['expected', 'arrived', 'inspected', 'held'] as const) {
       expect(stateLabel(`return:${status}`)).toBe(`반품 ${RETURN_STATUS_LABELS[status]}`);
     }
     expect(stateLabel('return:zzz')).toBe('반품 zzz');
     expect(stateLabel('return:held')).toBe('반품 환불 보류');
+    expect(stateLabel('return:refund_pending')).toBe('반품 환불 안 끝남');
   });
 
   it('교환 단계 세부 상태는 교환 상태 이름이다 (K8 PR11b)', () => {
     expect(stateLabel('exchange:expected')).toBe('교환 도착 대기');
     expect(stateLabel('exchange:held')).toBe('교환 보류');
-    expect(stateLabel('exchange:refund_pending')).toBe('교환 정산 실패');
+    expect(stateLabel('exchange:refund_pending')).toBe('교환 정산 안 끝남');
     expect(stateLabel('exchange:zzz')).toBe('교환 zzz');
     expect(stateLabel('exchange:toString')).toBe('교환 toString');
   });

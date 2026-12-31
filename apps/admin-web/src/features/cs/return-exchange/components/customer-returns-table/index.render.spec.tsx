@@ -247,6 +247,20 @@ it('덜 도착과 남은 수량, 확인 필요와 기한을 보인다', async ()
   expect(rowOf('3').getByRole('cell', { name: '5' })).toBeTruthy();
 });
 
+it('환불을 자동으로 다시 시도하는 동안과 멈춘 뒤를 다르게 보인다', async () => {
+  mockList.mockResolvedValue(
+    page([
+      row('1', { status: 'refund_pending' }),
+      row('2', { status: 'refund_pending', attention: ['settlement_failed'] }),
+    ])
+  );
+  await open();
+
+  expect(rowOf('1').getByText('환불 다시 시도 중')).toBeTruthy();
+  expect(rowOf('2').getByText('환불 실패')).toBeTruthy();
+  expect(rowOf('2').getByText('정산 실패')).toBeTruthy();
+});
+
 it('사라졌다 돌아온 줄은 선택이 풀려 있다', async () => {
   const { client, user } = await open();
   const refresh = () =>

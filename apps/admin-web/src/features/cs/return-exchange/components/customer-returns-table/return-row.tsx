@@ -9,10 +9,10 @@ import {
 import type { CustomerReturnListItem } from '@/lib/types/dto/customer-returns';
 import { cn } from '@/lib/utils/ui';
 import {
+  currentStatusLabel,
   kindLabel,
   reasonLabel,
   RETURN_ATTENTION_LABELS,
-  statusLabel,
 } from '../../customer-return-labels';
 import { canReceive } from '../../receive-form';
 import { formatKstDate } from '../format';
@@ -122,7 +122,11 @@ function StatusCell({ row }: { row: CustomerReturnListItem }) {
       <div>
         {isPartial(row)
           ? RETURN_ATTENTION_LABELS.partial_arrival
-          : statusLabel(row.kind, row.status)}
+          : currentStatusLabel(
+              row.kind,
+              row.status,
+              !row.attention.includes('settlement_failed')
+            )}
       </div>
       {reasons.map((reason) => (
         <div key={reason} className="text-[12px] font-semibold text-[#c20000]">
