@@ -50,6 +50,18 @@ export function channelInventoryIsManual(capabilitiesText: string, channel: stri
   return /inventory:\s*\{\s*kind:\s*'manual'/.test(block);
 }
 
+/**
+ * services.ts 의 `MARKET_STOCK_ACT_CHANNELS` 에 든 채널 — 마켓에 재고를 실제로 보내는 채널이다(#1246).
+ * 키를 못 찾으면 꺼진 것으로 본다.
+ */
+export function marketStockActChannels(servicesText: string): string[] {
+  const list = /^\s*MARKET_STOCK_ACT_CHANNELS:\s*'([^']*)'/m.exec(servicesText)?.[1] ?? '';
+  return list
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name !== '');
+}
+
 /** adapter.module.ts 의 주문 수집 source 배열에 그 클래스가 배선돼 있나. */
 export function orderSourceWired(adapterModuleText: string, sourceClass: string): boolean {
   return new RegExp(`createOrderProvider\\(\\s*\\w+\\s*,\\s*translator\\s*\\)`).test(adapterModuleText)

@@ -1,15 +1,17 @@
 import { z } from 'zod';
 import { hasAnyDemoSetting, isSafeDemoMode } from '../demo/demo-mode';
-import { parseMarketChannels } from '../services/market-stock/market-channels';
+import { errorMessage } from '../services/order-collection/order-processing-stage.error';
+import { marketStockModes, parseMarketChannels } from '../services/market-stock/market-channels';
 
-function isMarketChannelList(raw: string): boolean {
-  try {
-    parseMarketChannels(raw);
-    return true;
-  } catch {
-    return false;
-  }
-}
+/** 읽지 못하는 값이면 그 이유를 검증 오류로 옮긴다. */
+const readableBy = (read: (raw: string) => unknown) =>
+  z.string().superRefine((raw, ctx) => {
+    try {
+      read(raw);
+    } catch (error) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: errorMessage(error) });
+    }
+  });
 
 export const channelAdapterEnvSchema = z
   .object({
@@ -53,7 +55,9 @@ export const channelAdapterEnvSchema = z
     // 고객 취소요청 자동 승인 — 채널별 스위치 (쉼표 목록, 예: coupang). 옛 CHANNEL_CANCEL_APPROVAL_MODE=act 는 두 채널 모두
     CHANNEL_CANCEL_APPROVAL_ACT_CHANNELS: z.string().optional(),
     // 마켓에 보낼 재고를 계산해 남기는 채널 (쉼표 목록, 예: naver,coupang). 비면 끈다. 마켓에는 보내지 않는다 (#1246)
-    MARKET_STOCK_OBSERVE_CHANNELS: z.string().refine(isMarketChannelList, '모르는 마켓 채널이 있다').optional(),
+    MARKET_STOCK_OBSERVE_CHANNELS: readableBy(parseMarketChannels).optional(),
+    // 그 재고를 마켓에 실제로 보내는 채널 (쉼표 목록, 지금은 naver 만). 위 목록에도 있으면 보내는 쪽이 이긴다 (#1246)
+    MARKET_STOCK_ACT_CHANNELS: readableBy((raw) => marketStockModes(undefined, raw)).optional(),
 
     // Channel Management
     // ACTIVE_CHANNELS / ADAPTER_REQUIRED_CHANNELS / REQUIRED_CHANNELS 는 소비자 0곳인 채로 선언만

@@ -8,6 +8,7 @@ import {
   judgeSellmateSyncAfterCutover,
   type ReconcileFacts,
   linkedSecretValue,
+  marketStockActChannels,
   missingGrants,
   orderSourceWired,
   overdueShipmentFix,
@@ -73,6 +74,23 @@ describe('cutover preflight rules', () => {
     const text = read('apps/channel-adapter/src/adapter.module.ts');
     expect(orderSourceWired(text, 'MedusaOrderSource')).toBe(true);
     expect(orderSourceWired(text, 'NoSuchOrderSource')).toBe(false);
+  });
+
+  it('services.ts 의 재고 전송 스위치에 든 채널을 읽는다 (#1246)', () => {
+    expect(marketStockActChannels("    MARKET_STOCK_ACT_CHANNELS: 'naver, coupang',")).toEqual(['naver', 'coupang']);
+    expect(marketStockActChannels("    MARKET_STOCK_ACT_CHANNELS: '',")).toEqual([]);
+  });
+
+  it('스위치 키가 없거나 주석이면 꺼진 것이다', () => {
+    expect(marketStockActChannels("    MARKET_STOCK_OBSERVE_CHANNELS: 'naver',")).toEqual([]);
+    expect(marketStockActChannels("    // MARKET_STOCK_ACT_CHANNELS: 'naver',")).toEqual([]);
+  });
+
+  it('실제 services.ts 에서 스위치를 읽는다', () => {
+    const text = read('deployments/lcnine/services/infra/services.ts');
+    // 지금 값이 무엇이든 그 줄을 바꿔 넣으면 읽혀야 한다.
+    const switched = text.replace(/(MARKET_STOCK_ACT_CHANNELS: )'[^']*'/, "$1'naver'");
+    expect(marketStockActChannels(switched)).toEqual(['naver']);
   });
 
   it('선반 텍스트를 고쳐 읽은 코드로 로케이션과 잇고, 예외는 따로 센다 (#1235)', () => {

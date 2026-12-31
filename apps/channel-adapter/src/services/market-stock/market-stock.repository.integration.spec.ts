@@ -1,6 +1,7 @@
 import { DbService } from '@app/db';
 import { and, eq } from 'drizzle-orm';
 import { channelAdapterSchema, marketStockItems, marketUnsettledOrderLines, wmsOrderMappings } from '../../schema';
+import { planMarketStock, type SendCause } from './market-stock.plan';
 import { MarketStockRepository } from './market-stock.repository';
 
 /**
@@ -203,10 +204,136 @@ describeIfDb('MarketStockRepository (PostgreSQL integration)', () => {
     expect((await repo.items('naver')).get('item-0000')).toMatchObject({ plannedQuantity: 14, parentProductId: 'p14' });
   });
 
+  const older = new Date('2026-12-31T01:00:00.000Z');
+  const readAt = new Date('2026-12-31T01:01:00.000Z');
+  const sentAt = new Date('2026-12-31T01:01:05.000Z');
+  const newer = new Date('2026-12-31T01:01:30.000Z');
+  const retryAt = new Date('2026-12-31T01:10:00.000Z');
+  const failure = (channelItemId: string) => ({
+    channelItemId,
+    error: 'boom',
+    failureCount: 2,
+    nextAttemptAt: retryAt,
+  });
+  const noFailure = { failureCount: 0, lastError: null, nextAttemptAt: null };
+
+  it('markSent 는 읽은 때까지의 표시만 비우고 그 뒤에 선 표시는 남긴다', async () => {
+    await repo.requestResend('naver', ['old'], older);
+    await repo.requestResend('naver', ['same'], readAt);
+    await repo.requestResend('naver', ['new'], newer);
+
+    await repo.markSent(
+      'naver',
+      ['old', 'same', 'new', 'unseen'].map((channelItemId) => ({ channelItemId, quantity: 3 })),
+      { readAt, sentAt },
+    );
+
+    const items = await repo.items('naver');
+    const sent = { lastSentQuantity: 3, lastSentAt: sentAt };
+    expect(items.get('old')).toMatchObject({ ...sent, resendRequestedAt: null });
+    expect(items.get('same')).toMatchObject({ ...sent, resendRequestedAt: null });
+    expect(items.get('new')).toMatchObject({ ...sent, resendRequestedAt: newer });
+    expect(items.get('unseen')).toMatchObject({ ...sent, resendRequestedAt: null });
+  });
+
+  it('requestResend 를 옛 시각으로 다시 불러도 새 표시가 남는다', async () => {
+    await repo.requestResend('naver', ['a'], newer);
+    await repo.requestResend('naver', ['a'], older);
+
+    expect((await repo.items('naver')).get('a')).toMatchObject({ resendRequestedAt: newer });
+  });
+
+  it('markFailed 는 실패 칸만 바꾸고 보낸 기록과 표시는 그대로 둔다', async () => {
+    await repo.markSent('naver', [{ channelItemId: 'a', quantity: 3 }], { readAt, sentAt });
+    await repo.requestResend('naver', ['a'], newer);
+
+    await repo.markFailed('naver', [failure('a'), failure('unseen')]);
+
+    const items = await repo.items('naver');
+    const failed = { failureCount: 2, lastError: 'boom', nextAttemptAt: retryAt };
+    expect(items.get('a')).toMatchObject({
+      ...failed,
+      lastSentQuantity: 3,
+      lastSentAt: sentAt,
+      resendRequestedAt: newer,
+    });
+    expect(items.get('unseen')).toMatchObject({ ...failed, lastSentQuantity: null });
+  });
+
+  it('markFailed 뒤 markSent 면 실패 칸이 빈다', async () => {
+    await repo.markFailed('naver', [failure('a')]);
+
+    await repo.markSent('naver', [{ channelItemId: 'a', quantity: 0 }], { readAt, sentAt });
+
+    expect((await repo.items('naver')).get('a')).toMatchObject({ ...noFailure, lastSentQuantity: 0 });
+  });
+
+  it('원상품번호가 바뀔 때만 실패 칸을 비운다', async () => {
+    await repo.rememberParents('naver', new Map([['same', 'p1']]));
+    await repo.markFailed('naver', [failure('same'), failure('learned')]);
+
+    await repo.rememberParents(
+      'naver',
+      new Map([
+        ['same', 'p1'],
+        ['learned', 'p2'],
+      ]),
+    );
+
+    const items = await repo.items('naver');
+    expect(items.get('same')).toMatchObject({ failureCount: 2, lastError: 'boom', nextAttemptAt: retryAt });
+    expect(items.get('learned')).toMatchObject({ ...noFailure, parentProductId: 'p2' });
+  });
+
+  it('보낼 수량이 바뀔 때만 실패 칸을 비운다 — 이유만 바뀌면 그대로 둔다', async () => {
+    const save = (quantity: number, causes: { changed: SendCause; same: SendCause }, at: Date) =>
+      repo.savePlan(
+        'naver',
+        [
+          { channelItemId: 'changed', quantity, cause: causes.changed },
+          { channelItemId: 'same', quantity: 5, cause: causes.same },
+        ],
+        at,
+      );
+    await save(5, { changed: 'changed', same: 'changed' }, older);
+    await repo.markFailed('naver', [failure('changed'), failure('same')]);
+
+    await save(0, { changed: 'zero', same: 'resend' }, newer);
+
+    const items = await repo.items('naver');
+    expect(items.get('changed')).toMatchObject({ ...noFailure, plannedQuantity: 0, plannedAt: newer });
+    expect(items.get('same')).toMatchObject({
+      plannedCause: 'resend',
+      failureCount: 2,
+      lastError: 'boom',
+      nextAttemptAt: retryAt,
+    });
+  });
+
+  it('실패 뒤 값이 바뀌었는데 이번 회차에 미뤄졌어도 다음 회차가 바로 보낸다', async () => {
+    const planFor = async (quantity: number, now: Date) =>
+      planMarketStock({
+        targets: [{ channelItemId: 'a', quantity }],
+        items: await repo.items('naver'),
+        caughtUp: true,
+        now,
+      });
+    await repo.savePlan('naver', await planFor(5, older), older);
+    await repo.markFailed('naver', [failure('a')]);
+    expect(await planFor(5, readAt)).toEqual([]);
+
+    // 이 회차는 시간이 모자라 보내지 못했다 — 남긴 것은 보낼 값뿐이다.
+    await repo.savePlan('naver', await planFor(0, readAt), readAt);
+
+    expect(await planFor(0, newer)).toEqual([{ channelItemId: 'a', quantity: 0, cause: 'zero' }]);
+  });
+
   it('빈 목록을 저장해도 오류가 없다', async () => {
     await repo.savePlan('naver', [], new Date());
     await repo.requestResend('naver', [], new Date());
     await repo.rememberParents('naver', new Map());
+    await repo.markSent('naver', [], { readAt: new Date(), sentAt: new Date() });
+    await repo.markFailed('naver', []);
     expect((await repo.items('naver')).size).toBe(0);
   });
 });

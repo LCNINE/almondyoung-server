@@ -2880,12 +2880,60 @@ describe('OrderPollerOrchestrator — 마켓이 판 수량 기록 (#1246)', () =
     expect(caughtUp()).toBe(false);
   });
 
-  it('모든 주문의 처리에 실패한 주기는 따라잡지 않은 것이다', async () => {
-    const { orchestrator, caughtUp } = setup(
+  const unread = (externalOrderId: string): OrderProcessingFailureItem => ({
+    externalOrderId,
+    sourceUpdatedAt: '2026-12-31T01:05:00.000Z',
+    stage: 'fetch',
+    error: 'naver 500',
+    input: {},
+  });
+  const read = (orders: OrderFetchItem[], processingFailures: OrderProcessingFailureItem[]) =>
+    jest.fn().mockResolvedValue({ orders, failures: [], processingFailures, marketOrders: [], caughtUp: true });
+
+  it('못 읽은 주문 하나 때문에 채널 전체의 재고 전송을 멈추지 않는다', async () => {
+    const { orchestrator, caughtUp } = setup(read([], [unread('X')]));
+
+    await orchestrator.poll();
+
+    expect(caughtUp()).toBe(true);
+  });
+
+  it('여러 주문을 못 읽고 하나도 처리하지 못했으면 따라잡지 않은 것이다', async () => {
+    const { orchestrator, caughtUp } = setup(read([], [unread('X'), unread('Y')]));
+
+    await orchestrator.poll();
+
+    expect(caughtUp()).toBe(false);
+  });
+
+  it('읽었지만 해석하지 못한 주문은 못 읽은 주문으로 세지 않는다', async () => {
+    const untranslated = (id: string): OrderProcessingFailureItem => ({ ...unread(id), stage: 'translate' });
+    const { orchestrator, caughtUp } = setup(read([], [untranslated('X'), untranslated('Y')]));
+
+    await orchestrator.poll();
+
+    expect(caughtUp()).toBe(true);
+  });
+
+  it('못 읽은 주문이 있어도 처리된 주문이 있으면 따라잡은 것이다', async () => {
+    const { orchestrator, caughtUp, db } = setup(read([collectable('00')], [unread('X'), unread('Y')]));
+
+    await orchestrator.poll();
+
+    expect(db.mappings.has('naver:A')).toBe(true);
+    expect(caughtUp()).toBe(true);
+  });
+
+  it('적재에 실패한 주문은 수량을 남겼으므로 따라잡은 것이다', async () => {
+    const second = makeOrder('2026-12-31T01:01:00.000Z', {
+      externalOrderId: 'B',
+      orderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    });
+    const { orchestrator, store, caughtUp, failures } = setup(
       jest.fn().mockResolvedValue({
-        orders: [collectable('00')],
+        orders: [collectable('00'), second],
         failures: [],
-        marketOrders: [marketOrder('A', 2)],
+        marketOrders: [marketOrder('A', 2), marketOrder('B', 1)],
         caughtUp: true,
       }),
       { failEnqueue: true },
@@ -2893,7 +2941,9 @@ describe('OrderPollerOrchestrator — 마켓이 판 수량 기록 (#1246)', () =
 
     await orchestrator.poll();
 
-    expect(caughtUp()).toBe(false);
+    expect(failures.recordProcessingFailure).toHaveBeenCalledTimes(2);
+    expect([...store.lines.keys()]).toEqual(['A', 'B']);
+    expect(caughtUp()).toBe(true);
   });
 
   it('기록에 실패하면 주문을 처리하지 않고 주기를 실패로 끝낸다 — 수집만 앞서가면 팔린 수량을 빼지 못한다', async () => {

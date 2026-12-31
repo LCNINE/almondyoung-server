@@ -1,7 +1,7 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 // import { HttpService } from '@nestjs/axios'; // BaseClient로 이동
 import { ChannelAdapter } from '../channel-adapter.interface';
-import { DataType, SyncResult, SyncToChannelPayload, InternalInventoryData } from '../../types';
+import { DataType, SyncResult, SyncToChannelPayload } from '../../types';
 import { InternalOrderEvent, OrderQuery } from '../../types';
 import { ChannelCommand, ChannelQuery } from '../../types';
 
@@ -35,16 +35,9 @@ import {
 import {} from // ApproveReturnBody, // 존재하지 않는 import 제거
 // ApproveCancelBody, // 존재하지 않는 import 제거
 '../../zods/naver/naver.claim.zod'; // .zod.ts 제거
-import {
-  ChangeSaleStatusBody,
-  UpdateOptionStockBody,
-  ChangeSaleStatusBodySchema,
-  UpdateOptionStockBodySchema,
-} from '../../zods/naver/naver.product.zod'; // .zod.ts 제거
 import { naverCarrierCode } from '../market-carrier-codes';
 import { NaverOrderClient } from './clients/naver-order.client';
 import { NaverClaimClient } from './clients/naver-claim.client';
-import { NaverProductClient } from './clients/naver-product.client';
 import {
   CancelApproveCommandSchema,
   DispatchDelayCommandSchema,
@@ -176,7 +169,6 @@ export class NaverSmartstoreAdapter implements ChannelAdapter {
   constructor(
     private readonly naverOrderClient: NaverOrderClient,
     private readonly naverClaimClient: NaverClaimClient,
-    private readonly naverProductClient: NaverProductClient,
   ) {}
 
   /**
@@ -184,8 +176,6 @@ export class NaverSmartstoreAdapter implements ChannelAdapter {
    */
   async syncToChannel(payload: SyncToChannelPayload): Promise<SyncResult> {
     try {
-      // 토큰 획득 로직 제거 (ProductClient가 내부 처리)
-
       switch (payload.dataType) {
         case 'products':
           // 네이버 상품 생성/수정은 하지 않는다 — 채널상품 내용의 SoT 가 채널이다 (ADR-0031 결정 3).
@@ -194,80 +184,6 @@ export class NaverSmartstoreAdapter implements ChannelAdapter {
             errors: [{ message: '네이버 상품 동기화는 지원하지 않습니다 (productProjection: none).' }],
             failedCount: 1,
           };
-
-        case 'inventory': {
-          const inventoryData = payload.payload;
-          console.log(
-            `📦 네이버 재고 정보 동기화: ${inventoryData.productId} (${inventoryData.stockQuantity}개) - ${inventoryData.isOptionProduct ? '옵션 상품' : '단일 상품'}`,
-          );
-
-          const originProductNo = parseInt(inventoryData.productId, 10);
-          if (isNaN(originProductNo)) {
-            return {
-              success: false,
-              errors: [
-                {
-                  message: `잘못된 상품 번호 형식: ${inventoryData.productId}`,
-                },
-              ],
-              failedCount: 1,
-            };
-          }
-
-          try {
-            let response: any;
-            if (!inventoryData.isOptionProduct) {
-              // 🔹 단일 상품: changeSaleStatus API 사용
-              const saleStatusBody = this.transformToNaverSaleStatusBody(inventoryData);
-              this.logger.log(`🔄 단일 상품 재고 업데이트 API 호출 중...`);
-              // naverProductClient 사용
-              response = await this.naverProductClient.changeSaleStatus(originProductNo, saleStatusBody);
-              this.logger.log(`✅ 단일 상품 재고 업데이트 성공:`, response);
-            } else {
-              // 🔹 옵션 상품: updateOptionStock API 사용
-              if (!inventoryData.optionInfo) {
-                return {
-                  success: false,
-                  errors: [{ message: '옵션 상품인데 optionInfo가 없습니다.' }],
-                  failedCount: 1,
-                };
-              }
-              const optionStockBody = this.transformToNaverOptionStockBody(inventoryData);
-              this.logger.log(`🔄 옵션 상품 재고 업데이트 API 호출 중...`);
-              // naverProductClient 사용
-              response = await this.naverProductClient.updateOptionStock(originProductNo, optionStockBody);
-              this.logger.log(`✅ 옵션 상품 재고 업데이트 성공:`, response);
-            }
-
-            return {
-              success: true,
-              processedCount: 1,
-              data: {
-                productId: inventoryData.productId,
-                syncType: inventoryData.isOptionProduct ? 'option_inventory_update' : 'single_inventory_update',
-                response: response,
-              },
-            };
-          } catch (apiError: any) {
-            if (apiError instanceof BadRequestException) {
-              throw apiError;
-            }
-            this.logger.error(`❌ 네이버 재고 업데이트 API 호출 실패:`, {
-              productId: inventoryData.productId,
-              error: apiError.response?.data || apiError.message,
-            });
-            return {
-              success: false,
-              errors: [
-                {
-                  id: inventoryData.productId,
-                  message: `재고 업데이트 실패: ${apiError.response?.data?.message || apiError.message}`,
-                },
-              ],
-              failedCount: 1,
-            };
-          }
-        }
 
         case 'order_status': {
           const orderStatusData = payload.payload;
@@ -761,41 +677,6 @@ export class NaverSmartstoreAdapter implements ChannelAdapter {
       EXCHANGED: 'EXCHANGED',
     };
     return statusMap[naverStatus] || naverStatus;
-  }
-
-  private transformToNaverSaleStatusBody(inventoryData: InternalInventoryData): ChangeSaleStatusBody {
-    // naver.product.zod.ts의 ChangeSaleStatusBodySchema 사용
-    return ChangeSaleStatusBodySchema.parse({
-      statusType: 'SALE', // 재고 업데이트 시 SALE 고정
-      stockQuantity: inventoryData.stockQuantity,
-    });
-  }
-
-  /**
-   * 내부 재고 데이터를 네이버 옵션 상품 API 형식으로 변환
-   */
-  private transformToNaverOptionStockBody(inventoryData: InternalInventoryData): UpdateOptionStockBody {
-    if (!inventoryData.optionInfo) {
-      throw new Error('옵션 상품 데이터에 optionInfo가 필요합니다.');
-    }
-
-    // naver.product.zod.ts의 UpdateOptionStockBodySchema 사용
-    return UpdateOptionStockBodySchema.parse({
-      productSalePrice: {
-        salePrice: 0, // 기본값 (가격 변경 없이 재고만 업데이트)
-      },
-      immediateDiscountPolicy: {
-        discountMethod: {
-          value: 0,
-          unitType: 'PERCENT',
-        },
-      },
-      optionInfo: {
-        useStockManagement: true,
-        optionCombinations: inventoryData.optionInfo.optionCombinations || [],
-        optionStandards: inventoryData.optionInfo.optionStandards || [],
-      },
-    });
   }
 
   /**

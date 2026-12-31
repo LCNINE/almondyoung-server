@@ -65,11 +65,11 @@ export class CoupangAdapter implements ChannelAdapter {
   }
 
   /**
-   * 쿠팡은 상품 생성/수정도 재고 반영도 하지 않는다.
+   * 쿠팡은 상품 생성/수정을 하지 않고, 재고는 이 통로를 타지 않는다.
    *
    * 상품은 채널상품 내용의 SoT 가 채널이라서(ADR-0031 결정 3) `productProjection: none` 이고,
-   * 재고는 API 는 있으나 우리가 구현하지 않아 `inventory: manual`(운영자가 WING 에서 직접)이다.
-   * 전에는 두 경우 모두 아무 일도 하지 않고 `success: true` 를 돌려주는 stub 이었다 — 거짓
+   * 재고 전송은 아직 구현하지 않아 `inventory: manual`(운영자가 WING 에서 직접)이다.
+   * 전에는 상품·재고 모두 아무 일도 하지 않고 `success: true` 를 돌려주는 stub 이었다 — 거짓
    * 성공은 `none`/`manual` 구분을 무의미하게 만들므로 명시적 실패로 바꿨다.
    */
   async syncToChannel(payload: SyncToChannelPayload): Promise<SyncResult> {

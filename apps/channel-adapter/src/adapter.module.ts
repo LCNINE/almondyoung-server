@@ -141,6 +141,8 @@ import { MarketStockRepository } from './services/market-stock/market-stock.repo
 import { MarketOrderTracker } from './services/market-stock/market-order-tracker';
 import { MarketStockManager } from './services/market-stock/market-stock.manager';
 import { MarketStockJob } from './services/market-stock/market-stock.job';
+import { NaverStockSender } from './services/market-stock/naver-stock.sender';
+import { NaverStockWriter } from './services/market-stock/naver-stock.writer';
 import { MarketQuantityClient } from './services/clients/market-quantity.client';
 import { ChannelOrderCancelManager } from './services/order-cancel/channel-order-cancel.manager';
 import { CustomerCancelApprover } from './services/order-cancel/customer-cancel-approver';
@@ -423,8 +425,10 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
     OrderCollectionFailureService,
     ...(!IS_SAFE_DEMO_MODE ? [OrderCollectionStatusReader, OrderCollectionRunService] : []),
 
-    // 마켓에 보낼 재고를 매분 정해 남긴다 (#1246). 마켓에는 보내지 않는다.
-    ...(!IS_SAFE_DEMO_MODE ? [MarketQuantityClient, MarketStockManager, MarketStockJob] : []),
+    // 마켓에 보낼 재고를 매분 정해 남기고, `MARKET_STOCK_ACT_CHANNELS` 의 채널에는 보낸다 (#1246)
+    ...(!IS_SAFE_DEMO_MODE
+      ? [MarketQuantityClient, NaverStockWriter, NaverStockSender, MarketStockManager, MarketStockJob]
+      : []),
 
     // 채널 주문 대사 (#1016 45번). source 는 «since 이후 갱신 전부»를 주는 열린 질의만 — 지금은 Medusa.
     ...(!IS_SAFE_DEMO_MODE

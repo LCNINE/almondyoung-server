@@ -10,6 +10,7 @@ const sent = (lastSentQuantity: number, hours: number, rest: Partial<Item> = {})
   lastSentQuantity,
   lastSentAt: hoursAgo(hours),
   resendRequestedAt: null,
+  plannedQuantity: null,
   nextAttemptAt: null,
   ...rest,
 });
@@ -17,6 +18,7 @@ const neverSent = (rest: Partial<Item>): Item => ({
   lastSentQuantity: null,
   lastSentAt: null,
   resendRequestedAt: null,
+  plannedQuantity: null,
   nextAttemptAt: null,
   ...rest,
 });
@@ -69,13 +71,22 @@ describe('planMarketStock', () => {
     expect(plan({ a: null }, { a: sent(5, 25) })).toEqual([]);
   });
 
-  it('다음 시도 시각이 아직이면 0 도 기다리고, 지났으면 보낸다', () => {
+  it('실패한 값 그대로면 0 도 다음 시도 시각까지 기다린다', () => {
     const items = {
-      later: neverSent({ nextAttemptAt: hoursAgo(-1) }),
-      due: neverSent({ nextAttemptAt: hoursAgo(1) }),
+      later: neverSent({ plannedQuantity: 0, nextAttemptAt: hoursAgo(-1) }),
+      due: neverSent({ plannedQuantity: 0, nextAttemptAt: hoursAgo(1) }),
     };
 
     expect(plan({ later: 0, due: 0 }, items).map((send) => send.channelItemId)).toEqual(['due']);
+  });
+
+  it('실패한 뒤 보낼 값이 바뀌면 기다리지 않는다', () => {
+    const failed = sent(9, 1, { plannedQuantity: 5, nextAttemptAt: hoursAgo(-1) });
+
+    expect(plan({ soldOut: 0, changed: 4 }, { soldOut: failed, changed: failed })).toEqual([
+      { channelItemId: 'soldOut', quantity: 0, cause: 'zero' },
+      { channelItemId: 'changed', quantity: 4, cause: 'changed' },
+    ]);
   });
 
   it('품절 → 바뀐 값 → 다시 보낼 것 순이고, 같은 갈래에서는 오래 기다린 것부터다', () => {
