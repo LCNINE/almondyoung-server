@@ -6,7 +6,7 @@ const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60 * 100
 /** `caughtUpAt` 은 조회할 때마다 차례로 돌려준다 — 마지막 값은 계속 쓴다. */
 function setup(options: { caughtUpAt?: (Date | null)[]; quantities?: jest.Mock; settleKnown?: jest.Mock } = {}) {
   const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-  jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+  const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
   const calls: string[] = [];
   const unsettled = [
     { channelCode: 'coupang', channelItemId: 'c1', quantity: 2 },
@@ -19,7 +19,7 @@ function setup(options: { caughtUpAt?: (Date | null)[]; quantities?: jest.Mock; 
     }),
     items: jest.fn().mockResolvedValue(new Map()),
     savePlan: jest.fn().mockResolvedValue(undefined),
-    unsettledOrdersSeenBefore: jest.fn().mockResolvedValue(0),
+    unsettledOrderIdsSeenBefore: jest.fn().mockResolvedValue([]),
   };
   const settleKnown =
     options.settleKnown ??
@@ -43,7 +43,7 @@ function setup(options: { caughtUpAt?: (Date | null)[]; quantities?: jest.Mock; 
     syncStatus as any,
   );
   const saved = () => repository.savePlan.mock.calls.map(([channel, plan]) => [channel, plan]);
-  return { manager, repository, fetch, settleKnown, saved, calls, unsettled, error };
+  return { manager, repository, fetch, settleKnown, saved, calls, unsettled, error, log };
 }
 
 const ZERO = { channelItemId: 'n2', quantity: 0, cause: 'zero' };
@@ -98,6 +98,15 @@ describe('MarketStockManager', () => {
 
     expect(saved()).toEqual([['coupang', [{ channelItemId: 'c1', quantity: 0, cause: 'zero' }]]]);
     expect(error).toHaveBeenCalledWith(expect.stringContaining('core 502'));
+  });
+
+  it('오래 core 에 없는 주문은 번호까지 남긴다 — 저절로 풀리지 않는 주문을 사람이 찾아야 한다', async () => {
+    const { manager, repository, log } = setup();
+    repository.unsettledOrderIdsSeenBefore.mockResolvedValue(['o-77', 'o-78']);
+
+    await manager.run(['naver']);
+
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('core 에 없는 주문 2 (o-77, o-78)'));
   });
 
   it('core 가 아는 주문을 확인하지 못하면 회차를 건너뛴다', async () => {

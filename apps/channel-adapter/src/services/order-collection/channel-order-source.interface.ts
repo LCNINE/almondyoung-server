@@ -221,7 +221,7 @@ export interface WindowedFetchResult {
    */
   caughtUp: boolean;
   /** 취소로 끝났는데 채널이 내용을 돌려주지 않아 스냅샷이 없는 주문. */
-  cancelledOrderIds?: string[];
+  cancelledOrders?: MarketOrder[];
 }
 
 export interface WindowedChannelOrderSource extends ChannelOrderSource {

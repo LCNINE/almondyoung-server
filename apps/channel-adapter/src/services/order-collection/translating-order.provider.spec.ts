@@ -23,6 +23,16 @@ describe('ReplayableTranslatingOrderProvider.fetchOrderForSync', () => {
     expect(translator.translate).toHaveBeenCalledWith('medusa', snapshot);
   });
 
+  it('마켓 주문이면 판 수량도 함께 돌려준다 — 되살릴 때도 폴링처럼 기록해야 한다 (#1246)', async () => {
+    const lines = [{ channelItemId: 'a', unsettledQuantity: 1 }];
+    const { provider } = make({ ...snapshot, marketStock: lines });
+
+    await expect(provider.fetchOrderForSync('order_1')).resolves.toEqual({
+      ...translated,
+      marketOrder: { externalOrderId: 'order_1', lines },
+    });
+  });
+
   it('채널에 없으면 null', async () => {
     const { provider, translator } = make(null);
     await expect(provider.fetchOrderForSync('order_1')).resolves.toBeNull();
@@ -107,7 +117,7 @@ describe('TranslatingOrderProvider.fetchOrders — 마켓 재고 신호 (#1246)'
         fetchFailures: [],
         completedWindowEnd: null,
         caughtUp: true,
-        cancelledOrderIds: ['gone'],
+        cancelledOrders: [{ externalOrderId: 'gone', lines: [{ channelItemId: 'gone', unsettledQuantity: 0 }] }],
       }),
     };
     const translator = {
@@ -125,7 +135,7 @@ describe('TranslatingOrderProvider.fetchOrders — 마켓 재고 신호 (#1246)'
       { externalOrderId: 'collected', lines: lines('collected') },
       { externalOrderId: 'quarantined', lines: lines('quarantined') },
       { externalOrderId: 'broken', lines: lines('broken') },
-      { externalOrderId: 'gone', lines: [] },
+      { externalOrderId: 'gone', lines: [{ channelItemId: 'gone', unsettledQuantity: 0 }] },
     ]);
     expect(result.caughtUp).toBe(true);
   });

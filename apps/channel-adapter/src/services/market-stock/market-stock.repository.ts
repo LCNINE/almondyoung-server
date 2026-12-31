@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, countDistinct, eq, inArray, lt, notInArray, or, sql, sum } from 'drizzle-orm';
+import { and, eq, inArray, lt, notInArray, or, sql, sum } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import type { SalesChannel } from '@packages/event-contracts/streams';
 import { channelAdapterSchema, marketStockItems, marketUnsettledOrderLines, wmsOrderMappings } from '../../schema';
@@ -97,13 +97,13 @@ export class MarketStockRepository {
       .groupBy(marketUnsettledOrderLines.channel, marketUnsettledOrderLines.channelItemId);
   }
 
-  /** `before` 전에 처음 봤는데 아직 남아 있는 주문 수. */
-  async unsettledOrdersSeenBefore(channel: SalesChannel, before: Date): Promise<number> {
-    const [row] = await this.dbService.db
-      .select({ orders: countDistinct(marketUnsettledOrderLines.externalOrderId) })
+  /** `before` 전에 처음 봤는데 아직 남아 있는 주문번호. */
+  async unsettledOrderIdsSeenBefore(channel: SalesChannel, before: Date): Promise<string[]> {
+    const rows = await this.dbService.db
+      .selectDistinct({ externalOrderId: marketUnsettledOrderLines.externalOrderId })
       .from(marketUnsettledOrderLines)
       .where(and(eq(marketUnsettledOrderLines.channel, channel), lt(marketUnsettledOrderLines.firstSeenAt, before)));
-    return row.orders;
+    return rows.map((row) => row.externalOrderId);
   }
 
   /** 우리가 `OrderCreated` 를 낸 주문. core 가 이미 만들었다는 뜻은 아니다. */
@@ -192,10 +192,12 @@ export class MarketStockRepository {
   }
 }
 
-function batchesOf<T>(rows: readonly T[]): T[][] {
+/** 상품 id 순으로 나눈다. 수집과 크론이 같은 행을 다른 순서로 잠그면 교착한다. */
+function batchesOf<T extends { channelItemId: string }>(rows: readonly T[]): T[][] {
+  const sorted = [...rows].sort((a, b) => (a.channelItemId < b.channelItemId ? -1 : 1));
   const batches: T[][] = [];
-  for (let offset = 0; offset < rows.length; offset += ROWS_PER_STATEMENT) {
-    batches.push(rows.slice(offset, offset + ROWS_PER_STATEMENT));
+  for (let offset = 0; offset < sorted.length; offset += ROWS_PER_STATEMENT) {
+    batches.push(sorted.slice(offset, offset + ROWS_PER_STATEMENT));
   }
   return batches;
 }

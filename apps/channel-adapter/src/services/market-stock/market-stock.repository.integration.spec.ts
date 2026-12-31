@@ -113,14 +113,14 @@ describeIfDb('MarketStockRepository (PostgreSQL integration)', () => {
     );
   });
 
-  it('unsettledOrdersSeenBefore 는 그 전에 처음 본 주문을 주문 단위로 센다', async () => {
+  it('unsettledOrderIdsSeenBefore 는 그 전에 처음 본 주문번호를 한 번씩 돌려준다', async () => {
     await repo.replaceUnsettled('naver', 'o1', [
       { channelItemId: 'a', quantity: 3 },
       { channelItemId: 'b', quantity: 1 },
     ]);
 
-    expect(await repo.unsettledOrdersSeenBefore('naver', new Date(Date.now() + 60_000))).toBe(1);
-    expect(await repo.unsettledOrdersSeenBefore('naver', new Date(Date.now() - 60_000))).toBe(0);
+    expect(await repo.unsettledOrderIdsSeenBefore('naver', new Date(Date.now() + 60_000))).toEqual(['o1']);
+    expect(await repo.unsettledOrderIdsSeenBefore('naver', new Date(Date.now() - 60_000))).toEqual([]);
   });
 
   it('collectedOrderIds 는 우리 매핑이 있는 주문만 돌려준다', async () => {
@@ -181,6 +181,26 @@ describeIfDb('MarketStockRepository (PostgreSQL integration)', () => {
     const items = await repo.items('naver');
     expect(items.get('a')).toMatchObject({ plannedAt: first, updatedAt: first });
     expect(items.get('b')).toMatchObject({ plannedQuantity: 7, plannedAt: second, updatedAt: second });
+  });
+
+  it('수집과 크론이 같은 상품들을 서로 다른 순서로 동시에 써도 교착하지 않는다', async () => {
+    const ids = Array.from({ length: 800 }, (_, index) => `item-${String(index).padStart(4, '0')}`);
+    const reversed = [...ids].reverse();
+    await repo.requestResend('naver', ids, new Date());
+
+    for (let round = 0; round < 15; round++) {
+      await Promise.all([
+        repo.requestResend('naver', ids, new Date()),
+        repo.savePlan(
+          'naver',
+          reversed.map((channelItemId) => ({ channelItemId, quantity: round, cause: 'changed' })),
+          new Date(),
+        ),
+        repo.rememberParents('naver', new Map(reversed.map((id) => [id, `p${round}`]))),
+      ]);
+    }
+
+    expect((await repo.items('naver')).get('item-0000')).toMatchObject({ plannedQuantity: 14, parentProductId: 'p14' });
   });
 
   it('빈 목록을 저장해도 오류가 없다', async () => {

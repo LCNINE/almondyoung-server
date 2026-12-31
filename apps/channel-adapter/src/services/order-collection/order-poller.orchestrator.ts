@@ -45,6 +45,7 @@ import {
 import { OrderProcessingStageError, errorMessage } from './order-processing-stage.error';
 import { OrderCollectionFailure } from '../../types';
 import { SalesChannelClient } from '../clients/sales-channel.client';
+import type { MarketOrder } from './channel-order-source.interface';
 import { MarketOrderTracker } from '../market-stock/market-order-tracker';
 import { StartedChannelCycle, startWithChannelCycleLock } from './channel-cycle-lock';
 import { SyncableChannel } from './syncable-channels';
@@ -496,6 +497,10 @@ export class OrderPollerOrchestrator {
       }
 
       await this.closeRecoveredProcessingFailures(openProcessingFailures, failedExternalOrderIds, succeededOrders);
+      // 채널 접수 처리(외부 호출 여러 번)보다 먼저다 — 그 사이 내려가면 다음 주기는 이미 낸 사실로 보아 표시하지 않는다.
+      if (marketOrders) {
+        await this.marketOrderTracker.requestResend(provider.channel, marketOrders, emittedOrderIds);
+      }
       for (const externalOrderId of await this.collectedButUnacknowledged(provider)) {
         acknowledgeCandidates.add(externalOrderId);
       }
@@ -503,10 +508,6 @@ export class OrderPollerOrchestrator {
         provider,
         [...acknowledgeCandidates].filter((externalOrderId) => !failedExternalOrderIds.has(externalOrderId)),
       );
-
-      if (marketOrders) {
-        await this.marketOrderTracker.requestResend(provider.channel, marketOrders, emittedOrderIds);
-      }
 
       // 🔴 조용한 창은 워터마크를 영원히 묶는다. 닫힌 조회 창(`[since, since+24h]`)을 쓰는
       // source 는 그 창에 변경이 하나도 없으면 항목 0건을 낸다 — 그러면 워터마크가 `null` 로
@@ -693,6 +694,7 @@ export class OrderPollerOrchestrator {
     // 매핑을 고친 뒤에도 그 주문의 취소·환불이 영영 Core 에 가지 않는다.
     let fetched: OrderFetchOutcome | null;
     let lifecycle: OrderLifecycleEventItem[] = [];
+    let marketOrder: MarketOrder | undefined;
     if (isSyncableProvider(provider)) {
       let syncFetch: OrderSyncFetch | null;
       try {
@@ -703,6 +705,8 @@ export class OrderPollerOrchestrator {
       }
       fetched = syncFetch?.outcome ?? null;
       lifecycle = syncFetch?.lifecycle ?? [];
+      marketOrder = syncFetch?.marketOrder;
+      if (marketOrder) await this.marketOrderTracker.observe(provider.channel, [marketOrder]);
     } else if (this.isReplayableProvider(provider)) {
       fetched = await provider.fetchOrder(failure.externalOrderId);
     } else {
@@ -789,6 +793,7 @@ export class OrderPollerOrchestrator {
       emitted += lifecycleResult.emitted;
       dedupedUnchanged += lifecycleResult.dedupedUnchanged;
     }
+    if (marketOrder && emitted > 0) await this.requestResendOf(provider.channel, marketOrder);
 
     await this.orderCollectionFailureService.markReplayed(failure.id, result.wmsOrderId);
 
@@ -1115,6 +1120,10 @@ export class OrderPollerOrchestrator {
     fetched: OrderSyncFetch,
     options: { force?: boolean },
   ): Promise<SyncFetchResult> {
+    const { marketOrder } = fetched;
+    // 폴링 주기와 같은 순서 — 매핑이 생기기 전에 남긴다 (#1246).
+    if (marketOrder) await this.marketOrderTracker.observe(provider.channel, [marketOrder]);
+
     let result: SyncFetchResult;
     try {
       result = await this.syncFetched(provider, fetched.outcome, options);
@@ -1137,7 +1146,12 @@ export class OrderPollerOrchestrator {
         wmsOrderId: result.wmsOrderId ?? lifecycleResult.wmsOrderId,
       };
     }
+    if (marketOrder && result.emitted > 0) await this.requestResendOf(provider.channel, marketOrder);
     return result;
+  }
+
+  private requestResendOf(channel: SalesChannel, order: MarketOrder): Promise<void> {
+    return this.marketOrderTracker.requestResend(channel, [order], new Set([order.externalOrderId]));
   }
 
   /** 채널 주기 끝의 자동 재시도 (스펙 §6.1·§6.2). syncable 이 아닌 provider 는 행을 그대로 둔다. */

@@ -163,6 +163,8 @@ export interface ReplayableChannelOrderProvider extends ChannelOrderProvider {
 export interface OrderSyncFetch {
   outcome: OrderFetchOutcome;
   lifecycle: OrderLifecycleEventItem[];
+  /** 이 주문이 마켓에서 판 수량. 네이버·쿠팡만 낸다 (#1246). */
+  marketOrder?: MarketOrder;
 }
 
 export interface SyncableChannelOrderProvider extends ChannelOrderProvider {

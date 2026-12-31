@@ -9,11 +9,23 @@ const line = (channelItemId: string, unsettledQuantity: number, rest: Partial<Ma
   ...rest,
 });
 
+/** 이미 본 사실을 기억하는 저장소(`PollingChangeHashService`) 중 추적기가 쓰는 만큼. */
+function makeHashes() {
+  const stored = new Map<string, string>();
+  const keyOf = (...parts: string[]) => parts.join('|');
+  return {
+    computeHash: (content: unknown) => JSON.stringify(content),
+    getStoredHash: async (source: string, type: string, id: string) => stored.get(keyOf(source, type, id)) ?? null,
+    upsert: async (source: string, type: string, id: string, hash: string) =>
+      void stored.set(keyOf(source, type, id), hash),
+  };
+}
+
 function setup(options: { collected?: boolean; recorded?: UnsettledLine[]; lookup?: jest.Mock } = {}) {
   const store = new InMemoryMarketStock(new Map(options.collected ? [['coupang:o1', true]] : []));
   if (options.recorded) store.lines.set('o1', options.recorded);
   const lookup = options.lookup ?? jest.fn();
-  const tracker = new MarketOrderTracker(store as any, { lookup } as any);
+  const tracker = new MarketOrderTracker(store as any, { lookup } as any, makeHashes() as any);
   const observe = (...lines: MarketStockLine[]) => tracker.observe('coupang', [{ externalOrderId: 'o1', lines }]);
   return { tracker, store, lookup, observe };
 }
@@ -22,7 +34,7 @@ describe('MarketOrderTracker.observe', () => {
   it('아직 수집하지 않은 주문을 처음 보면 줄을 남기고 그 상품을 다시 보내게 한다', async () => {
     const { store, observe } = setup();
 
-    await observe(line('a', 2), line('b', 0));
+    await observe(line('a', 2));
 
     expect(store.lines.get('o1')).toEqual([{ channelItemId: 'a', quantity: 2 }]);
     expect([...store.resend]).toEqual(['a']);
@@ -63,13 +75,36 @@ describe('MarketOrderTracker.observe', () => {
     expect([...store.resend]).toEqual(['a']);
   });
 
-  it('남긴 적 없는 주문이 취소돼 있으면 아무 일도 하지 않는다', async () => {
+  it('처음 봤을 때 이미 취소돼 있으면 그 상품을 한 번만 다시 보내게 한다', async () => {
     const { store, observe } = setup();
 
     await observe(line('a', 0));
-
     expect(store.lines.size).toBe(0);
+    expect([...store.resend]).toEqual(['a']);
+
+    // 같은 주문을 여러 주기 다시 읽는다 — 매번 표시하면 5분마다 다시 보낸다.
+    store.resend.clear();
+    await observe(line('a', 0));
     expect(store.resend.size).toBe(0);
+  });
+
+  it('처음 봤을 때 일부 상품만 취소돼 있으면 그 상품도 다시 보내게 한다', async () => {
+    const { store, observe } = setup();
+
+    await observe(line('a', 2), line('b', 0));
+
+    expect(store.lines.get('o1')).toEqual([{ channelItemId: 'a', quantity: 2 }]);
+    expect([...store.resend].sort()).toEqual(['a', 'b']);
+  });
+
+  it('다시 보낼 표시에 실패하면 취소를 본 것으로 치지 않는다', async () => {
+    const { store, observe } = setup();
+    jest.spyOn(store, 'requestResend').mockRejectedValueOnce(new Error('db down'));
+
+    await expect(observe(line('a', 0))).rejects.toThrow('db down');
+    await observe(line('a', 0));
+
+    expect([...store.resend]).toEqual(['a']);
   });
 
   it('일부만 취소되면 수량이 바뀐 상품만 다시 보내게 한다', async () => {

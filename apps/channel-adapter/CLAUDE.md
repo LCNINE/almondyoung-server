@@ -110,7 +110,7 @@ OrderPollerOrchestrator (@Cron 5분)
 ### 3-5c. 마켓에 보낼 재고 (#1246)
 `services/market-stock/` 이 네이버·쿠팡에 보낼 재고를 매분 정해 `market_stock_items.planned_*` 에 남긴다. **아직 마켓에 보내지 않는다** — 스위치 env `MARKET_STOCK_OBSERVE_CHANNELS`(쉼표 목록, 비면 꺼짐).
 수량은 core 가 정한다(`POST /internal/channel-listings/market-quantities`). 이 앱은 core 가 아직 모르는 마켓 주문의 수량(`market_unsettled_order_lines`)만 실어 보낸다.
-- 수집 주기는 주문을 처리하기 **전에** `MarketOrderTracker.observe` 를 부른다. 매핑이 먼저 생기면 새 주문이 «이미 core 에 들어간 주문»으로 보여 팔린 수량을 빼지 못한다.
+- 마켓 주문을 읽는 길(수집 주기, 재시도, 격리 풀기, 즉시 끌어오기)은 모두 주문을 처리하기 **전에** `MarketOrderTracker.observe` 를 부른다. 매핑이 먼저 생기면 새 주문이 «이미 core 에 들어간 주문»으로 보여 팔린 수량을 빼지 못한다.
 - 0 은 언제든 보낸다. 0 이 아닌 값은 `sync_statuses.caught_up_at` 이 차 있을 때(수집이 현재까지 다 읽고 끝난 뒤)만 보낸다.
 - 새 마켓 source 는 스냅샷에 `marketStock` 을, 결과에 `caughtUp` 을 낸다. Medusa 는 내지 않는다.
 설계 `docs/superpowers/specs/2026-12-31-market-stock-sync-design.md`.

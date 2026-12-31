@@ -14,6 +14,8 @@ import { MarketStockRepository } from './market-stock.repository';
 const CAUGHT_UP_VALID_MS = 10 * 60 * 1000;
 /** `OrderCreated` 가 core 에 닿는 데 이보다 오래 걸리면 막힌 것이다. */
 const UNSETTLED_TOO_LONG_MS = 60 * 60 * 1000;
+/** 로그 한 줄에 싣는 주문번호 수. */
+const LOGGED_ORDER_IDS = 10;
 
 /**
  * 어느 상품에 몇 개를 보낼지 정해 남긴다 (#1246, 설계 §5). **마켓에는 아무것도 보내지 않는다** — 관찰 전용이다.
@@ -66,12 +68,12 @@ export class MarketStockManager {
     await this.repository.savePlan(channel, plan, now);
 
     const waiting = caughtUp ? 0 : planMarketStock({ targets, items, caughtUp: true, now }).length - plan.length;
-    const unsettledTooLong = await this.repository.unsettledOrdersSeenBefore(
+    const unsettledTooLong = await this.repository.unsettledOrderIdsSeenBefore(
       channel,
       new Date(now.getTime() - UNSETTLED_TOO_LONG_MS),
     );
     this.logger.log(
-      `[${channel}] 마켓 재고(관찰) — 대상 ${targets.length}, 품절 ${countOf(plan, 'zero')}, 변경 ${countOf(plan, 'changed')}, 다시 ${countOf(plan, 'resend')}, 수집 대기 ${waiting}, 1시간 넘게 core 에 없는 주문 ${unsettledTooLong}`,
+      `[${channel}] 마켓 재고(관찰) — 대상 ${targets.length}, 품절 ${countOf(plan, 'zero')}, 변경 ${countOf(plan, 'changed')}, 다시 ${countOf(plan, 'resend')}, 수집 대기 ${waiting}, 1시간 넘게 core 에 없는 주문 ${sampleOf(unsettledTooLong)}`,
     );
   }
 
@@ -87,4 +89,10 @@ function isCaughtUp(before: Date | null, after: Date | null, now: Date): boolean
 
 function countOf(plan: readonly PlannedSend[], cause: SendCause): number {
   return plan.filter((send) => send.cause === cause).length;
+}
+
+function sampleOf(orderIds: readonly string[]): string {
+  if (orderIds.length === 0) return '0';
+  const rest = orderIds.length > LOGGED_ORDER_IDS ? ', …' : '';
+  return `${orderIds.length} (${orderIds.slice(0, LOGGED_ORDER_IDS).join(', ')}${rest})`;
 }

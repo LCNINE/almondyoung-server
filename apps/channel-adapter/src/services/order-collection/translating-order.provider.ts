@@ -115,14 +115,13 @@ export class TranslatingOrderProvider implements ChannelOrderProvider {
   }
 }
 
-/** 번역 결과와 상관없이 본 주문 전부. 취소로 끝나 스냅샷이 없는 주문은 줄 없이 올린다. */
-function marketOrdersOf({ snapshots, cancelledOrderIds = [] }: WindowedFetchResult): MarketOrder[] {
-  return [
-    ...snapshots.flatMap(({ externalOrderId, marketStock }) =>
-      marketStock ? [{ externalOrderId, lines: marketStock }] : [],
-    ),
-    ...cancelledOrderIds.map((externalOrderId) => ({ externalOrderId, lines: [] })),
-  ];
+function marketOrderOf({ externalOrderId, marketStock }: ChannelOrderSnapshot): MarketOrder | undefined {
+  return marketStock && { externalOrderId, lines: marketStock };
+}
+
+/** 번역 결과와 상관없이 본 주문 전부. */
+function marketOrdersOf({ snapshots, cancelledOrders = [] }: WindowedFetchResult): MarketOrder[] {
+  return [...snapshots.flatMap((snapshot) => marketOrderOf(snapshot) ?? []), ...cancelledOrders];
 }
 
 /** 격리 재처리를 지원하는 source 를 감싼 판본. */
@@ -151,7 +150,9 @@ export class ReplayableTranslatingOrderProvider
       return null;
     }
     try {
-      return await this.translator.translate(this.channel, snapshot);
+      const translated = await this.translator.translate(this.channel, snapshot);
+      const marketOrder = marketOrderOf(snapshot);
+      return marketOrder ? { ...translated, marketOrder } : translated;
     } catch (error) {
       // 재시도가 실패 단계를 «조회»와 «번역»으로 가르려면 여기서 태그해야 한다 (스펙 §6.3).
       throw new OrderProcessingStageError('translate', error, snapshot.raw);

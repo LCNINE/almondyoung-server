@@ -647,10 +647,12 @@ describe('CoupangOrderSource', () => {
         receipt('500000000000000004', ORDER_B, 'CANCEL_REQUEST', [{ vendorItemId: 300000003, cancelCount: 2 }]),
       ];
 
-      const { snapshots, cancelledOrderIds } = await source.fetchOrdersInWindow(null);
+      const { snapshots, cancelledOrders } = await source.fetchOrdersInWindow(null);
 
       expect(snapshots).toEqual([]);
-      expect(cancelledOrderIds).toEqual([ORDER_B]);
+      expect(cancelledOrders).toEqual([
+        { externalOrderId: ORDER_B, lines: [{ channelItemId: '300000003', unsettledQuantity: 0 }] },
+      ]);
     });
   });
 

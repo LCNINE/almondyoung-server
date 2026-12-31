@@ -2,17 +2,22 @@ import { Injectable } from '@nestjs/common';
 import type { SalesChannel } from '@packages/event-contracts/streams';
 import { CoreSalesOrderLookupClient } from '../clients/core-sales-order-lookup.client';
 import type { MarketOrder } from '../order-collection/channel-order-source.interface';
+import { PollingChangeHashService } from '../polling-change-hash.service';
 import { MarketStockRepository, type UnsettledLine } from './market-stock.repository';
+
+/** 수집하지 않은 주문에서 이미 끝난 줄을 봤다는 기록(`polling_change_hashes`) — 같은 주문을 여러 주기 다시 읽는다. */
+const ENDED_LINES_SEEN = 'market_order_ended_lines';
 
 /**
  * 마켓은 팔았는데 core 는 아직 모르는 수량을 남기고 지운다 (#1246, 설계 §5.2). 마켓에 재고를 보낼 때 이만큼 뺀다.
- * 네이버·쿠팡 수집 주기만 부른다.
+ * 네이버·쿠팡 주문을 읽는 모든 길(수집 주기, 처리 실패 재시도, 격리 풀기, 즉시 끌어오기)이 부른다.
  */
 @Injectable()
 export class MarketOrderTracker {
   constructor(
     private readonly repository: MarketStockRepository,
     private readonly coreOrders: CoreSalesOrderLookupClient,
+    private readonly seen: PollingChangeHashService,
   ) {}
 
   /**
@@ -29,25 +34,54 @@ export class MarketOrderTracker {
       this.repository.unsettledLines(channel, externalOrderIds),
     ]);
 
-    const changes = orders.flatMap((order) => {
-      const isCollected = collected.has(order.externalOrderId);
-      const before = recorded.get(order.externalOrderId) ?? [];
-      const after = unsettledLinesOf(order, isCollected);
-      if (isCollected && before.length === 0) return [];
-      const changedItemIds = changedItemIdsOf(before, after);
-      return changedItemIds.length > 0 ? [{ externalOrderId: order.externalOrderId, after, changedItemIds }] : [];
-    });
-    if (changes.length === 0) return;
+    const resend: string[] = [];
+    const rewrites: { externalOrderId: string; lines: UnsettledLine[] }[] = [];
+    const endedLines: { externalOrderId: string; hash: string }[] = [];
+    for (const order of orders) {
+      const { externalOrderId } = order;
+      const isCollected = collected.has(externalOrderId);
+      const before = recorded.get(externalOrderId) ?? [];
+      if (isCollected && before.length === 0) continue;
 
-    // 표시가 먼저다 — 줄을 먼저 쓰면 표시가 실패했을 때 다음 주기는 바뀐 것이 없다고 본다.
-    await this.repository.requestResend(
-      channel,
-      changes.flatMap((change) => change.changedItemIds),
-      new Date(),
-    );
-    for (const { externalOrderId, after } of changes) {
-      await this.repository.replaceUnsettled(channel, externalOrderId, after);
+      const lines = unsettledLinesOf(order, isCollected);
+      const changedItemIds = changedItemIdsOf(before, lines);
+      if (changedItemIds.length > 0) rewrites.push({ externalOrderId, lines });
+      resend.push(...changedItemIds);
+
+      if (before.length === 0) {
+        const ended = await this.newlyEndedItemIds(channel, order);
+        if (ended) {
+          resend.push(...ended.itemIds);
+          endedLines.push({ externalOrderId, hash: ended.hash });
+        }
+      }
     }
+
+    // 표시가 먼저다 — 줄이나 «봤다»를 먼저 쓰면 표시가 실패했을 때 다음 주기는 바뀐 것이 없다고 본다.
+    if (resend.length > 0) await this.repository.requestResend(channel, resend, new Date());
+    for (const { externalOrderId, lines } of rewrites) {
+      await this.repository.replaceUnsettled(channel, externalOrderId, lines);
+    }
+    for (const { externalOrderId, hash } of endedLines) {
+      await this.seen.upsert(channel, ENDED_LINES_SEEN, externalOrderId, hash);
+    }
+  }
+
+  /**
+   * 우리가 보기 전에 이미 취소된 줄. 남긴 줄과 비교할 수 없고 core 로 나가는 이벤트도 없어 따로 본다 — 그사이 마켓은
+   * 재고를 뺐다가 되돌렸다. 처음 볼 때만 돌려준다.
+   */
+  private async newlyEndedItemIds(
+    channel: SalesChannel,
+    { externalOrderId, lines }: MarketOrder,
+  ): Promise<{ itemIds: string[]; hash: string } | null> {
+    const itemIds = [
+      ...new Set(lines.filter((line) => line.unsettledQuantity <= 0).map((line) => line.channelItemId)),
+    ].sort();
+    if (itemIds.length === 0) return null;
+    const hash = this.seen.computeHash(itemIds);
+    const seenHash = await this.seen.getStoredHash(channel, ENDED_LINES_SEEN, externalOrderId);
+    return seenHash === hash ? null : { itemIds, hash };
   }
 
   /** 새 변화가 core 로 나간 주문의 상품을 다시 보내게 한다. 취소가 승인되면 마켓이 재고를 스스로 되돌린다. */

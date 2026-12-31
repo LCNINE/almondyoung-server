@@ -11,6 +11,7 @@ import {
   ChannelOrderSnapshot,
   ChannelPaymentState,
   LifecycleObservation,
+  MarketOrder,
   MarketStockLine,
   AcknowledgingChannelOrderSource,
   ReplayableChannelOrderSource,
@@ -174,7 +175,7 @@ export class CoupangOrderSource
     });
 
     const fetchFailures: ChannelOrderFetchFailure[] = [];
-    const cancelledOrderIds: string[] = [];
+    const cancelledOrders: MarketOrder[] = [];
     const failedOrderIds = new Set<string>();
     const recordFailure = (orderId: string, error: unknown) => {
       if (failedOrderIds.has(orderId)) return;
@@ -223,7 +224,12 @@ export class CoupangOrderSource
           throw new Error(`쿠팡 발주서 단건 조회가 비었다: 출고중지요청이 있는 주문 ${orderId}`);
         } else {
           // 즉시취소만 있는 주문 — 관측할 발주서가 없다. 매 주기 처리 실패 행을 만들면 격리함이 소음으로 찬다.
-          cancelledOrderIds.push(orderId);
+          cancelledOrders.push({
+            externalOrderId: orderId,
+            lines: receipts.flatMap(({ info }) =>
+              info.items.map((entry) => ({ channelItemId: entry.vendorItemId, unsettledQuantity: 0 })),
+            ),
+          });
           this.logger.warn(`[coupang] 즉시취소된 주문 ${orderId} 의 발주서 단건 조회가 비었다 — 이번 주기는 건너뛴다.`);
         }
       } catch (error) {
@@ -251,7 +257,7 @@ export class CoupangOrderSource
       completedWindowEnd: fetchFailures.length > 0 ? null : cycleStartedAt,
       // 매 주기 범위를 통째로 훑고 스캔이 실패하면 throw 하므로, 여기까지 왔으면 다 본 것이다.
       caughtUp: true,
-      cancelledOrderIds,
+      cancelledOrders,
     };
   }
 
