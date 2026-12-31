@@ -405,6 +405,9 @@ export function StageOrders(props: {
                         {badge && (
                           <span className="font-bold text-red-600" title={badge.title}>
                             {badge.text}
+                            <span className="mt-[3px] block font-normal text-[#333]">
+                              {badge.todo}
+                            </span>
                           </span>
                         )}
                       </div>

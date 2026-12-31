@@ -365,16 +365,34 @@ export function cardAlertText(stuck: number, gaveUp: number): string {
   return parts.join(' · ');
 }
 
-/** 목록 행의 «자동 멈춤» 배지 — 리컨실러가 다섯 번 시도하고 멈춘 주문(스펙 2026-10-08 §6). title 은 마지막 오류. */
+/** 자동 처리가 끝내지 못한 일(core order-reconcile 규칙 이름 → 현장 말). 모르는 규칙은 넣지 않는다. */
+const GAVE_UP_LABELS: Record<string, string> = {
+  'wake-awaiting-matching': '출고주문이 안 만들어짐',
+  'resume-pending-consolidation': '상자가 안 합쳐짐',
+  'resume-pending-cancellation': '취소한 상자 정리가 안 끝남',
+  'retry-channel-settlement': '환불이 안 끝남',
+};
+const SETTLEMENT_RULE = 'retry-channel-settlement';
+
+/**
+ * 목록 행의 «자동 멈춤» 표시 — 자동 처리가 다섯 번 해 보고 멈춘 주문(스펙 2026-10-08 §6).
+ * 환불만 이 화면에 «다시 시도»가 있고, 나머지는 막던 일이 풀렸는데도 실패한 것이라 화면에서 풀 길이 없다.
+ * title 은 개발팀이 볼 마지막 오류.
+ */
 export function gaveUpBadge(
   marks: GaveUpMark[] | undefined
-): { text: string; title: string } | null {
+): { text: string; todo: string; title: string } | null {
   if (!marks || marks.length === 0) return null;
+  const labels = marks.flatMap((m) => GAVE_UP_LABELS[m.rule] ?? []);
+  const settlementOnly = marks.every((m) => m.rule === SETTLEMENT_RULE);
   return {
-    text: `자동 멈춤 · ${marks.map((m) => `#${m.row}`).join(' ')}`,
+    text: ['자동 멈춤', ...new Set(labels)].join(' · '),
+    todo: settlementOnly
+      ? '다시 시도해도 안 되면 개발팀에 주문번호를 알려 주세요'
+      : '개발팀에 주문번호를 알려 주세요',
     title: marks
       .filter((m) => m.lastError)
-      .map((m) => `#${m.row} ${m.lastError}`)
+      .map((m) => `${GAVE_UP_LABELS[m.rule] ?? m.rule}: ${m.lastError}`)
       .join('\n'),
   };
 }
