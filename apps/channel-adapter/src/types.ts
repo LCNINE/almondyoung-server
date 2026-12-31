@@ -6,6 +6,7 @@ import {
   eventLogs,
   syncHistories,
   processedEvents,
+  marketStockItems,
   syncStatuses,
   wmsOrderMappings,
   pendingOrders,
@@ -39,6 +40,7 @@ export type UpdateProcessedEvent = Partial<Omit<NewProcessedEvent, 'idempotencyK
 export type SyncStatus = InferSelectModel<typeof syncStatuses>;
 export type NewSyncStatus = InferInsertModel<typeof syncStatuses>;
 export type UpdateSyncStatus = Partial<Omit<NewSyncStatus, 'id' | 'createdAt'>>;
+export type MarketStockItem = InferSelectModel<typeof marketStockItems>;
 
 // WMS ORDER MAPPINGS 타입
 export type WmsOrderMapping = InferSelectModel<typeof wmsOrderMappings>;
