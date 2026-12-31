@@ -8,12 +8,14 @@ const DEFAULT_API_ENDPOINT = 'https://api.commerce.naver.com/external/v1';
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_RATE_LIMIT_RETRIES = 2;
 
-export type NaverMethod = 'GET' | 'POST' | 'PUT';
+export type NaverMethod = 'GET' | 'POST' | 'PUT' | 'PATCH';
 
 export interface NaverRequestOptions {
   params?: Record<string, unknown>;
   body?: unknown;
   headers?: Record<string, string>;
+  /** 주소 끝의 `/v1` 을 바꾼다. mock 주소에는 버전이 없어 그대로다. */
+  version?: 'v2';
 }
 
 export const NAVER_TOKEN_PATH = '/oauth2/token';
@@ -21,7 +23,11 @@ export const NAVER_TOKEN_PATH = '/oauth2/token';
  * `NAVER_READ_ONLY=true` 에서도 보내는 POST. 네이버는 주문 상세 조회도 POST 라 메서드로는 읽기·쓰기를 못 가른다.
  * 네이버에는 조회 전용 권한이 없어 이 목록이 유일한 차단이다 — 읽기만 하는 주소만 넣는다.
  */
-const READ_ONLY_POST_PATHS: ReadonlySet<string> = new Set([NAVER_TOKEN_PATH, '/pay-order/seller/product-orders/query']);
+const READ_ONLY_POST_PATHS: ReadonlySet<string> = new Set([
+  NAVER_TOKEN_PATH,
+  '/pay-order/seller/product-orders/query',
+  '/products/search',
+]);
 
 /** 네이버 호출의 단일 통로 — 읽기 전용 검사 → 속도 제한 → 전송 → 429 재시도. */
 export abstract class NaverBaseClient {
@@ -49,13 +55,15 @@ export abstract class NaverBaseClient {
       throw new Error(`NAVER_READ_ONLY: ${method} ${path} 차단`);
     }
 
+    const baseUrl = options.version ? this.apiBaseUrl.replace(/\/v1$/, `/${options.version}`) : this.apiBaseUrl;
+
     for (let attempt = 1; ; attempt++) {
       await naverThrottle.acquire(apiKeyOf(method, path));
       try {
         const response = await firstValueFrom(
           this.http.request<T>({
             method,
-            url: `${this.apiBaseUrl}${path}`,
+            url: `${baseUrl}${path}`,
             params: options.params,
             data: options.body,
             headers: options.headers,

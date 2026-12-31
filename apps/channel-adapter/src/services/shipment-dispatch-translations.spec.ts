@@ -7,7 +7,7 @@ describe('shipment dispatch provider translations', () => {
       data: { successProductOrderIds: ['100000001'], failProductOrderInfos: [] },
       traceId: 'trace-1',
     });
-    const adapter = new NaverSmartstoreAdapter({ dispatchOrders } as any, {} as any, {} as any);
+    const adapter = new NaverSmartstoreAdapter({ dispatchOrders } as any, {} as any);
 
     const result = await adapter.executeCommand({
       type: 'dispatch.ship',
@@ -31,7 +31,7 @@ describe('shipment dispatch provider translations', () => {
 
   it('rejects a Naver dispatch without external line IDs before a provider call', async () => {
     const dispatchOrders = jest.fn();
-    const adapter = new NaverSmartstoreAdapter({ dispatchOrders } as any, {} as any, {} as any);
+    const adapter = new NaverSmartstoreAdapter({ dispatchOrders } as any, {} as any);
 
     const result = await adapter.executeCommand({
       type: 'dispatch.ship',
@@ -52,7 +52,7 @@ describe('shipment dispatch provider translations', () => {
         },
       ],
     });
-    const adapter = new NaverSmartstoreAdapter({ getOrderDetails } as any, {} as any, {} as any);
+    const adapter = new NaverSmartstoreAdapter({ getOrderDetails } as any, {} as any);
 
     await expect(
       adapter.reconcileCommand({
@@ -377,7 +377,7 @@ describe('shipment dispatch provider translations', () => {
         data: { successProductOrderIds: ['100000001'], failProductOrderInfos: [] },
         traceId: 'trace-1',
       });
-      const adapter = new NaverSmartstoreAdapter({ dispatchOrders } as any, {} as any, {} as any);
+      const adapter = new NaverSmartstoreAdapter({ dispatchOrders } as any, {} as any);
 
       await adapter.executeCommand(naverShip(companyCode));
 
@@ -386,7 +386,7 @@ describe('shipment dispatch provider translations', () => {
 
     it('네이버: 표에 없는 택배사면 마켓을 부르지 않고 «다시 보내도 안 됨»으로 실패한다', async () => {
       const dispatchOrders = jest.fn();
-      const adapter = new NaverSmartstoreAdapter({ dispatchOrders } as any, {} as any, {} as any);
+      const adapter = new NaverSmartstoreAdapter({ dispatchOrders } as any, {} as any);
 
       const result = await adapter.executeCommand(naverShip('EPOST'));
 
@@ -404,7 +404,7 @@ describe('shipment dispatch provider translations', () => {
           },
         ],
       });
-      const adapter = new NaverSmartstoreAdapter({ getOrderDetails } as any, {} as any, {} as any);
+      const adapter = new NaverSmartstoreAdapter({ getOrderDetails } as any, {} as any);
 
       await expect(adapter.reconcileCommand(naverShip('DAESIN'))).resolves.toEqual(
         expect.objectContaining({ applied: false }),

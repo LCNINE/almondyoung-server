@@ -1,60 +1,44 @@
 import { z } from 'zod';
 import { SaleStatusTypeSchema } from './naver-core.zod';
 
-// =================================================================
-// == 1. 상품/재고 관련 Body 스키마
-// (from naver-api.zod.ts)
-// =================================================================
+// 전부 looseObject 다 — 옵션가처럼 우리가 읽지 않는 칸도 남아야 쓰기 전후를 통째로 비교할 수 있다.
 
-/**
- * 판매 상태 변경 Body
- */
-export const ChangeSaleStatusBodySchema = z.object({
+const NaverStockOptionSchema = z.looseObject({
+  id: z.number().int(),
+  usable: z.boolean(),
+});
+export type NaverStockOption = z.infer<typeof NaverStockOptionSchema>;
+
+const NaverOriginProductSchema = z.looseObject({
   statusType: SaleStatusTypeSchema,
-  saleStartDate: z.iso.datetime().optional(),
-  saleEndDate: z.iso.datetime().optional(),
-  stockQuantity: z.number().int().max(99999999).optional(),
-});
-export type ChangeSaleStatusBody = z.infer<typeof ChangeSaleStatusBodySchema>;
-
-// -----------------------------------------------------------------
-// -- 옵션 재고 변경 (UpdateOptionStock) 관련 하위 스키마
-// -----------------------------------------------------------------
-
-const DiscountMethodSchema = z.object({
-  value: z.number().int(),
-  unitType: z.enum(['PERCENT', 'WON', 'YEN', 'COUNT']),
-  startDate: z.string().datetime().optional(),
-  endDate: z.string().datetime().optional(),
-});
-
-const OptionCombinationStockSchema = z.object({
-  id: z.number().int(),
   stockQuantity: z.number().int(),
-  price: z.number().int().optional(),
-  usable: z.boolean().optional(),
+  detailAttribute: z.looseObject({
+    optionInfo: z
+      .looseObject({
+        optionSimple: z.array(z.unknown()).nullish(),
+        optionCustom: z.array(z.unknown()).nullish(),
+        optionCombinations: z.array(NaverStockOptionSchema).nullish(),
+        optionStandards: z.array(NaverStockOptionSchema).nullish(),
+        useStockManagement: z.boolean().nullish(),
+      })
+      .nullish(),
+  }),
+});
+export type NaverOriginProduct = z.infer<typeof NaverOriginProductSchema>;
+
+export const NaverOriginProductResponseSchema = z.looseObject({
+  originProduct: NaverOriginProductSchema,
 });
 
-const OptionStandardStockSchema = z.object({
-  id: z.number().int(),
-  stockQuantity: z.number().int(),
-  usable: z.boolean().optional(),
+export const NaverProductSearchResponseSchema = z.looseObject({
+  contents: z.array(
+    z.looseObject({
+      channelProducts: z.array(
+        z.looseObject({
+          originProductNo: z.number().int(),
+          channelProductNo: z.number().int(),
+        }),
+      ),
+    }),
+  ),
 });
-
-/**
- * 옵션 재고 변경 Body
- */
-export const UpdateOptionStockBodySchema = z.object({
-  productSalePrice: z.object({
-    salePrice: z.number().int(),
-  }),
-  immediateDiscountPolicy: z.object({
-    discountMethod: DiscountMethodSchema,
-  }),
-  optionInfo: z.object({
-    optionCombinations: z.array(OptionCombinationStockSchema).optional(),
-    optionStandards: z.array(OptionStandardStockSchema).optional(),
-    useStockManagement: z.boolean(),
-  }),
-});
-export type UpdateOptionStockBody = z.infer<typeof UpdateOptionStockBodySchema>;

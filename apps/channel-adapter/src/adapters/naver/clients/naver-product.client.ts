@@ -1,71 +1,83 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { NaverApiClient } from './naver-api.client';
-
-// TODO: 추후 naver-api.types.ts 파일로 이동할 타입
 import {
-  ChangeSaleStatusBody,
-  UpdateOptionStockBody,
-  // 🎯 Zod 스키마들 import
-  ChangeSaleStatusBodySchema,
-  UpdateOptionStockBodySchema,
+  NaverOriginProduct,
+  NaverOriginProductResponseSchema,
+  NaverProductSearchResponseSchema,
 } from '../../../zods/naver/naver.product.zod';
 import { NaverAuthService } from './naver-auth.client';
-import { formatZodIssues } from '../../../shared/utils';
 
+export interface NaverOptionStock {
+  id: number;
+  stockQuantity: number;
+  usable: boolean;
+}
+
+/** 쓰기는 재고만 바꾼다 — 판매가·할인·옵션가·`useStockManagement` 는 어느 본문에도 싣지 않는다. */
 @Injectable()
 export class NaverProductClient extends NaverApiClient {
   constructor(http: HttpService, authService: NaverAuthService) {
     super(http, authService, NaverProductClient.name);
   }
 
-  // =================================================================
-  // == 상품 / 재고 (Product / Stock)
-  // =================================================================
-
-  /**
-   * (단일 상품용) 판매 상태와 재고를 변경합니다.
-   * @param originProductNo 원상품 번호
-   * @param body 변경할 상태 및 재고 정보. 재고 업데이트 시 statusType: 'SALE' 필수
-   * @returns API 응답 데이터
-   */
-  async changeSaleStatus(originProductNo: number, body: ChangeSaleStatusBody): Promise<any> {
-    // 🎯 Zod 검증 추가
-    const parsedBody = ChangeSaleStatusBodySchema.safeParse(body);
-    if (!parsedBody.success) {
-      const flattenedErrors = parsedBody.error.flatten();
-      this.logger.error('❌ 판매 상태 변경 요청 파라미터 검증 실패:', flattenedErrors);
-      throw new BadRequestException({
-        message: '판매 상태 변경 요청 입력값 유효성 검사에 실패했습니다.',
-        errors: flattenedErrors.fieldErrors,
-        issues: formatZodIssues(parsedBody.error.issues),
-      });
-    }
-
-    // TODO: 이 API의 실제 성공 응답 타입을 확인하고 any 대신 구체적인 타입 적용 필요
-    return this.send('PUT', `/products/origin-products/${originProductNo}/change-status`, { body: parsedBody.data });
+  async getOriginProduct(originProductNo: string): Promise<NaverOriginProduct> {
+    const response = await this.send<unknown>('GET', `/products/origin-products/${originProductNo}`, { version: 'v2' });
+    return NaverOriginProductResponseSchema.parse(response).originProduct;
   }
 
-  /**
-   * (옵션 상품용) 옵션별 재고, 가격, 할인가를 변경합니다.
-   * @param originProductNo 원상품 번호
-   * @param body 변경할 옵션 정보
-   * @returns API 응답 데이터
-   */
-  async updateOptionStock(originProductNo: number, body: UpdateOptionStockBody): Promise<any> {
-    // 🎯 Zod 검증 추가
-    const parsedBody = UpdateOptionStockBodySchema.safeParse(body);
-    if (!parsedBody.success) {
-      const flattenedErrors = parsedBody.error.flatten();
-      this.logger.error('❌ 옵션 재고 업데이트 요청 파라미터 검증 실패:', flattenedErrors);
-      throw new BadRequestException({
-        message: '옵션 재고 업데이트 요청 입력값 유효성 검사에 실패했습니다.',
-        errors: flattenedErrors.fieldErrors,
-        issues: formatZodIssues(parsedBody.error.issues),
-      });
-    }
+  async isChannelProductOf(channelProductNo: string, originProductNo: string): Promise<boolean> {
+    const response = await this.send<unknown>('POST', '/products/search', {
+      body: {
+        searchKeywordType: 'CHANNEL_PRODUCT_NO',
+        channelProductNos: [Number(channelProductNo)],
+        page: 1,
+        size: 50,
+        orderType: 'NO',
+      },
+    });
+    return NaverProductSearchResponseSchema.parse(response).contents.some((content) =>
+      content.channelProducts.some(
+        (product) =>
+          String(product.channelProductNo) === channelProductNo && String(product.originProductNo) === originProductNo,
+      ),
+    );
+  }
 
-    // TODO: 이 API의 실제 성공 응답 타입을 확인하고 any 대신 구체적인 타입 적용 필요
-    return this.send('PUT', `/products/origin-products/${originProductNo}/option-stock`, { body: parsedBody.data });
+  async updateOptionStock(
+    originProductNo: string,
+    options: { optionCombinations?: NaverOptionStock[]; optionStandards?: NaverOptionStock[] },
+  ): Promise<void> {
+    // 조회한 옵션 객체를 그대로 넘겨도 옵션가가 따라가지 않게 세 칸만 옮긴다.
+    const stockOnly = (list: NaverOptionStock[] | undefined) =>
+      list?.length ? list.map(({ id, stockQuantity, usable }) => ({ id, stockQuantity, usable })) : undefined;
+    const optionCombinations = stockOnly(options.optionCombinations);
+    const optionStandards = stockOnly(options.optionStandards);
+
+    await this.send('PUT', `/products/origin-products/${originProductNo}/option-stock`, {
+      body: {
+        optionInfo: {
+          ...(optionCombinations && { optionCombinations }),
+          ...(optionStandards && { optionStandards }),
+        },
+      },
+    });
+  }
+
+  async updateProductStock(originProductNo: string, stockQuantity: number): Promise<void> {
+    await this.send('PATCH', '/products/origin-products/multi-update', {
+      body: {
+        multiProductUpdateRequestVos: [
+          { originProductNo: Number(originProductNo), multiUpdateTypes: ['STOCK'], stockQuantity },
+        ],
+      },
+    });
+  }
+
+  /** 품절 상품을 다시 판다. 품절이 아닐 때 수량을 실으면 네이버가 거절한다 (discussions/509·2156). */
+  async reopenSale(originProductNo: string, stockQuantity: number): Promise<void> {
+    await this.send('PUT', `/products/origin-products/${originProductNo}/change-status`, {
+      body: { statusType: 'SALE', stockQuantity },
+    });
   }
 }
