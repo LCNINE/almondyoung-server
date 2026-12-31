@@ -15,7 +15,7 @@
 - 마이그레이션·이벤트 변경 없음. 기존 투영 테이블과 `ProductSellableQuantityChanged` 값은 바뀌지 않는다.
 - 많아야 `9_999`. «보내지 않음»은 `null` 이다. `0` 과 섞지 않는다.
 - 라우트는 `@InternalOnly()`. 트랜잭션은 `dbService.run` 과 `tx?` 전달을 쓴다. `any`·`as` 금지.
-- **읽는 순서: 예약 안 된 수요 → 재고.** 거꾸로 읽으면 그 사이 확정된 예약이 양쪽에서 빠져 수량이 부풀 수 있다. 이 순서면 적게 나올 뿐이다.
+- **재고와 수요는 한 스냅샷(`repeatable read`)에서 읽는다.** 따로 읽으면 그 사이 풀린 예약이 어느 쪽에서도 빠지지 않아 수량이 부푼다.
 
 ## Review Focus
 
@@ -44,14 +44,15 @@
 
 | 줄 | 수량 |
 |---|---|
-| FO 있음, 구성 있음 | `demand × qty_per_unit − (reserved + shipped + forwarded)` |
-| FO 있음, 구성 밖 SKU(`qty_per_unit` null) | `outstanding − reserved − forwarded` |
-| FO 없음, 운영자가 정한 구성 있음 | `demand × 구성 수량` |
-| FO 없음, 구성 없음 | `demand × 매칭 링크 수량` (`matched` + `variant` 만) |
+| 출고 항목이 있는 (줄, SKU) | `outstanding − reserved − forwarded` |
+| 출고 항목 없음, 굳은 구성 있음(교환·추가 발송 줄 포함) | `demand × 구성 수량` |
+| 출고 항목 없음, 구성 없음 | `demand × 매칭 링크 수량` (`matched` + `variant` 만) |
 
-주문마다 도는 `readLineQuantities` 를 반복하지 말고 SQL 한 번으로 읽는다.
+디지털·외주 인쇄 줄(`lineRouteOf` 가 `warehouse` 가 아닌 줄)은 세지 않는다.
 
-- [ ] **Step 1: 실패하는 테스트** — `seedWorld`·`seedOrder`·`seedFo`·`seedBox`·`seedConfirmedReservation` 픽스처와 `inRollbackTx` 사용. FO 가 있는 경우에는 `sales_order_line_compositions` 에 `qtyPerUnit: 1` 을 넣는다.
+주문마다 도는 `readLineQuantities` 를 반복하지 않는다. core 가 출고한 주문은 `sales_orders.status` 가 바뀌지 않아 계속 «끝나지 않음»으로 남으므로, 미출고 항목이 있는 주문만 골라 읽는다.
+
+- [x] **Step 1: 실패하는 테스트** — `seedWorld`·`seedOrder`·`seedFo`·`seedBox`·`seedConfirmedReservation` 픽스처와 `inRollbackTx` 사용. FO 가 있는 경우에는 `sales_order_line_compositions` 에 `qtyPerUnit: 1` 을 넣는다.
 
 | 이름 | 기대 |
 |---|---|
@@ -62,10 +63,10 @@
 | `cancelled`·`shipped` 주문은 세지 않는다 | `has(skuId) === false` |
 | 한 줄이 초과 예약돼도 다른 주문의 수요를 깎지 않는다(1개 주문에 예약 2, 다른 주문 3개 예약 0) | `3` |
 
-- [ ] **Step 2: 실패 확인** — `npm run test:core:integration:local -- unheld-demand` → 모듈을 찾지 못해 FAIL
-- [ ] **Step 3: 구현.** `readLineReservationCandidates` 의 상태 목록도 새 상수로 바꾼다.
-- [ ] **Step 4: 통과 확인** — `npm run test:core:integration:local -- 'unheld-demand|line-reservation-state'` → PASS
-- [ ] **Step 5: 커밋** — `[core] 예약되지 않은 판매 수량을 SKU 별로 읽는다 (#1246)`
+- [x] **Step 2: 실패 확인** — `npm run test:core:integration:local -- unheld-demand` → 모듈을 찾지 못해 FAIL
+- [x] **Step 3: 구현.** `readLineReservationCandidates` 의 상태 목록도 새 상수로 바꾼다.
+- [x] **Step 4: 통과 확인** — `npm run test:core:integration:local -- 'unheld-demand|line-reservation-state'` → PASS
+- [x] **Step 5: 커밋** — `[core] 예약되지 않은 판매 수량을 SKU 별로 읽는다 (#1246)`
 
 ### Task 2: 채널 리스팅마다 보낼 수량
 
@@ -85,7 +86,7 @@ export type MarketQuantityReason = ProductSellableQuantityReason | 'LISTING_INAC
 export type MarketQuantity = { quantity: number | null; reason: MarketQuantityReason };
 export function marketQuantityOf(input: {
   listingActive: boolean;
-  projection: Pick<ProductSellableQuantityResult, 'reason' | 'isSellable' | 'stockBoundQuantity' | 'unlimitedStock'>;
+  projection: Pick<ProductSellableQuantityResult, 'reason' | 'isSellable' | 'components'>;
 }): MarketQuantity;
 
 // market-quantity.reader.ts
@@ -101,11 +102,11 @@ getByVariantIds(variantIds: string[], tx?: AnyTx, options?: { soldBySku?: Readon
 
 `soldBySku` 는 SKU 의 `availableQuantity`(판매 창고 합계)에서 빼고 0 아래로 내리지 않는다.
 
-**규칙 순서** (`marketQuantityOf`): 리스팅 꺼짐 → 0 / `MATCHING_*` → `null` / `isSellable` 아님 → 0 / `unlimitedStock` → 9,999 / 그 밖 → `min(stockBoundQuantity, 9_999)`. void 매칭은 `stockBoundQuantity` 가 무한값이라 마지막 줄에서 9,999 가 된다. 선판매·항상 판매는 실제 재고 수량이 나간다.
+**규칙 순서** (`marketQuantityOf`): 리스팅 꺼짐 → 0 / `MATCHING_*` → `null` / `isSellable` 아님 → 0 / 그 밖 → 창고 재고를 세는 구성품 중 가장 작은 수량과 9,999 중 작은 값. 세는 구성품이 없으면(직배송·무한 SKU·void 매칭) 9,999. 선판매·항상 판매는 실제 재고 수량이 나간다.
 
 **읽기**: `sales_channels.site = channelCode` 가 없으면 `NotFoundError`. `pendingItems` 는 각자의 채널 리스팅 → 매칭 링크(`matched` + `variant`)로 SKU 수량이 되고 Task 1 의 결과와 더한다. 리스팅이 없는 항목은 무시한다.
 
-- [ ] **Step 1: 규칙의 실패하는 테스트** (`market-quantity.spec.ts`)
+- [x] **Step 1: 규칙의 실패하는 테스트** (`market-quantity.spec.ts`)
 
 | 입력 | 기대 `quantity` |
 |---|---|
@@ -119,8 +120,8 @@ getByVariantIds(variantIds: string[], tx?: AnyTx, options?: { soldBySku?: Readon
 | `MATCHING_MISSING`·`MATCHING_PENDING`·`MATCHING_IGNORED`·`MATCHING_STRATEGY_UNSUPPORTED`·`MATCHING_LINK_MISSING` | `null` |
 | 리스팅 꺼짐, `SELLABLE`, 재고 5 | 0, `LISTING_INACTIVE` |
 
-- [ ] **Step 2: 실패 확인 후 규칙 구현, 통과** — `npx jest market-quantity.spec`
-- [ ] **Step 3: 읽기의 실패하는 테스트** (`market-quantity.reader.integration.spec.ts`). 재고는 ON_HAND 원장 행으로 만든다.
+- [x] **Step 2: 실패 확인 후 규칙 구현, 통과** — `npx jest market-quantity.spec`
+- [x] **Step 3: 읽기의 실패하는 테스트** (`market-quantity.reader.integration.spec.ts`). 재고는 ON_HAND 원장 행으로 만든다.
 
 | 이름 | 기대 |
 |---|---|
@@ -133,8 +134,8 @@ getByVariantIds(variantIds: string[], tx?: AnyTx, options?: { soldBySku?: Readon
 | 다른 채널의 리스팅은 나오지 않는다 | 행 1개 |
 | 없는 채널 코드 | `NotFoundError` |
 
-- [ ] **Step 4: 실패 확인 → 구현 → 통과** — `npm run test:core:integration:local -- 'market-quantity|product-sellable-quantity|channel-variant-list'` 와 `npx jest product-sellable-quantity`
-- [ ] **Step 5: 커밋** — `[core] 채널 리스팅마다 마켓에 보낼 수량을 계산한다 (#1246)`
+- [x] **Step 4: 실패 확인 → 구현 → 통과** — `npm run test:core:integration:local -- 'market-quantity|product-sellable-quantity|channel-variant-list'` 와 `npx jest product-sellable-quantity`
+- [x] **Step 5: 커밋** — `[core] 채널 리스팅마다 마켓에 보낼 수량을 계산한다 (#1246)`
 
 ### Task 3: 내부 라우트
 
@@ -155,12 +156,13 @@ POST /internal/channel-listings/market-quantities   200
 
 `pendingItems` 는 필수다(없으면 `[]` 를 보낸다). 빠뜨린 호출이 조용히 «뺄 것 없음»이 되지 않게 한다. `quantity` 는 1 이상의 정수.
 
-- [ ] **Step 1: 실패하는 테스트** — 컨트롤러가 본문을 그대로 넘기고 `{ items }` 로 감싼다. DTO: 정상 본문 통과, `pendingItems` 없음·`quantity` 0·1.5·빈 `channelCode` 거절.
-- [ ] **Step 2: 실패 확인 → 구현 → 통과** — `npx jest channel-listings-internal market-quantity`
-- [ ] **Step 3: 전체 게이트** — `npm run type-check`, `npx jest --maxWorkers=2`(로컬이 멈추면 CI 결과로 확인), `npm run test:core:integration:local`
-- [ ] **Step 4: 커밋** — `[core] 마켓에 보낼 수량을 내부 라우트로 낸다 (#1246)`
+- [x] **Step 1: 실패하는 테스트** — 컨트롤러가 본문을 그대로 넘기고 `{ items }` 로 감싼다. DTO: 정상 본문 통과, `pendingItems` 없음·`quantity` 0·1.5·빈 `channelCode` 거절.
+- [x] **Step 2: 실패 확인 → 구현 → 통과** — `npx jest channel-listings-internal market-quantity`
+- [x] **Step 3: 전체 게이트** — `npm run type-check`, `npx jest --maxWorkers=2`(로컬이 멈추면 CI 결과로 확인), `npm run test:core:integration:local`
+- [x] **Step 4: 커밋** — `[core] 마켓에 보낼 수량을 내부 라우트로 낸다 (#1246)`
 
 ## 배포 전 확인 (사람)
 
 - [ ] 라이브 읽기 복제본이나 터널에서 `readUnheldDemandBySku` 의 SQL 을 `EXPLAIN ANALYZE`. PR 2 가 매분 부르므로 1초를 넘으면 조건을 좁힌다.
+- [ ] 전액 환불됐지만 취소하지 않은 주문도 계속 빠진다. 몇 건인지 본다.
 - [ ] 끝나지 않은 채 남은 옛 주문이 있으면 그만큼 계속 빠진다. 켜기 전에 몇 건인지 본다.

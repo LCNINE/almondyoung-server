@@ -193,8 +193,6 @@ describeIfDb('채널 리스팅마다 마켓에 보낼 수량 (실 Postgres)', ()
   });
 
   it('없는 채널이면 빈 목록이 아니라 오류다', async () => {
-    await run(async (tx) => {
-      await expect(reader.read(`none-${randomUUID()}`, [], tx)).rejects.toThrow(NotFoundError);
-    });
+    await expect(reader.read(`none-${randomUUID()}`, [])).rejects.toThrow(NotFoundError);
   });
 });

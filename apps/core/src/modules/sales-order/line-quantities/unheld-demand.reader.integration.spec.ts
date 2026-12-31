@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { eq } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import {
@@ -131,6 +132,79 @@ describeIfDb('예약되지 않은 판매 수량 (실 Postgres)', () => {
         .values({ salesOrderLineId: order.lineId, skuId: w.skuId, qtyPerUnit: 4 });
 
       expect((await readUnheldDemandBySku(tx, [w.skuId])).get(w.skuId)).toBe(8);
+    });
+  });
+
+  it.each([
+    ['디지털 줄', { fulfillmentKind: 'digital' }],
+    ['배송이 필요 없는 줄', { requiresShipping: false }],
+    ['외주 인쇄 줄', { printFileId: randomUUID() }],
+  ])('창고에서 나가지 않는 %s은 세지 않는다', async (_name, values) => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await seedWorld(tx);
+      const order = await seedOrder(tx, { quantity: 3 });
+      await matchLine(tx, w, order, 1);
+      await tx.update(wmsTables.salesOrderLines).set(values).where(eq(wmsTables.salesOrderLines.id, order.lineId));
+
+      expect((await readUnheldDemandBySku(tx, [w.skuId])).has(w.skuId)).toBe(false);
+    });
+  });
+
+  it('일부만 나간 주문은 아직 안 나간 수량만 센다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await seedWorld(tx);
+      const order = await seedOrder(tx, { quantity: 3 });
+      const { foItemId } = await seedFo(tx, w, order, { qty: 3, status: 'processing' });
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ shippedQty: 2 })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, foItemId));
+
+      expect((await readUnheldDemandBySku(tx, [w.skuId])).get(w.skuId)).toBe(1);
+    });
+  });
+
+  it('다 나간 주문에 뒤늦게 더해져 아직 출고 항목이 없는 줄을 센다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await seedWorld(tx);
+      const order = await seedOrder(tx, { quantity: 1 });
+      const { foItemId } = await seedFo(tx, w, order, { qty: 1, status: 'completed' });
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ shippedQty: 1 })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, foItemId));
+      const [added] = await tx
+        .insert(wmsTables.salesOrderLines)
+        .values({
+          salesOrderId: order.salesOrderId,
+          variantId: randomUUID(),
+          productName: 'added',
+          quantity: 2,
+          unitPrice: 0,
+          extraSendReason: 'sample',
+          compositionSource: 'operator',
+          compositionSetAt: new Date(),
+        })
+        .returning();
+      await tx
+        .insert(wmsTables.salesOrderLineCompositions)
+        .values({ salesOrderLineId: added.id, skuId: w.skuId, qtyPerUnit: 1 });
+
+      expect((await readUnheldDemandBySku(tx, [w.skuId])).get(w.skuId)).toBe(2);
+    });
+  });
+
+  it('출고 항목이 취소로 줄었으면 주문 수량이 아니라 항목의 남은 수량을 센다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await seedWorld(tx);
+      const order = await seedOrder(tx, { quantity: 2 });
+      const { foItemId } = await seedFo(tx, w, order, { qty: 2 });
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ canceledQty: 2 })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, foItemId));
+
+      expect((await readUnheldDemandBySku(tx, [w.skuId])).has(w.skuId)).toBe(false);
     });
   });
 });

@@ -233,13 +233,18 @@ export function calculateProductSellableQuantity(
 
 const UNLIMITED_STOCK_TYPES: ReadonlySet<ProductSellableComponentStockType> = new Set(['drop_shipped', 'infinite']);
 
+/** 창고 재고를 세는 구성품인가 — 직배송·무한 SKU 는 원장에 수량이 없어도 판다 */
+export function countsWarehouseStock(component: Pick<ProductSellableQuantityComponentInput, 'stockType'>): boolean {
+  return !UNLIMITED_STOCK_TYPES.has(component.stockType ?? 'physical');
+}
+
 // 창고 재고를 세지 않는 SKU(직배송·무한)로만 이뤄진 옵션 — 쇼핑몰이 숫자 대신 넉넉하다고 표시한다
 function isUnlimitedStock(input: ProductSellableQuantityInput): boolean {
   if (input.availabilityOverride) return false;
   if (input.matching?.status !== 'matched' || input.matching.strategy !== 'variant') return false;
   if (input.components.length === 0) return false;
 
-  return input.components.every((component) => UNLIMITED_STOCK_TYPES.has(component.stockType ?? 'physical'));
+  return input.components.every((component) => !countsWarehouseStock(component));
 }
 
 function componentResults(
@@ -257,6 +262,7 @@ function componentResults(
       requiredQuantity,
       availableQuantity,
       componentSellableQuantity,
+      stockType: component.stockType,
     };
   });
 }

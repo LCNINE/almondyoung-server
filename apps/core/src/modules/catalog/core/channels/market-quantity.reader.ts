@@ -23,39 +23,42 @@ export class MarketQuantityReader {
     private readonly sellableQuantity: ProductSellableQuantityService,
   ) {}
 
-  async read(
+  /** 한 스냅샷에서 읽는다 — 따로 읽으면 그 사이 풀리거나 잡힌 예약이 재고와 수요 어느 쪽에서도 빠지지 않아 수량이 부푼다. */
+  read(channelCode: string, pendingItems: readonly PendingMarketItem[], tx?: AnyTx): Promise<MarketQuantityRow[]> {
+    if (tx) return this.readIn(tx as TxFor<MergedSchema>, channelCode, pendingItems);
+    return this.db.db.transaction((trx) => this.readIn(trx, channelCode, pendingItems), {
+      isolationLevel: 'repeatable read',
+      accessMode: 'read only',
+    });
+  }
+
+  private async readIn(
+    trx: TxFor<MergedSchema>,
     channelCode: string,
     pendingItems: readonly PendingMarketItem[],
-    tx?: AnyTx,
   ): Promise<MarketQuantityRow[]> {
-    return this.db.run(
-      async (trx) => {
-        const listings = await this.listingsOf(trx, channelCode);
-        if (listings.length === 0) return [];
+    const listings = await this.listingsOf(trx, channelCode);
+    if (listings.length === 0) return [];
 
-        const pendingByVariant = await this.pendingByVariant(trx, pendingItems);
-        const variantIds = [...new Set(listings.map((listing) => listing.variantId))];
-        const links = await this.skuLinksOf(trx, [...new Set([...variantIds, ...pendingByVariant.keys()])]);
+    const pendingByVariant = await this.pendingByVariant(trx, pendingItems);
+    const variantIds = [...new Set(listings.map((listing) => listing.variantId))];
+    const links = await this.skuLinksOf(trx, [...new Set([...variantIds, ...pendingByVariant.keys()])]);
 
-        // 🔴 재고보다 먼저 읽는다. 거꾸로면 그 사이 확정된 예약이 재고에서도 수요에서도 빠지지 않아 수량이 부푼다.
-        const soldBySku = await readUnheldDemandBySku(trx, [...new Set(links.map((link) => link.skuId))]);
-        for (const link of links) {
-          const pending = (pendingByVariant.get(link.variantId) ?? 0) * link.quantity;
-          if (pending > 0) soldBySku.set(link.skuId, (soldBySku.get(link.skuId) ?? 0) + pending);
-        }
+    const soldBySku = await readUnheldDemandBySku(trx, [...new Set(links.map((link) => link.skuId))]);
+    for (const link of links) {
+      const pending = (pendingByVariant.get(link.variantId) ?? 0) * link.quantity;
+      if (pending > 0) soldBySku.set(link.skuId, (soldBySku.get(link.skuId) ?? 0) + pending);
+    }
 
-        const projections = await this.sellableQuantity.getByVariantIds(variantIds, trx, { soldBySku });
-        const projectionByVariant = new Map(projections.map((projection) => [projection.variantId, projection]));
+    const projections = await this.sellableQuantity.getByVariantIds(variantIds, trx, { soldBySku });
+    const projectionByVariant = new Map(projections.map((projection) => [projection.variantId, projection]));
 
-        return listings.flatMap(({ variantId, channelItemId, isActive }) => {
-          const projection = projectionByVariant.get(variantId);
-          return projection
-            ? [{ channelItemId, variantId, ...marketQuantityOf({ listingActive: isActive, projection }) }]
-            : [];
-        });
-      },
-      tx as TxFor<MergedSchema> | undefined,
-    );
+    return listings.flatMap(({ variantId, channelItemId, isActive }) => {
+      const projection = projectionByVariant.get(variantId);
+      return projection
+        ? [{ channelItemId, variantId, ...marketQuantityOf({ listingActive: isActive, projection }) }]
+        : [];
+    });
   }
 
   private async listingsOf(trx: TxFor<MergedSchema>, channelCode: string) {
@@ -99,9 +102,11 @@ export class MarketQuantityReader {
           inArray(channelVariantListings.channelItemId, [...new Set(pendingItems.map((item) => item.channelItemId))]),
         ),
       );
+    const keyOf = (site: string, channelItemId: string) => JSON.stringify([site, channelItemId]);
+    const variantByItem = new Map(rows.map((row) => [keyOf(row.site, row.channelItemId), row.variantId]));
     for (const item of pendingItems) {
-      const row = rows.find((r) => r.site === item.channelCode && r.channelItemId === item.channelItemId);
-      if (row) result.set(row.variantId, (result.get(row.variantId) ?? 0) + item.quantity);
+      const variantId = variantByItem.get(keyOf(item.channelCode, item.channelItemId));
+      if (variantId) result.set(variantId, (result.get(variantId) ?? 0) + item.quantity);
     }
     return result;
   }
