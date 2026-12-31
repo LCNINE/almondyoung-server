@@ -186,6 +186,10 @@ export class CustomerReturnCsManager {
         throw new BadRequestError('deduction must be a non-negative integer');
       }
       this.assertMemo(input.memo);
+      const limit = await this.holdDeductionLimit(trx, record.id);
+      if (limit !== null && input.deduction > limit) {
+        throw new BadRequestError(`차감액이 상품값 ${limit.toLocaleString('ko-KR')}원보다 큽니다`);
+      }
 
       const now = new Date();
       const command: NonNullable<CustomerReturnSettlement['command']> = {
@@ -329,6 +333,28 @@ export class CustomerReturnCsManager {
       .update(wmsTables.customerReturns)
       .set({ prepayment, updatedAt: new Date() })
       .where(eq(wmsTables.customerReturns.id, id));
+  }
+
+  /**
+   * 보류 차감의 상한 = Σ 주문 단가 × (반품 수량 − 미도착으로 닫은 수량). 할인 전 값이라 실제 환불액보다 클 수 있다 —
+   * 자릿수를 잘못 적은 차감만 막고, 할인까지 뺀 값은 화면의 미리보기가 본다. 단가를 모르는 줄이 있으면 null.
+   */
+  private async holdDeductionLimit(trx: DbTx, customerReturnId: string): Promise<number | null> {
+    const l = wmsTables.customerReturnLines;
+    const o = wmsTables.salesOrderLines;
+    const rows = await trx
+      .select({ quantity: l.quantity, missingQty: l.missingQty, unitPrice: o.unitPrice })
+      .from(l)
+      .innerJoin(o, eq(o.id, l.salesOrderLineId))
+      .where(eq(l.customerReturnId, customerReturnId));
+    let limit = 0;
+    for (const row of rows) {
+      const quantity = row.quantity - row.missingQty;
+      if (quantity <= 0) continue;
+      if (row.unitPrice === null) return null;
+      limit += row.unitPrice * quantity;
+    }
+    return limit;
   }
 
   /**

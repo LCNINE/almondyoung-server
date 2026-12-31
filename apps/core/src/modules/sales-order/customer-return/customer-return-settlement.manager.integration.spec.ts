@@ -103,7 +103,7 @@ describeIfDb('CustomerReturnSettlementManager — 반품 정산 결과·재발�
     const channelOrderItemId = `item_${randomUUID().slice(0, 8)}`;
     await tx
       .update(wmsTables.salesOrderLines)
-      .set({ channelOrderItemId })
+      .set({ channelOrderItemId, unitPrice: 10_000 })
       .where(eq(wmsTables.salesOrderLines.id, line.lineId));
     const [so] = await tx
       .select({ channelOrderId: wmsTables.salesOrders.channelOrderId })
