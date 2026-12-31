@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import {
   catalogGrantsFor,
   channelInventoryIsManual,
-  isPlaceholderEnv,
   isPlaceholderValue,
   judgeReconcile,
   judgeSellmateSyncAfterCutover,
@@ -32,12 +31,6 @@ describe('cutover preflight rules', () => {
   it('missingGrants 는 기대 중 없는 것만 돌려준다', () => {
     expect(missingGrants(['a', 'b', 'c'], ['b'])).toEqual(['a', 'c']);
     expect(missingGrants(['a'], ['a', 'z'])).toEqual([]);
-  });
-
-  it('자리표시 env 값을 알아본다', () => {
-    expect(isPlaceholderEnv(`  NAVER_CLIENT_ID: '1',`, 'NAVER_CLIENT_ID')).toBe(true);
-    expect(isPlaceholderEnv(`  NAVER_API_ENDPOINT: 'https://dummy.com',`, 'NAVER_API_ENDPOINT')).toBe(true);
-    expect(isPlaceholderEnv(`  NAVER_CLIENT_ID: naverClientId.value,`, 'NAVER_CLIENT_ID')).toBe(false);
   });
 
   it('자리표시 값 판정', () => {

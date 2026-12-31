@@ -202,3 +202,27 @@ export type NaverProductOrderDetailsResponse = z.infer<typeof NaverProductOrderD
  */
 export const NaverProductOrderIdsResponseSchema = createNaverApiResponseSchema(z.array(z.string()));
 export type NaverProductOrderIdsResponse = z.infer<typeof NaverProductOrderIdsResponseSchema>;
+
+/**
+ * 조건형 상품 주문 상세 내역 응답 중 우리가 읽는 부분 (queryProductOrders). 상세 조회와 달리 `contents` 로 한 겹 싸여 온다.
+ */
+export interface NaverProductOrderPageResponse {
+  traceId?: string;
+  data?: {
+    contents?: Array<{
+      productOrderId: string;
+      content: { order: { orderId: string }; productOrder: { placeOrderStatus?: string | null } };
+    }>;
+    pagination?: { hasNext?: boolean };
+  };
+}
+
+/** 발주 확인 처리 응답. 다른 처리 API 와 달리 성공 목록이 id 가 아니라 객체다 (discussions/3210·15). */
+export interface NaverConfirmOrdersResponse {
+  timestamp: string;
+  traceId: string;
+  data?: {
+    successProductOrderInfos?: Array<{ productOrderId: string; isReceiverAddressChanged?: boolean }>;
+    failProductOrderInfos?: Array<{ productOrderId: string; code: string; message: string }>;
+  };
+}

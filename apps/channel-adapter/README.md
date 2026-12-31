@@ -230,7 +230,7 @@ npm run start:prod channel-adater
 ```env
 NAVER_CLIENT_ID=your_client_id
 NAVER_CLIENT_SECRET=your_client_secret
-NAVER_API_ENDPOINT=https://api.commerce.naver.com
+NAVER_API_ENDPOINT=https://api.commerce.naver.com/external/v1
 ```
 
 ### 쿠팡

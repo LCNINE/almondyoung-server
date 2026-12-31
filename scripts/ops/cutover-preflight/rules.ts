@@ -24,12 +24,6 @@ export function isPlaceholderValue(value: string | undefined): boolean {
   return value === undefined || value === '' || value === '1' || value.includes('dummy');
 }
 
-/** IaC 파일에서 `KEY: '1'` 같은 자리표시 값을 찾는다. */
-export function isPlaceholderEnv(iacText: string, key: string): boolean {
-  const quoted = new RegExp(`${key}:\\s*'([^']*)'`).exec(iacText);
-  return quoted !== null && isPlaceholderValue(quoted[1]);
-}
-
 /**
  * sst shell 이 링크한 Secret 의 값. `SST_RESOURCE_<name>` 가 없으면 null(shell 밖이라 못 잰다).
  * 값 JSON 의 `value` 필드를 읽는다 — SST_RESOURCE_Db 사용례에서 추정한 모양이고 라이브 실측 전이다.

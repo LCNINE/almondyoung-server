@@ -167,10 +167,12 @@ export interface ChannelOrderProvider {
   readonly channel: SalesChannel;
   fetchOrders(since: Date | null): Promise<FetchOrdersResult>;
   /**
-   * 이번 주기에 수집이 커밋된 주문을 채널에서 접수 상태로 넘긴다 (쿠팡 상품준비중). source 가 구현할 때만 있다.
+   * 이번 주기에 수집이 커밋된 주문을 채널에서 접수 상태로 넘긴다 (쿠팡 상품준비중·네이버 발주확인). source 가 구현할 때만 있다.
    * 오케스트레이터가 항목 루프 뒤에 한 번 부르고, throw 는 잡아 로그만 남긴다.
    */
   acknowledgeCollected?(externalOrderIds: string[]): Promise<void>;
+  /** 채널에 접수되지 않은 채 남은 주문번호 — 수집하지 않은 주문도 섞여 있어 오케스트레이터가 거른다. */
+  listUnacknowledged?(): Promise<string[]>;
 }
 
 export function isAcknowledgingProvider(

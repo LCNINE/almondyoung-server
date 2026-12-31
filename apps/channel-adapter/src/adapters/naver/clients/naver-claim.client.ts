@@ -1,7 +1,6 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
-import { firstValueFrom } from 'rxjs';
-import { NaverBaseClient } from './naver-base.client';
+import { NaverApiClient } from './naver-api.client';
 
 // TODO: 추후 naver-api.types.ts 파일로 이동할 타입
 import {
@@ -42,13 +41,9 @@ export interface NaverClaimProcessResponse {
 // (타입 정의 끝)
 
 @Injectable()
-export class NaverClaimClient extends NaverBaseClient {
-  constructor(
-    protected readonly http: HttpService,
-    private readonly authService: NaverAuthService,
-  ) {
-    // 부모 클래스(NaverBaseClient)의 생성자에 Logger 이름을 전달합니다.
-    super(http, NaverClaimClient.name);
+export class NaverClaimClient extends NaverApiClient {
+  constructor(http: HttpService, authService: NaverAuthService) {
+    super(http, authService, NaverClaimClient.name);
   }
 
   // =================================================================
@@ -61,12 +56,11 @@ export class NaverClaimClient extends NaverBaseClient {
    * @returns API 응답 데이터
    */
   async approveExchangeCollection(productOrderId: string): Promise<NaverClaimProcessResponse> {
-    const token = await this.authService.getAccessToken(); // 🔑 인증 서비스 사용
-    const url = `${this.apiBaseUrl}/pay-order/seller/product-orders/${productOrderId}/claim/exchange/collect/approve`;
-    const response = await firstValueFrom(
-      this.http.post<NaverClaimProcessResponse>(url, {}, { headers: { Authorization: `Bearer ${token}` } }),
+    return this.send<NaverClaimProcessResponse>(
+      'POST',
+      `/pay-order/seller/product-orders/${productOrderId}/claim/exchange/collect/approve`,
+      { body: {} },
     );
-    return response.data;
   }
 
   /**
@@ -79,8 +73,6 @@ export class NaverClaimClient extends NaverBaseClient {
     productOrderId: string,
     body: ExchangeRedeliveryBody,
   ): Promise<NaverClaimProcessResponse> {
-    const token = await this.authService.getAccessToken(); // 🔑 인증 서비스 사용
-
     // 🎯 Zod 검증 추가
     const parsedBody = ExchangeRedeliveryBodySchema.safeParse(body);
     if (!parsedBody.success) {
@@ -93,13 +85,11 @@ export class NaverClaimClient extends NaverBaseClient {
       });
     }
 
-    const url = `${this.apiBaseUrl}/pay-order/seller/product-orders/${productOrderId}/claim/exchange/dispatch`;
-    const response = await firstValueFrom(
-      this.http.post<NaverClaimProcessResponse>(url, parsedBody.data, {
-        headers: { Authorization: `Bearer ${token}` },
-      }),
+    return this.send<NaverClaimProcessResponse>(
+      'POST',
+      `/pay-order/seller/product-orders/${productOrderId}/claim/exchange/dispatch`,
+      { body: parsedBody.data },
     );
-    return response.data;
   }
 
   /**
@@ -109,8 +99,6 @@ export class NaverClaimClient extends NaverBaseClient {
    * @returns API 응답 데이터
    */
   async holdExchange(productOrderId: string, body: HoldExchangeBody): Promise<NaverClaimProcessResponse> {
-    const token = await this.authService.getAccessToken(); // 🔑 인증 서비스 사용
-
     // 🎯 Zod 검증 추가
     const parsedBody = HoldExchangeBodySchema.safeParse(body);
     if (!parsedBody.success) {
@@ -123,13 +111,11 @@ export class NaverClaimClient extends NaverBaseClient {
       });
     }
 
-    const url = `${this.apiBaseUrl}/pay-order/seller/product-orders/${productOrderId}/claim/exchange/holdback`;
-    const response = await firstValueFrom(
-      this.http.post<NaverClaimProcessResponse>(url, parsedBody.data, {
-        headers: { Authorization: `Bearer ${token}` },
-      }),
+    return this.send<NaverClaimProcessResponse>(
+      'POST',
+      `/pay-order/seller/product-orders/${productOrderId}/claim/exchange/holdback`,
+      { body: parsedBody.data },
     );
-    return response.data;
   }
   /**
    * 1건의 상품 주문에 대한 교환 보류를 해제합니다.
@@ -137,12 +123,11 @@ export class NaverClaimClient extends NaverBaseClient {
    * @returns API 응답 데이터
    */
   async releaseExchangeHold(productOrderId: string): Promise<NaverClaimProcessResponse> {
-    const token = await this.authService.getAccessToken(); // 🔑 인증 서비스 사용
-    const url = `${this.apiBaseUrl}/pay-order/seller/product-orders/${productOrderId}/claim/exchange/holdback/release`;
-    const response = await firstValueFrom(
-      this.http.post<NaverClaimProcessResponse>(url, {}, { headers: { Authorization: `Bearer ${token}` } }),
+    return this.send<NaverClaimProcessResponse>(
+      'POST',
+      `/pay-order/seller/product-orders/${productOrderId}/claim/exchange/holdback/release`,
+      { body: {} },
     );
-    return response.data;
   }
   /**
    * 1건의 상품 주문에 대한 교환 요청을 거부(철회)합니다.
@@ -151,8 +136,6 @@ export class NaverClaimClient extends NaverBaseClient {
    * @returns API 응답 데이터
    */
   async rejectExchange(productOrderId: string, body: RejectExchangeBody): Promise<NaverClaimProcessResponse> {
-    const token = await this.authService.getAccessToken(); // 🔑 인증 서비스 사용
-
     // 🎯 Zod 검증 추가
     const parsedBody = RejectExchangeBodySchema.safeParse(body);
     if (!parsedBody.success) {
@@ -165,13 +148,11 @@ export class NaverClaimClient extends NaverBaseClient {
       });
     }
 
-    const url = `${this.apiBaseUrl}/pay-order/seller/product-orders/${productOrderId}/claim/exchange/reject`;
-    const response = await firstValueFrom(
-      this.http.post<NaverClaimProcessResponse>(url, parsedBody.data, {
-        headers: { Authorization: `Bearer ${token}` },
-      }),
+    return this.send<NaverClaimProcessResponse>(
+      'POST',
+      `/pay-order/seller/product-orders/${productOrderId}/claim/exchange/reject`,
+      { body: parsedBody.data },
     );
-    return response.data;
   }
 
   // =================================================================
@@ -183,12 +164,11 @@ export class NaverClaimClient extends NaverBaseClient {
    * @returns API 응답 데이터
    */
   async approveReturn(productOrderId: string): Promise<NaverClaimProcessResponse> {
-    const token = await this.authService.getAccessToken(); // 🔑 인증 서비스 사용
-    const url = `${this.apiBaseUrl}/pay-order/seller/product-orders/${productOrderId}/claim/return/approve`;
-    const response = await firstValueFrom(
-      this.http.post<NaverClaimProcessResponse>(url, {}, { headers: { Authorization: `Bearer ${token}` } }),
+    return this.send<NaverClaimProcessResponse>(
+      'POST',
+      `/pay-order/seller/product-orders/${productOrderId}/claim/return/approve`,
+      { body: {} },
     );
-    return response.data;
   }
 
   /**
@@ -198,8 +178,6 @@ export class NaverClaimClient extends NaverBaseClient {
    * @returns API 응답 데이터
    */
   async holdReturn(productOrderId: string, body: HoldReturnBody): Promise<NaverClaimProcessResponse> {
-    const token = await this.authService.getAccessToken(); // 🔑 인증 서비스 사용
-
     // 🎯 Zod 검증 추가
     const parsedBody = HoldReturnBodySchema.safeParse(body);
     if (!parsedBody.success) {
@@ -212,13 +190,11 @@ export class NaverClaimClient extends NaverBaseClient {
       });
     }
 
-    const url = `${this.apiBaseUrl}/pay-order/seller/product-orders/${productOrderId}/claim/return/holdback`;
-    const response = await firstValueFrom(
-      this.http.post<NaverClaimProcessResponse>(url, parsedBody.data, {
-        headers: { Authorization: `Bearer ${token}` },
-      }),
+    return this.send<NaverClaimProcessResponse>(
+      'POST',
+      `/pay-order/seller/product-orders/${productOrderId}/claim/return/holdback`,
+      { body: parsedBody.data },
     );
-    return response.data;
   }
   /**
    * 1건의 상품 주문에 대한 반품 보류를 해제합니다.
@@ -226,12 +202,11 @@ export class NaverClaimClient extends NaverBaseClient {
    * @returns API 응답 데이터
    */
   async releaseReturnHold(productOrderId: string): Promise<NaverClaimProcessResponse> {
-    const token = await this.authService.getAccessToken(); // 🔑 인증 서비스 사용
-    const url = `${this.apiBaseUrl}/pay-order/seller/product-orders/${productOrderId}/claim/return/holdback/release`;
-    const response = await firstValueFrom(
-      this.http.post<NaverClaimProcessResponse>(url, {}, { headers: { Authorization: `Bearer ${token}` } }),
+    return this.send<NaverClaimProcessResponse>(
+      'POST',
+      `/pay-order/seller/product-orders/${productOrderId}/claim/return/holdback/release`,
+      { body: {} },
     );
-    return response.data;
   }
   /**
    * 1건의 상품 주문에 대한 반품 요청을 거부(철회)합니다.
@@ -240,8 +215,6 @@ export class NaverClaimClient extends NaverBaseClient {
    * @returns API 응답 데이터
    */
   async rejectReturn(productOrderId: string, body: RejectReturnBody): Promise<NaverClaimProcessResponse> {
-    const token = await this.authService.getAccessToken(); // 🔑 인증 서비스 사용
-
     // 🎯 Zod 검증 추가
     const parsedBody = RejectReturnBodySchema.safeParse(body);
     if (!parsedBody.success) {
@@ -254,13 +227,11 @@ export class NaverClaimClient extends NaverBaseClient {
       });
     }
 
-    const url = `${this.apiBaseUrl}/pay-order/seller/product-orders/${productOrderId}/claim/return/reject`;
-    const response = await firstValueFrom(
-      this.http.post<NaverClaimProcessResponse>(url, parsedBody.data, {
-        headers: { Authorization: `Bearer ${token}` },
-      }),
+    return this.send<NaverClaimProcessResponse>(
+      'POST',
+      `/pay-order/seller/product-orders/${productOrderId}/claim/return/reject`,
+      { body: parsedBody.data },
     );
-    return response.data;
   }
 
   /**
@@ -270,8 +241,6 @@ export class NaverClaimClient extends NaverBaseClient {
    * @returns API 응답 데이터
    */
   async requestReturn(productOrderId: string, body: RequestReturnBody): Promise<NaverClaimProcessResponse> {
-    const token = await this.authService.getAccessToken(); // 🔑 인증 서비스 사용
-
     // 🎯 Zod 검증 추가
     const parsedBody = RequestReturnBodySchema.safeParse(body);
     if (!parsedBody.success) {
@@ -284,13 +253,11 @@ export class NaverClaimClient extends NaverBaseClient {
       });
     }
 
-    const url = `${this.apiBaseUrl}/pay-order/seller/product-orders/${productOrderId}/claim/return/request`;
-    const response = await firstValueFrom(
-      this.http.post<NaverClaimProcessResponse>(url, parsedBody.data, {
-        headers: { Authorization: `Bearer ${token}` },
-      }),
+    return this.send<NaverClaimProcessResponse>(
+      'POST',
+      `/pay-order/seller/product-orders/${productOrderId}/claim/return/request`,
+      { body: parsedBody.data },
     );
-    return response.data;
   }
 
   // =================================================================
@@ -302,12 +269,11 @@ export class NaverClaimClient extends NaverBaseClient {
    * @returns API 응답 데이터
    */
   async approveCancel(productOrderId: string): Promise<NaverClaimProcessResponse> {
-    const token = await this.authService.getAccessToken(); // 🔑 인증 서비스 사용
-    const url = `${this.apiBaseUrl}/pay-order/seller/product-orders/${productOrderId}/claim/cancel/approve`;
-    const response = await firstValueFrom(
-      this.http.post<NaverClaimProcessResponse>(url, {}, { headers: { Authorization: `Bearer ${token}` } }),
+    return this.send<NaverClaimProcessResponse>(
+      'POST',
+      `/pay-order/seller/product-orders/${productOrderId}/claim/cancel/approve`,
+      { body: {} },
     );
-    return response.data;
   }
   /**
    * 1건의 상품 주문을 취소 요청합니다.
@@ -316,8 +282,6 @@ export class NaverClaimClient extends NaverBaseClient {
    * @returns API 응답 데이터
    */
   async requestCancel(productOrderId: string, body: RequestCancelBody): Promise<NaverClaimProcessResponse> {
-    const token = await this.authService.getAccessToken(); // 🔑 인증 서비스 사용
-
     // 🎯 Zod 검증 추가
     const parsedBody = RequestCancelBodySchema.safeParse(body);
     if (!parsedBody.success) {
@@ -330,12 +294,10 @@ export class NaverClaimClient extends NaverBaseClient {
       });
     }
 
-    const url = `${this.apiBaseUrl}/pay-order/seller/product-orders/${productOrderId}/claim/cancel/request`;
-    const response = await firstValueFrom(
-      this.http.post<NaverClaimProcessResponse>(url, parsedBody.data, {
-        headers: { Authorization: `Bearer ${token}` },
-      }),
+    return this.send<NaverClaimProcessResponse>(
+      'POST',
+      `/pay-order/seller/product-orders/${productOrderId}/claim/cancel/request`,
+      { body: parsedBody.data },
     );
-    return response.data;
   }
 }

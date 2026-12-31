@@ -485,6 +485,9 @@ export class OrderPollerOrchestrator {
       }
 
       await this.closeRecoveredProcessingFailures(openProcessingFailures, failedExternalOrderIds, succeededOrders);
+      for (const externalOrderId of await this.collectedButUnacknowledged(provider)) {
+        acknowledgeCandidates.add(externalOrderId);
+      }
       await this.acknowledgeCollected(
         provider,
         [...acknowledgeCandidates].filter((externalOrderId) => !failedExternalOrderIds.has(externalOrderId)),
@@ -1250,7 +1253,25 @@ export class OrderPollerOrchestrator {
   }
 
   /**
-   * 수집이 커밋된 주문을 채널에서 접수 상태로 넘긴다 (쿠팡 상품준비중, #1245). 훅이 없는 provider 는 아무것도 안 한다.
+   * 채널에 접수되지 않은 채 남은 주문 중 **우리가 수집한 것** (#1244). 매핑이 없는 주문은 다른 곳이 처리하는 몫이라 건드리지 않는다.
+   * 조회 실패는 로그만 — 이번 주기에 수집한 주문은 그대로 넘긴다.
+   */
+  private async collectedButUnacknowledged(provider: ChannelOrderProvider): Promise<string[]> {
+    if (!provider.listUnacknowledged) return [];
+    try {
+      const externalOrderIds = await provider.listUnacknowledged();
+      const collected = await this.findCollectedOrders(provider.channel, externalOrderIds);
+      return externalOrderIds.filter((externalOrderId) => collected.has(externalOrderId));
+    } catch (error) {
+      this.logger.error(
+        `[${provider.channel}] 접수 안 된 주문을 되짚지 못했다 — 다음 주기가 다시 본다: ${errorMessage(error)}`,
+      );
+      return [];
+    }
+  }
+
+  /**
+   * 수집이 커밋된 주문을 채널에서 접수 상태로 넘긴다 (쿠팡 상품준비중 #1245, 네이버 발주확인 #1244). 훅이 없는 provider 는 아무것도 안 한다.
    * 실패는 로그만 — 주기 결과·워터마크를 바꾸지 않는다. 그 주문은 채널에 결제완료로 남아 다음 주기가 다시 넘긴다.
    */
   private async acknowledgeCollected(provider: ChannelOrderProvider, externalOrderIds: string[]): Promise<void> {

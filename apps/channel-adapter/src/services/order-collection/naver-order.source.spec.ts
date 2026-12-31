@@ -15,6 +15,7 @@ const detail = (productOrderId: string, orderId: string, overrides: Record<strin
     productOrderId,
     productOrderStatus: 'PAYED',
     productId: '13700000002',
+    itemNo: '40000000001',
     productName: '세럼',
     quantity: 1,
     unitPrice: 10000,
@@ -33,6 +34,8 @@ describe('NaverOrderSource', () => {
       getLastChangedStatuses: jest.fn(),
       getProductOrderIdsByOrderId: jest.fn(),
       getOrderDetails: jest.fn(),
+      queryProductOrders: jest.fn(),
+      confirmOrders: jest.fn(),
     };
     source = new NaverOrderSource(client);
   });
@@ -407,8 +410,8 @@ describe('NaverOrderSource', () => {
     expect(snapshots.map((s) => s.externalOrderId)).toEqual(['ord-2']);
   });
 
-  // FIX H: shadow 점검이 `raw_order` 로 네이버 실제 필드명을 확정한다 — 파싱 결과를 넣으면
-  // 우리가 이미 안다고 가정한 이름만 되비쳐 그 점검이 성립하지 않는다.
+  // FIX H: 해석이 틀렸을 때 `raw_order` 로 네이버가 실제로 준 칸을 본다 — 파싱 결과를 넣으면
+  // 우리가 이미 안다고 가정한 이름만 되비쳐 원인을 찾을 수 없다.
   it('raw 에는 파싱 결과가 아니라 채널 원본 응답이 담긴다 (FIX H)', async () => {
     const rawDetail = detail('po-1', 'ord-1', { 옵션단위식별자후보: 'opt-9', 알수없는필드: { a: 1 } });
     client.getLastChangedStatuses.mockResolvedValue({
@@ -585,20 +588,20 @@ describe('NaverOrderSource', () => {
       });
     });
 
-    it('requestQuantity 가 없으면 warn 하고 줄 전량을 요청 수량으로 싣는다', async () => {
-      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      try {
-        const snapshot = await fetchOne(
-          detail('po-1', 'ord-1', { claimStatus: 'CANCEL_REQUEST', quantity: 3, totalPaymentAmount: 30000 }),
-        );
+    // 공식 답변: 이 칸이 없으면 전체 수량에 대한 요청이다 (discussions/2885).
+    it('requestQuantity 가 없으면 남은 수량 전부를 요청 수량으로 싣는다', async () => {
+      const snapshot = await fetchOne(
+        detail('po-1', 'ord-1', {
+          claimStatus: 'CANCEL_REQUEST',
+          claimId: 'cl-2',
+          initialQuantity: 3,
+          remainQuantity: 2,
+        }),
+      );
 
-        expect(snapshot.lifecycle[0]).toMatchObject({
-          payload: { items: [{ channelOrderItemId: 'po-1', quantity: 3 }] },
-        });
-        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('줄 전량 3'));
-      } finally {
-        warnSpy.mockRestore();
-      }
+      expect(snapshot.lifecycle.find((o) => o.eventType === 'ChannelCancelRequested')).toMatchObject({
+        payload: { items: [{ channelOrderItemId: 'po-1', quantity: 2 }] },
+      });
     });
 
     it('취소요청 주문은 처음 수집 때 판매주문 후보가 아니다 — 기존 동작 그대로', async () => {
@@ -615,25 +618,25 @@ describe('NaverOrderSource', () => {
       expect(snapshot.lifecycle.map((o) => o.eventType)).toEqual(['OrderCancelled']);
     });
 
-    it('PAYED with CANCEL_DONE emits a partial OrderCancelled with the claimed quantity', async () => {
+    it('일부 수량 취소는 처음 수량 − 남은 수량을 누적으로 낸다', async () => {
       const snapshot = await fetchOne(detail('po-1', 'ord-1'), {
         ...detail('po-2', 'ord-1', {
           claimStatus: 'CANCEL_DONE',
           claimId: 'cl-1',
-          quantity: 3,
-          totalPaymentAmount: 30000,
+          initialQuantity: 3,
+          remainQuantity: 1,
         }),
         currentClaim: { cancel: { requestQuantity: 2 } },
       });
 
       expect(snapshot.paymentState).toBe('accepted');
-      // 줄은 계약에 남는다 — 상품주문 상태가 PAYED 다.
+      // 줄은 계약에 남는다 — 상품주문 상태가 PAYED 다. 수량도 주문 시점 값이라 변경 해시가 흔들리지 않는다.
+      expect(snapshot.lines.find((l) => l.channelOrderItemId === 'po-2')).toMatchObject({ quantity: 3 });
       expect(snapshot.lines.find((l) => l.channelOrderItemId === 'po-2')?.cancelled).toBeUndefined();
       expect(snapshot.lifecycle).toHaveLength(1);
       expect(snapshot.lifecycle[0]).toMatchObject({
         eventType: 'OrderCancelled',
-        // 클레임 식별과 수량이 키에 들어간다 — 같은 클레임의 재관측은 한 번, 다른 클레임은 새 관측이다.
-        eventKey: 'cancelled:po-2:cl-1:2',
+        eventKey: 'cancelled:po-2:2',
         payload: {
           reason: 'CUSTOMER_REQUEST',
           cancelledBy: 'naver',
@@ -643,35 +646,39 @@ describe('NaverOrderSource', () => {
       });
     });
 
-    it('PAYED with ADMIN_CANCEL_DONE 도 일부 수량 취소로 낸다', async () => {
-      const snapshot = await fetchOne({
-        ...detail('po-1', 'ord-1', { claimStatus: 'ADMIN_CANCEL_DONE', quantity: 3, totalPaymentAmount: 30000 }),
-        currentClaim: { cancel: { requestQuantity: 1 } },
-      });
+    // `requestQuantity` 는 클레임별 값이다 — 그대로 누적으로 보내면 두 번째 취소부터 core 가 덜 취소한다.
+    it('1개씩 두 번 취소하면 두 번째 관측의 수량은 2 다', async () => {
+      const once = (remainQuantity: number, claimId: string) =>
+        fetchOne({
+          ...detail('po-1', 'ord-1', { claimStatus: 'CANCEL_DONE', claimId, initialQuantity: 3, remainQuantity }),
+          currentClaim: { cancel: { requestQuantity: 1 } },
+        });
 
-      expect(snapshot.lifecycle[0]).toMatchObject({
-        eventType: 'OrderCancelled',
-        eventKey: 'cancelled:po-1:na:1',
+      expect((await once(2, 'cl-1')).lifecycle[0]).toMatchObject({
+        eventKey: 'cancelled:po-1:1',
         payload: { cancelledLines: [{ channelOrderItemId: 'po-1', quantity: 1 }] },
       });
+      expect((await once(1, 'cl-2')).lifecycle[0]).toMatchObject({
+        eventKey: 'cancelled:po-1:2',
+        payload: { cancelledLines: [{ channelOrderItemId: 'po-1', quantity: 2 }] },
+      });
     });
 
-    // 수량이 클레임별일 수도 있다(shadow 전 미확정). 그때 같은 수량의 두 번째 클레임이 키 충돌로 사라지지 않게 한다.
-    it('같은 수량의 다른 클레임은 서로 다른 eventKey 다 — 두 번째 일부 취소가 중복으로 걸러지지 않는다', async () => {
-      const first = await fetchOne({
-        ...detail('po-1', 'ord-1', { claimStatus: 'CANCEL_DONE', claimId: 'cl-1', quantity: 3 }),
-        currentClaim: { cancel: { requestQuantity: 1 } },
-      });
-      const second = await fetchOne({
-        ...detail('po-1', 'ord-1', { claimStatus: 'CANCEL_DONE', claimId: 'cl-2', quantity: 3 }),
+    it('첫 취소를 읽기 전에 두 번째 요청이 와도 첫 취소와 새 요청을 함께 낸다', async () => {
+      const snapshot = await fetchOne({
+        ...detail('po-1', 'ord-1', {
+          claimStatus: 'CANCEL_REQUEST',
+          claimId: 'cl-2',
+          initialQuantity: 3,
+          remainQuantity: 2,
+        }),
         currentClaim: { cancel: { requestQuantity: 1 } },
       });
 
-      expect(first.lifecycle[0].eventKey).toBe('cancelled:po-1:cl-1:1');
-      expect(second.lifecycle[0].eventKey).toBe('cancelled:po-1:cl-2:1');
+      expect(snapshot.lifecycle.map((o) => o.eventKey)).toEqual(['cancelled:po-1:1', 'cancel-request:po-1:cl-2']);
     });
 
-    it('PAYED with CANCEL_DONE 인데 수량을 모르면 warn 하고 내지 않는다 — 줄 전량으로 짐작하지 않는다', async () => {
+    it('취소가 완료됐는데 남은 수량을 모르면 warn 하고 내지 않는다 — 줄 전량으로 짐작하지 않는다', async () => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       try {
         const snapshot = await fetchOne(detail('po-1', 'ord-1', { claimStatus: 'CANCEL_DONE', quantity: 3 }));
@@ -680,6 +687,122 @@ describe('NaverOrderSource', () => {
         expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('po-1'));
       } finally {
         warnSpy.mockRestore();
+      }
+    });
+  });
+
+  const stubOrder = (...details: ReturnType<typeof detail>[]) => {
+    client.getProductOrderIdsByOrderId.mockResolvedValue({ data: details.map((d) => d.productOrder.productOrderId) });
+    client.getOrderDetails.mockResolvedValue({ data: details });
+  };
+
+  it('선물을 아직 수락하지 않은 주문은 판매주문 후보가 아니다 — 배송지·옵션이 바뀔 수 있다', async () => {
+    stubOrder(detail('po-1', 'ord-1', { giftReceivingStatus: 'WAIT_FOR_RECEIVING', shippingAddress: null }));
+    expect((await source.fetchOrder('ord-1'))?.paymentState).toBe('pending');
+
+    stubOrder(detail('po-1', 'ord-1', { giftReceivingStatus: 'RECEIVED' }));
+    expect((await source.fetchOrder('ord-1'))?.paymentState).toBe('accepted');
+  });
+
+  it('같은 묶음배송의 배송비는 한 번만 더하고 주문 총액에 넣는다', async () => {
+    stubOrder(
+      detail('po-1', 'ord-1', { packageNumber: 'pkg-1', deliveryFeeAmount: 3000 }),
+      detail('po-2', 'ord-1', { packageNumber: 'pkg-1', deliveryFeeAmount: 3000 }),
+      detail('po-3', 'ord-1', { packageNumber: 'pkg-2', deliveryFeeAmount: 2500 }),
+    );
+
+    expect((await source.fetchOrder('ord-1'))?.amounts).toMatchObject({
+      subtotal: 30000,
+      shipping: 5500,
+      total: 35500,
+      // 배송비는 일부 취소 뒤 네이버가 바꿀 수 있다(discussions/4100) — 변경 판정 총액에는 넣지 않는다.
+      allLinesTotal: 30000,
+    });
+  });
+
+  describe('발주확인', () => {
+    beforeEach(() => client.confirmOrders.mockResolvedValue({ data: { failProductOrderInfos: [] } }));
+
+    it('결제완료이고 아직 발주확인되지 않은 상품주문만 보낸다', async () => {
+      stubOrder(
+        detail('po-new', 'ord-1', { placeOrderStatus: 'NOT_YET' }),
+        detail('po-done', 'ord-1', { placeOrderStatus: 'OK' }),
+        detail('po-cancelled', 'ord-1', { productOrderStatus: 'CANCELED' }),
+        detail('po-requested', 'ord-1', { claimStatus: 'CANCEL_REQUEST' }),
+        detail('po-gift', 'ord-1', { giftReceivingStatus: 'WAIT_FOR_RECEIVING' }),
+      );
+
+      await source.acknowledgeCollected(['ord-1']);
+
+      expect(client.confirmOrders).toHaveBeenCalledTimes(1);
+      expect(client.confirmOrders).toHaveBeenCalledWith(['po-new']);
+    });
+
+    it('보낼 것이 없으면 부르지 않는다', async () => {
+      stubOrder(detail('po-1', 'ord-1', { placeOrderStatus: 'OK' }));
+      await source.acknowledgeCollected(['ord-1']);
+      expect(client.confirmOrders).not.toHaveBeenCalled();
+    });
+
+    it('30개씩 나눠 보낸다', async () => {
+      stubOrder(...Array.from({ length: 31 }, (_, i) => detail(`po-${i}`, 'ord-1')));
+      await source.acknowledgeCollected(['ord-1']);
+      expect(client.confirmOrders.mock.calls.map(([ids]: [string[]]) => ids.length)).toEqual([30, 1]);
+    });
+
+    it('한 주문을 못 읽어도 나머지는 보내고 마지막에 throw 한다', async () => {
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      client.getProductOrderIdsByOrderId.mockImplementation(async (orderId: string) => {
+        if (orderId === 'ord-bad') throw new Error('boom');
+        return { data: ['po-1'] };
+      });
+      client.getOrderDetails.mockResolvedValue({ data: [detail('po-1', 'ord-1')] });
+
+      await expect(source.acknowledgeCollected(['ord-bad', 'ord-1'])).rejects.toThrow('boom');
+      expect(client.confirmOrders).toHaveBeenCalledWith(['po-1']);
+      jest.restoreAllMocks();
+    });
+
+    it('«이미 발주확인됨»은 조용히 넘기고 다른 거절은 warn 으로 남긴다', async () => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      stubOrder(detail('po-1', 'ord-1'), detail('po-2', 'ord-1'));
+      client.confirmOrders.mockResolvedValue({
+        data: {
+          failProductOrderInfos: [
+            { productOrderId: 'po-1', code: '104443', message: '이미 발주확인 된 주문입니다.' },
+            { productOrderId: 'po-2', code: '9999', message: '주문상태 확인 필요' },
+          ],
+        },
+      });
+
+      await source.acknowledgeCollected(['ord-1']);
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('po-2'));
+      warnSpy.mockRestore();
+    });
+
+    const row = (orderId: string, placeOrderStatus: string) => ({
+      productOrderId: `${orderId}-1`,
+      content: { order: { orderId }, productOrder: { placeOrderStatus } },
+    });
+
+    it('최근 7일을 하루씩 훑어 발주확인이 안 된 주문번호를 중복 없이 돌려준다', async () => {
+      client.queryProductOrders
+        .mockResolvedValue({ data: { contents: [], pagination: { hasNext: false } } })
+        .mockResolvedValueOnce({
+          data: { contents: [row('A', 'NOT_YET'), row('A', 'NOT_YET'), row('B', 'OK')], pagination: { hasNext: true } },
+        })
+        .mockResolvedValueOnce({ data: { contents: [row('C', 'CANCEL')], pagination: { hasNext: false } } });
+
+      await expect(source.listUnacknowledged()).resolves.toEqual(['A', 'C']);
+
+      const calls = client.queryProductOrders.mock.calls.map(([params]: [Record<string, any>]) => params);
+      expect(calls).toHaveLength(8);
+      expect(calls.map((params: any) => params.page)).toEqual([1, 2, 1, 1, 1, 1, 1, 1]);
+      for (const params of calls) {
+        expect(params).toMatchObject({ rangeType: 'PAYED_DATETIME', productOrderStatuses: ['PAYED'], pageSize: 300 });
+        expect(new Date(params.to).getTime() - new Date(params.from).getTime()).toBeLessThanOrEqual(86_400_000);
       }
     });
   });

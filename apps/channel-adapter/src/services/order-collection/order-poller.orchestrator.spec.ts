@@ -2357,12 +2357,13 @@ describe('OrderPollerOrchestrator.syncOrder — 즉시 끌어오기 (#1016 5번 
 
 describe('OrderPollerOrchestrator — 네이버 취소요청 관측 (마켓 고객 취소요청 승인)', () => {
   const naverDetail = (overrides: Record<string, unknown> = {}) => ({
-    // 결제 시각을 UTC 로 둔다 — 네이버 +09:00 `createdAt` 이 OrderCreated 계약을 못 통과하는 것은 별건이다(위 «네이버 +09:00 시각» 스펙).
-    order: { orderId: 'ord-1', paymentDate: '2026-08-18T15:00:00.000Z', ordererName: '홍길동' },
+    // 네이버 결제 시각은 +09:00 이다 — 그대로 실으면 OrderCreated 계약을 못 통과해 네이버 주문이 하나도 안 들어온다.
+    order: { orderId: 'ord-1', paymentDate: '2026-08-19T00:00:00.000+09:00', ordererName: '홍길동' },
     productOrder: {
       productOrderId: 'po-1',
       productOrderStatus: 'PAYED',
       productId: 'prd-1',
+      itemNo: 'opt-1',
       productName: '세럼',
       quantity: 2,
       unitPrice: 10000,
@@ -2451,6 +2452,7 @@ describe('OrderPollerOrchestrator — 네이버 취소요청 관측 (마켓 고�
 
     expect(enqueued.map((event) => event.eventType)).toEqual(['OrderCreated', 'ChannelCancelRequested']);
     const created = enqueued[0].payload;
+    expect(created.createdAt).toBe('2026-08-18T15:00:00.000Z');
     expect(enqueued[1].payload).toEqual({
       orderId: created.orderId,
       salesChannel: 'naver',
@@ -2470,7 +2472,7 @@ describe('OrderPollerOrchestrator — 네이버 취소요청 관측 (마켓 고�
     const { orchestrator, failures, enqueued, next } = setupNaver([
       naverDetail(),
       {
-        ...naverDetail({ claimStatus: 'CANCEL_DONE', claimId: 'cl-1' }),
+        ...naverDetail({ claimStatus: 'CANCEL_DONE', claimId: 'cl-1', initialQuantity: 2, remainQuantity: 1 }),
         currentClaim: { cancel: { requestQuantity: 1 } },
       },
     ]);
@@ -2552,7 +2554,12 @@ describe('OrderPollerOrchestrator — 수집 커밋 뒤 acknowledgeCollected 훅
 
   function setup(
     fetchResult: object | object[],
-    options: { acknowledge?: jest.Mock | null; failOnEnqueueFor?: string } = {},
+    options: {
+      acknowledge?: jest.Mock | null;
+      failOnEnqueueFor?: string;
+      unacknowledged?: jest.Mock;
+      collected?: string[];
+    } = {},
   ) {
     const acknowledge =
       options.acknowledge === undefined ? jest.fn().mockResolvedValue(undefined) : options.acknowledge;
@@ -2560,6 +2567,7 @@ describe('OrderPollerOrchestrator — 수집 커밋 뒤 acknowledgeCollected 훅
       channel: 'medusa',
       fetchOrders: fetchOrdersMock(fetchResult),
       ...(acknowledge ? { acknowledgeCollected: acknowledge } : {}),
+      ...(options.unacknowledged ? { listUnacknowledged: options.unacknowledged } : {}),
     };
     const syncStatus = makeSyncStatus();
     const failures = makeFailureService();
@@ -2574,7 +2582,7 @@ describe('OrderPollerOrchestrator — 수집 커밋 뒤 acknowledgeCollected 훅
       outbox as any,
       makeHashService() as any,
       failures as any,
-      makeDb() as any,
+      makeDb({ collected: options.collected }) as any,
       makeSalesChannelClient(['medusa']) as any,
     );
     return { orchestrator, syncStatus, acknowledge };
@@ -2665,7 +2673,33 @@ describe('OrderPollerOrchestrator — 수집 커밋 뒤 acknowledgeCollected 훅
     jest.restoreAllMocks();
   });
 
-  it('훅이 없는 provider(Medusa·Naver)는 전과 같다', async () => {
+  it('채널에 접수되지 않은 채 남은 주문은 우리가 수집한 것만 다시 넘긴다', async () => {
+    const { orchestrator, acknowledge } = setup(
+      { orders: [order('A', '00')], failures: [], lifecycleEvents: [] },
+      { unacknowledged: jest.fn().mockResolvedValue(['A', 'B', 'not-ours']), collected: ['B', 'C'] },
+    );
+
+    await orchestrator.poll();
+
+    expect(acknowledge).toHaveBeenCalledTimes(1);
+    expect(acknowledge).toHaveBeenCalledWith(['A', 'B']);
+  });
+
+  it('남은 주문을 못 읽어도 이번 주기에 수집한 주문은 넘긴다', async () => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { orchestrator, syncStatus, acknowledge } = setup(
+      { orders: [order('A', '00')], failures: [], lifecycleEvents: [] },
+      { unacknowledged: jest.fn().mockRejectedValue(new Error('naver down')) },
+    );
+
+    await orchestrator.poll();
+
+    expect(acknowledge).toHaveBeenCalledWith(['A']);
+    expect(syncStatus.recordSyncFailure).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
+  });
+
+  it('훅이 없는 provider(Medusa)는 전과 같다', async () => {
     const { orchestrator, syncStatus } = setup(
       { orders: [order('A', '00')], failures: [], lifecycleEvents: [] },
       { acknowledge: null },
