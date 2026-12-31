@@ -516,7 +516,7 @@ describe('CoupangOrderSource', () => {
 
   it('completedWindowEnd 는 주기 시작 시각', async () => {
     const empty = await source.fetchOrdersInWindow(new Date('2026-11-11T02:00:00.000Z'));
-    expect(empty).toEqual({ snapshots: [], fetchFailures: [], completedWindowEnd: NOW });
+    expect(empty).toMatchObject({ snapshots: [], fetchFailures: [], completedWindowEnd: NOW });
 
     sheetsByStatus.ACCEPT = [sheet(ORDER_A, BOX_A1, 'ACCEPT', [item(300000001)])];
     const withOrder = await source.fetchOrdersInWindow(null);
@@ -594,6 +594,63 @@ describe('CoupangOrderSource', () => {
       expect(replayed?.paymentState).toBe(snapshots[0].paymentState);
       expect(replayed?.shippingAddress).toEqual(snapshots[0].shippingAddress);
       expect(replayed?.raw.orderSheets).toEqual(snapshots[0].raw.orderSheets);
+    });
+  });
+
+  describe('마켓 재고에서 빠졌는데 core 가 모를 수 있는 수량 (#1246)', () => {
+    it('결제완료 주문은 취소를 뺀 수량을 센다', async () => {
+      sheetsByStatus.ACCEPT = [
+        sheet(ORDER_A, BOX_A1, 'ACCEPT', [item(300000001, { shippingCount: 3, cancelCount: 1 }), item(300000002)]),
+      ];
+
+      const { snapshots, caughtUp } = await source.fetchOrdersInWindow(null);
+
+      expect(snapshots[0].marketStock).toEqual([
+        { channelItemId: '300000001', unsettledQuantity: 2 },
+        { channelItemId: '300000002', unsettledQuantity: 2 },
+      ]);
+      expect(caughtUp).toBe(true);
+    });
+
+    it('상자 하나라도 결제완료면 다른 상자의 줄도 센다', async () => {
+      sheetsByStatus.ACCEPT = [sheet(ORDER_A, BOX_A1, 'ACCEPT', [item(300000001)])];
+      sheetsByStatus.INSTRUCT = [sheet(ORDER_A, BOX_A2, 'INSTRUCT', [item(300000002)])];
+
+      const { snapshots } = await source.fetchOrdersInWindow(null);
+
+      expect(snapshots[0].marketStock).toEqual([
+        { channelItemId: '300000001', unsettledQuantity: 2 },
+        { channelItemId: '300000002', unsettledQuantity: 2 },
+      ]);
+    });
+
+    it('상품준비중뿐이면 우리가 수집한 주문일 때만 세라고 표시한다 — 셀메이트가 가져간 주문일 수 있다', async () => {
+      sheetsByStatus.INSTRUCT = [sheet(ORDER_A, BOX_A1, 'INSTRUCT', [item(300000001)])];
+
+      const { snapshots } = await source.fetchOrdersInWindow(null);
+
+      expect(snapshots[0].marketStock).toEqual([
+        { channelItemId: '300000001', unsettledQuantity: 2, onlyIfCollected: true },
+      ]);
+    });
+
+    it('전량 취소된 주문은 0 이다', async () => {
+      sheetsByStatus.ACCEPT = [sheet(ORDER_A, BOX_A1, 'ACCEPT', [item(300000001, { cancelCount: 2 })])];
+
+      const { snapshots } = await source.fetchOrdersInWindow(null);
+
+      expect(snapshots[0].marketStock).toEqual([{ channelItemId: '300000001', unsettledQuantity: 0 }]);
+    });
+
+    it('즉시취소됐고 발주서도 사라진 주문은 취소로 끝난 주문으로 올린다 — 남긴 수량을 지울 근거가 이것뿐이다', async () => {
+      instantCancels = [
+        receipt('500000000000000004', ORDER_B, 'CANCEL_REQUEST', [{ vendorItemId: 300000003, cancelCount: 2 }]),
+      ];
+
+      const { snapshots, cancelledOrderIds } = await source.fetchOrdersInWindow(null);
+
+      expect(snapshots).toEqual([]);
+      expect(cancelledOrderIds).toEqual([ORDER_B]);
     });
   });
 

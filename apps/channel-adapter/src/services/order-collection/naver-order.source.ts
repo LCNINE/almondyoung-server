@@ -8,6 +8,7 @@ import {
   ChannelOrderSnapshot,
   ChannelPaymentState,
   LifecycleObservation,
+  MarketStockLine,
   ReplayableChannelOrderSource,
   WindowedChannelOrderSource,
   WindowedFetchResult,
@@ -88,7 +89,7 @@ export class NaverOrderSource
    * 필드를 서로 덮어쓰는 경합을 만들지 않기 위함이다.
    */
   async fetchOrdersInWindow(since: Date | null): Promise<WindowedFetchResult> {
-    const { changedAtByOrderId, completedWindowEnd } = await this.collectChangedOrderIds(since);
+    const { changedAtByOrderId, completedWindowEnd, caughtUp } = await this.collectChangedOrderIds(since);
     const snapshots: ChannelOrderSnapshot[] = [];
     const fetchFailures: ChannelOrderFetchFailure[] = [];
     for (const [orderId, changedAt] of changedAtByOrderId) {
@@ -113,7 +114,12 @@ export class NaverOrderSource
     }
     // 🔴 실패한 주문이 하나라도 있으면 창을 다 봤다고 말하지 않는다 (FIX F × FIX G). 실패가 항목으로 올라가므로
     // 지금은 이 값이 쓰이지 않지만(항목이 있으면 창의 끝을 보지 않는다), 기록이 빠지는 날의 마지막 방어선으로 둔다.
-    return { snapshots, fetchFailures, completedWindowEnd: fetchFailures.length > 0 ? null : completedWindowEnd };
+    return {
+      snapshots,
+      fetchFailures,
+      completedWindowEnd: fetchFailures.length > 0 ? null : completedWindowEnd,
+      caughtUp,
+    };
   }
 
   /**
@@ -266,7 +272,7 @@ export class NaverOrderSource
    */
   private async collectChangedOrderIds(
     since: Date | null,
-  ): Promise<{ changedAtByOrderId: Map<string, string>; completedWindowEnd: Date | null }> {
+  ): Promise<{ changedAtByOrderId: Map<string, string>; completedWindowEnd: Date | null; caughtUp: boolean }> {
     const now = new Date();
     const from = since ?? new Date(now.getTime() - FIRST_RUN_LOOKBACK_MS);
     // 창을 앞으로 점프시키지 않는다 — 그러면 그 사이 주문이 영영 조회 범위 밖으로 빠진다.
@@ -293,14 +299,18 @@ export class NaverOrderSource
 
       const more = response.data?.more;
       if (!more) {
-        return { changedAtByOrderId, completedWindowEnd: explicitTo ? windowEnd : null };
+        return {
+          changedAtByOrderId,
+          completedWindowEnd: explicitTo ? windowEnd : null,
+          caughtUp: explicitTo === undefined,
+        };
       }
       lastChangedFrom = more.moreFrom;
       moreSequence = more.moreSequence;
     }
 
     this.logger.warn(`[naver] 변경 피드 페이징이 ${MAX_PAGES}쪽에서 끊겼다 — 다음 주기가 이어받는다.`);
-    return { changedAtByOrderId, completedWindowEnd: null };
+    return { changedAtByOrderId, completedWindowEnd: null, caughtUp: false };
   }
 
   private buildSnapshot(
@@ -338,6 +348,7 @@ export class NaverOrderSource
       shippingAddress: infos[0].shippingAddress,
       // 네이버 시각은 `+09:00` 이라 그대로 실으면 OrderCreated 계약(offset 불허)에서 전 주문이 막힌다.
       createdAt: toContractTimestamp(infos[0].paymentDate ?? sourceUpdatedAt),
+      marketStock: infos.map(marketStockLineOf),
       lifecycle: this.buildLifecycle(infos, sourceUpdatedAt),
       // 채널 원본 그대로 (`fetchProductOrders`).
       raw: { externalOrderId, productOrders: rawProductOrders },
@@ -545,6 +556,17 @@ export class NaverOrderSource
 function toContractTimestamp(value: string): string {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? value : parsed.toISOString();
+}
+
+/** 네이버는 결제와 관계없이 주문이 들어온 순간 재고를 뺀다(discussions/2546) — 아직 수집하지 않는 주문도 센다. */
+function marketStockLineOf(info: NaverProductOrderInfo): MarketStockLine {
+  return {
+    channelItemId: info.channelProductId,
+    unsettledQuantity: OUT_OF_CONTRACT_STATUSES.has(info.productOrderStatus)
+      ? 0
+      : (info.remainQuantity ?? info.quantity),
+    ...(info.parentProductId ? { parentProductId: info.parentProductId } : {}),
+  };
 }
 
 /** 결제완료인데 아직 발주확인되지 않았고, 취소요청·선물 수락 대기가 아닌 상품주문. */

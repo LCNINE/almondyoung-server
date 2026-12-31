@@ -52,6 +52,7 @@ const ProductOrderSchema = z.looseObject({
   placeOrderStatus: z.string().nullish(),
   giftReceivingStatus: z.string().nullish(),
   itemNo: IdSchema,
+  originalProductId: IdSchema.nullish(),
   productName: z.string().optional(),
   productOption: z.string().nullish(),
   initialQuantity: z.number().int().nonnegative().nullish(),
@@ -105,6 +106,8 @@ export interface NaverProductOrderInfo {
   cancelClaimQuantity?: number;
   /** 리스팅 조회 키 = `itemNo`. */
   channelProductId: string;
+  /** 원상품번호. 재고 API 가 요구한다. */
+  parentProductId?: string;
   /** 상품명 뒤에 옵션명을 붙인 것 — 미매핑 화면에서 어느 옵션인지 보고 연결한다. */
   productName: string;
   /** 주문 시점 수량. 클레임으로 바뀌지 않는다. */
@@ -145,6 +148,7 @@ export function parseNaverProductOrderInfo(raw: unknown): NaverProductOrderInfo 
     ...(productOrder.claimType != null ? { claimType: productOrder.claimType } : {}),
     ...(cancelClaimQuantity != null ? { cancelClaimQuantity } : {}),
     channelProductId: String(productOrder.itemNo),
+    ...(productOrder.originalProductId != null ? { parentProductId: String(productOrder.originalProductId) } : {}),
     productName: productOption ? `${productName} (${productOption})` : productName,
     quantity,
     ...(productOrder.remainQuantity != null ? { remainQuantity: productOrder.remainQuantity } : {}),

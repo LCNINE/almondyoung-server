@@ -12,7 +12,11 @@ import {
   SalesChannel,
   ShippingAddress,
 } from '@packages/event-contracts/streams';
-import type { CancelRequestObservationPayload, ReturnObservationPayload } from './channel-order-source.interface';
+import type {
+  CancelRequestObservationPayload,
+  MarketOrder,
+  ReturnObservationPayload,
+} from './channel-order-source.interface';
 import type { AffectedLine } from '@packages/domain-types';
 
 export const CHANNEL_ORDER_PROVIDER = Symbol('CHANNEL_ORDER_PROVIDER');
@@ -141,6 +145,10 @@ export interface FetchOrdersResult {
    * 워터마크 계산은 이 필드가 없던 때와 완전히 같다.
    */
   completedWindowEnd?: Date | null;
+  /** 이번에 본 마켓 주문 전부 — 격리되거나 번역에 실패한 주문도 마켓은 이미 팔았다 (#1246). Medusa 는 내지 않는다. */
+  marketOrders?: MarketOrder[];
+  /** 현재 시각까지의 변경을 다 읽었는가 (`WindowedFetchResult.caughtUp`). */
+  caughtUp?: boolean;
 }
 
 export type OrderFetchOutcome =

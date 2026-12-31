@@ -89,6 +89,57 @@ describe('TranslatingOrderProvider.fetchOrders — 주문 단위 실패 (#1016 1
   });
 });
 
+describe('TranslatingOrderProvider.fetchOrders — 마켓 재고 신호 (#1246)', () => {
+  const lines = (channelItemId: string) => [{ channelItemId, unsettledQuantity: 1 }];
+
+  it('격리되거나 번역에 실패한 주문의 수량도 올린다 — 마켓은 이미 팔았다', async () => {
+    const snapshots = ['collected', 'quarantined', 'broken'].map((externalOrderId) => ({
+      externalOrderId,
+      sourceUpdatedAt: '2026-12-31T01:00:00.000Z',
+      raw: {},
+      marketStock: lines(externalOrderId),
+    }));
+    const source = {
+      channel: 'coupang',
+      fetchOrders: jest.fn(),
+      fetchOrdersInWindow: jest.fn().mockResolvedValue({
+        snapshots,
+        fetchFailures: [],
+        completedWindowEnd: null,
+        caughtUp: true,
+        cancelledOrderIds: ['gone'],
+      }),
+    };
+    const translator = {
+      translate: jest.fn(async (_channel: string, { externalOrderId }: { externalOrderId: string }) => {
+        if (externalOrderId === 'broken') throw new Error('translator broke');
+        return externalOrderId === 'quarantined'
+          ? { outcome: { kind: 'failure', failure: { externalOrderId } }, lifecycle: [] }
+          : { outcome: { kind: 'order', order: { externalOrderId } }, lifecycle: [] };
+      }),
+    };
+
+    const result = await createOrderProvider(source as any, translator as any).fetchOrders(null);
+
+    expect(result.marketOrders).toEqual([
+      { externalOrderId: 'collected', lines: lines('collected') },
+      { externalOrderId: 'quarantined', lines: lines('quarantined') },
+      { externalOrderId: 'broken', lines: lines('broken') },
+      { externalOrderId: 'gone', lines: [] },
+    ]);
+    expect(result.caughtUp).toBe(true);
+  });
+
+  it('열린 질의를 쓰는 source(Medusa)는 이 칸들을 내지 않는다', async () => {
+    const source = { channel: 'medusa', fetchOrders: jest.fn().mockResolvedValue([]) };
+
+    const result = await createOrderProvider(source as any, { translate: jest.fn() } as any).fetchOrders(null);
+
+    expect(result).not.toHaveProperty('marketOrders');
+    expect(result).not.toHaveProperty('caughtUp');
+  });
+});
+
 describe('ReplayableTranslatingOrderProvider.fetchOrderForSync — 번역 실패 단계 (#1016 1번 행)', () => {
   it('번역 throw 는 translate 단계를 실은 OrderProcessingStageError 로 던진다', async () => {
     const original = new Error('translator broke');

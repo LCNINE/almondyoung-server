@@ -4,7 +4,9 @@ import {
   ChannelOrderFetchFailure,
   ChannelOrderSource,
   ChannelOrderSnapshot,
+  MarketOrder,
   ReplayableChannelOrderSource,
+  WindowedFetchResult,
   isAcknowledgingSource,
   isReplayableSource,
   isWindowedSource,
@@ -53,13 +55,12 @@ export class TranslatingOrderProvider implements ChannelOrderProvider {
     // 열린 질의 갈래의 빈 배열에 타입을 준다 — 맨 `[]` 이면 삼항의 결과가 `never[]` 와 합쳐져
     // 아래 `map` 콜백 인자가 암묵적 `any` 가 된다.
     const noFetchFailures: ChannelOrderFetchFailure[] = [];
-    const { snapshots, completedWindowEnd, fetchFailures } = isWindowedSource(this.source)
-      ? await this.source.fetchOrdersInWindow(since)
-      : {
-          snapshots: await this.source.fetchOrders(since),
-          completedWindowEnd: undefined,
-          fetchFailures: noFetchFailures,
-        };
+    const windowed = isWindowedSource(this.source) ? await this.source.fetchOrdersInWindow(since) : undefined;
+    const { snapshots, completedWindowEnd, fetchFailures } = windowed ?? {
+      snapshots: await this.source.fetchOrders(since),
+      completedWindowEnd: undefined,
+      fetchFailures: noFetchFailures,
+    };
 
     const orders: OrderFetchItem[] = [];
     const failures: OrderCollectionFailureItem[] = [];
@@ -104,6 +105,7 @@ export class TranslatingOrderProvider implements ChannelOrderProvider {
       lifecycleEvents,
       processingFailures,
       ...(completedWindowEnd !== undefined ? { completedWindowEnd } : {}),
+      ...(windowed ? { marketOrders: marketOrdersOf(windowed), caughtUp: windowed.caughtUp } : {}),
     };
   }
 
@@ -111,6 +113,16 @@ export class TranslatingOrderProvider implements ChannelOrderProvider {
     const { outcome } = await this.translator.translate(this.channel, snapshot);
     return outcome;
   }
+}
+
+/** 번역 결과와 상관없이 본 주문 전부. 취소로 끝나 스냅샷이 없는 주문은 줄 없이 올린다. */
+function marketOrdersOf({ snapshots, cancelledOrderIds = [] }: WindowedFetchResult): MarketOrder[] {
+  return [
+    ...snapshots.flatMap(({ externalOrderId, marketStock }) =>
+      marketStock ? [{ externalOrderId, lines: marketStock }] : [],
+    ),
+    ...cancelledOrderIds.map((externalOrderId) => ({ externalOrderId, lines: [] })),
+  ];
 }
 
 /** 격리 재처리를 지원하는 source 를 감싼 판본. */
