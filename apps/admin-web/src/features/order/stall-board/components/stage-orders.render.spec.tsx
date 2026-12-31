@@ -289,6 +289,39 @@ it('취소 요청 줄의 조치 단추는 칸을 넘지 않게 세로로 쌓고,
   expect(container.querySelector<HTMLElement>('col:last-child')!.style.width).toBe('130px');
 });
 
+it('자동 처리가 멈춘 줄은 무엇이 안 끝났는지와 다음 할 일을 글로 보인다', () => {
+  const gaveUp = [
+    {
+      rule: 'resume-pending-consolidation',
+      row: 25,
+      since: '2026-11-23T00:00:00.000Z',
+      lastError: null,
+    },
+  ];
+  answerItems([{ ...item('a'), gaveUp }, item('b')]);
+  render(<Host />);
+
+  const [a, b] = screen.getAllByRole('row').slice(1);
+  expect(a.textContent).toContain('자동 멈춤 · 상자가 안 합쳐짐');
+  expect(within(a).getByText('개발팀에 주문번호를 알려 주세요')).toBeTruthy();
+  expect(a.textContent).not.toContain('#25');
+  expect(b.textContent).not.toContain('자동 멈춤');
+});
+
+it('세부 상태 칸은 멈춘 줄이 있을 때만 넓어진다', () => {
+  const stateCol = (el: HTMLElement) => el.querySelectorAll('col')[5].style.width;
+  answerItems([item('a')]);
+  const plain = render(<Host />);
+  expect(stateCol(plain.container)).toBe('90px');
+  plain.unmount();
+
+  const gaveUp = [
+    { rule: 'retry-channel-settlement', row: 36, since: '2026-11-23T00:00:00.000Z', lastError: null },
+  ];
+  answerItems([item('a'), { ...item('b'), gaveUp }]);
+  expect(stateCol(render(<Host />).container)).toBe('190px');
+});
+
 describe('배정 순위', () => {
   const tierMenus = () =>
     screen.queryAllByRole('button', { name: /순위 바꾸기/ });

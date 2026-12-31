@@ -130,13 +130,14 @@ export function StageOrders(props: {
     sort,
   });
   const meta = BOARD_STAGES.find((s) => s.key === props.stage)!;
+  const items = q.data?.pages.flatMap((p) => p.items) ?? [];
   const colWidths = [
     130,
     90,
     190,
     0,
     110,
-    90,
+    items.some((r) => gaveUpBadge(r.gaveUp)) ? 190 : 90,
     ...(isReserve ? [200] : []),
     120,
     90,
@@ -144,7 +145,6 @@ export function StageOrders(props: {
   ];
   const columns = colWidths.length;
   const tableMinWidth = colWidths.reduce((sum, w) => sum + w, 0) + 220;
-  const items = q.data?.pages.flatMap((p) => p.items) ?? [];
   const open = props.summary?.open ?? 0;
   const stuckTotal = props.summary?.stuck ?? 0;
   const walletReviewCount =
@@ -405,6 +405,9 @@ export function StageOrders(props: {
                         {badge && (
                           <span className="font-bold text-red-600" title={badge.title}>
                             {badge.text}
+                            <span className="mt-[3px] block font-normal text-[#333]">
+                              {badge.todo}
+                            </span>
                           </span>
                         )}
                       </div>
