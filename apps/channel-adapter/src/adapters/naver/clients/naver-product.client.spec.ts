@@ -232,6 +232,38 @@ describe('NaverProductClient', () => {
       expect(isNaverUnavailable(await thrownBy(client.updateProductStock('100', 1)))).toBe(false);
     });
 
+    // 토큰이 없으면 어느 상품도 못 보낸다. 같은 403 이라도 상품 API 가 준 것과 뜻이 다르다.
+    it.each([400, 403])('토큰 발급이 %s 로 거절되면 장애이고, 상태는 그대로 실린다', async (status) => {
+      request.mockImplementation(() => throwError(() => http(status)));
+
+      const error = await thrownBy(client.getOriginProduct('100'));
+
+      expect(isNaverUnavailable(error)).toBe(true);
+      expect(error).toMatchObject({ status, response: { status } });
+    });
+
+    it('시크릿이 자리표시 값이라 토큰을 못 받아도 장애다', async () => {
+      process.env.NAVER_CLIENT_SECRET = '1';
+
+      const error = await thrownBy(client.getOriginProduct('100'));
+
+      expect(isNaverUnavailable(error)).toBe(true);
+      expect(error).toMatchObject({ message: expect.stringContaining('NAVER_CLIENT_SECRET') });
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('401 을 받고 토큰을 새로 받다 실패해도 장애다', async () => {
+      request
+        .mockImplementationOnce(() => of({ data: { access_token: 'token', expires_in: 10_800 } }))
+        .mockImplementationOnce(() => throwError(() => http(401)))
+        .mockImplementationOnce(() => throwError(() => http(403)));
+
+      const error = await thrownBy(client.getOriginProduct('100'));
+
+      expect(isNaverUnavailable(error)).toBe(true);
+      expect(error).toMatchObject({ status: 403 });
+    });
+
     it('NAVER_READ_ONLY 로 막은 것은 장애가 아니다', async () => {
       process.env.NAVER_READ_ONLY = 'true';
 

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import * as bcrypt from 'bcrypt';
-import { NAVER_TOKEN_PATH, NaverBaseClient } from './naver-base.client';
+import { markNaverUnavailable, NAVER_TOKEN_PATH, NaverBaseClient } from './naver-base.client';
 
 interface NaverTokenResponse {
   access_token: string;
@@ -26,9 +26,14 @@ export class NaverAuthService extends NaverBaseClient {
   /** 유효한 토큰을 돌려준다. 동시에 불러도 발급은 한 번만 한다. */
   async getAccessToken(): Promise<string> {
     if (this.cached && Date.now() < this.cached.refreshAt) return this.cached.token;
-    this.pending ??= this.issue().finally(() => {
-      this.pending = null;
-    });
+    this.pending ??= this.issue()
+      .catch((error: unknown) => {
+        // 토큰이 없으면 어느 호출도 못 한다 — 이유가 무엇이든 그 요청만의 실패가 아니다.
+        throw markNaverUnavailable(error);
+      })
+      .finally(() => {
+        this.pending = null;
+      });
     return this.pending;
   }
 

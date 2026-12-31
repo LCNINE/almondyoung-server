@@ -49,7 +49,7 @@ export abstract class NaverBaseClient {
     return process.env.NAVER_API_ENDPOINT || DEFAULT_API_ENDPOINT;
   }
 
-  /** HTTP 오류는 네이버의 code·message 를 메시지에, 원래 `response` 를 속성에 싣고 throw 한다. 응답이 없으면 `noResponse` 를 싣는다. */
+  /** HTTP 오류는 네이버의 code·message 를 메시지에, 원래 `response` 를 속성에 싣고 throw 한다. 응답이 없으면 네이버 장애로 표시한다. */
   protected async request<T>(method: NaverMethod, path: string, options: NaverRequestOptions = {}): Promise<T> {
     if (process.env.NAVER_READ_ONLY === 'true' && method !== 'GET' && !READ_ONLY_POST_PATHS.has(path)) {
       throw new Error(`NAVER_READ_ONLY: ${method} ${path} 차단`);
@@ -78,22 +78,25 @@ export abstract class NaverBaseClient {
           continue;
         }
         // axios 오류를 `cause` 로 달지 않는다 — 요청 헤더의 토큰이 로그로 샐 수 있다.
-        throw Object.assign(
-          new Error(failureMessage(error, response, `${method} ${path}`)),
-          response ? { response, status: response.status } : { noResponse: true },
-        );
+        const failure = new Error(failureMessage(error, response, `${method} ${path}`));
+        throw response ? Object.assign(failure, { response, status: response.status }) : markNaverUnavailable(failure);
       }
     }
   }
 }
 
+/** 상태 코드만으로는 네이버 전체의 장애인지 알 수 없는 실패에 표시를 단다. */
+export function markNaverUnavailable(error: unknown): Error {
+  return Object.assign(error instanceof Error ? error : new Error(String(error)), { naverUnavailable: true });
+}
+
 /**
- * 네이버 전체가 안 되는 실패인가 — 응답 없음, 5xx, 429, 401. 나머지는 그 요청만의 실패다.
- * 403 은 우리 것이 아닌 상품번호에도 오므로 넣지 않는다 (commerce-api discussions/3880).
+ * 네이버 전체가 안 되는 실패인가 — 응답 없음, 토큰 발급 실패, 5xx, 429, 401. 나머지는 그 요청만의 실패다.
+ * 상품 API 의 403 은 우리 것이 아닌 상품번호에도 오므로 넣지 않는다 (commerce-api discussions/3880).
  */
 export function isNaverUnavailable(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  if ('noResponse' in error) return error.noResponse === true;
+  if ('naverUnavailable' in error) return error.naverUnavailable === true;
   if (!('status' in error) || typeof error.status !== 'number') return false;
   return error.status >= 500 || error.status === 429 || error.status === 401;
 }

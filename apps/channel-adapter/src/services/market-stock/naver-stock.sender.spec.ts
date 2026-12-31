@@ -33,7 +33,7 @@ const item = (channelItemId: string, parentProductId: string | null, failureCoun
 
 /** 네이버 클라이언트가 던지는 모양 (`isNaverUnavailable`) */
 const httpError = (status: number) => Object.assign(new Error(`네이버 ${status}`), { status });
-const noResponse = () => Object.assign(new Error('네이버 네트워크: timeout'), { noResponse: true });
+const noResponse = () => Object.assign(new Error('네이버 네트워크: timeout'), { naverUnavailable: true });
 
 type Send = { channelItemId: string; quantity: number };
 type Failure = { channelItemId: string; error: string; failureCount: number; nextAttemptAt: Date };
