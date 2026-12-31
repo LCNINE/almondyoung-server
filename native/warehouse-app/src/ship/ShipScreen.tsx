@@ -18,8 +18,12 @@ import {
   inspectionGateOf,
   isNotFound,
 } from '../domains/outbound/inspection';
+import { newBatchSummary } from '../domains/outbound/batchStatus';
 import { usePrintRequests } from '../domains/outbound/printRequests';
-import { fetchShipmentByWaybill } from '../domains/outbound/queries';
+import {
+  fetchShipmentByWaybill,
+  useOutboundBatches,
+} from '../domains/outbound/queries';
 import type { ShipmentByWaybill } from '../domains/outbound/types';
 import { WarehousePicker } from '../domains/warehouse/WarehousePicker';
 import { useWarehouses } from '../domains/warehouse/useWarehouses';
@@ -60,7 +64,7 @@ const LOOKING_UP = '송장을 확인하고 있어요. 다시 찍어 주세요.';
 const NOT_FOUND = '등록되지 않은 송장이에요';
 const WITHDRAWING = '배치에서 빠지는 상자예요. 관리자에게 문의해 주세요.';
 const NOT_STARTED =
-  '아직 작업을 시작하지 않은 출고 배치예요. 관리자에게 문의해 주세요.';
+  '아직 시작하지 않은 배치예요. 위쪽 «배치 현황»에서 «배치 시작»을 눌러 주세요.';
 const WITHDRAWN = '배치에서 빠진 상자예요. 관리자에게 문의해 주세요.';
 const EXCESS = '출고가 끝난 상자에 찍은 상품은 반영되지 않았어요.';
 
@@ -128,6 +132,8 @@ function Ship({
   const printsFailed = loadFailed(prints);
   const printCount = prints.data?.length ?? 0;
   const [printsOpen, setPrintsOpen] = useState(false);
+  const created = useOutboundBatches(warehouseId, 'created', 30_000);
+  const newBatches = newBatchSummary(created.data).batches;
   const [scanned, setScanned] = useState(0);
   const [mode, setMode] = useState<ShipMode>('ship');
   const modeRef = useRef(mode);
@@ -420,6 +426,21 @@ function Ship({
             송장삭제
           </ModeTab>
           <span className="flex-1" />
+          <button
+            type="button"
+            // 스캐너 끝의 Enter 가 이 단추를 누르지 않게 포커스를 받지 않는다.
+            tabIndex={-1}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => void navigate({ to: '/outbound/batches' })}
+            className="ship-btn"
+          >
+            배치 현황{' '}
+            {newBatches > 0 ? (
+              <span className="font-semibold text-[#d70015]">
+                새 배치 {newBatches.toLocaleString('ko-KR')}개
+              </span>
+            ) : null}
+          </button>
           {printCount > 0 || printsFailed ? (
             <button
               type="button"

@@ -27,7 +27,9 @@ import { ScanProvider } from '../core/hardware/scan/ScanProvider';
 import { OperationContext } from '../core/operations/OperationContext';
 import { WorkBoundary } from '../core/operations/WorkBoundary';
 import { FeedbackProvider } from '../station/feedback/FeedbackProvider';
+import type { OutboundBatchSummary } from '../domains/outbound/types';
 import {
+  batchSummary,
   createOutboundServer,
   WAREHOUSE_ID,
   createTestRuntime,
@@ -72,11 +74,13 @@ async function setup(
     printRequests?: PrintRequest[];
     printRequestsFail?: boolean;
     print?: PrintRaw;
+    newBatches?: OutboundBatchSummary[];
   } = {}
 ) {
   const server = createOutboundServer({ boxes: opts.boxes ?? [BOX1, BOX2] });
   server.config.printRequests = opts.printRequests ?? [];
   server.config.printRequestsFail = opts.printRequestsFail ?? false;
+  server.config.batches.created = opts.newBatches ?? [];
   const runtime = createTestRuntime(server);
   const prefs = opts.prefs ?? stationPrefs();
   const root = createRootRoute();
@@ -91,6 +95,11 @@ async function setup(
         getParentRoute: () => root,
         path: '/ship',
         component: () => <ShipScreen prefs={prefs} print={opts.print} />,
+      }),
+      createRoute({
+        getParentRoute: () => root,
+        path: '/outbound/batches',
+        component: () => <p>배치 현황 화면</p>,
       }),
     ]),
     history: createMemoryHistory({ initialEntries: ['/ship'] }),
@@ -359,12 +368,39 @@ describe('1. 발송 — 송장을 찍고 상품을 찍어 내보낸다', () => {
     window.getSelection()?.removeAllRanges();
   });
 
-  it('작업을 시작하지 않은 배치의 송장은 F2 없이 관리자에게 문의하라고 알린다', async () => {
-    await setup({ boxes: [{ ...BOX1, labelState: 'not_started' }] });
+  it('시작하지 않은 배치의 송장을 찍으면 배치 현황에서 시작하라고 알리고, 그 단추로 간다', async () => {
+    const { router } = await setup({
+      boxes: [{ ...BOX1, labelState: 'not_started' }],
+    });
     scan('421033881907');
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('아직 작업을 시작하지 않은 출고 배치예요');
-    expect(alert).not.toHaveTextContent('F2');
+    expect(alert).toHaveTextContent('아직 시작하지 않은 배치예요');
+    expect(alert).toHaveTextContent('«배치 현황»에서 «배치 시작»');
+    expect(alert).not.toHaveTextContent('관리자');
+
+    fireEvent.click(screen.getByRole('button', { name: '배치 현황' }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/outbound/batches')
+    );
+  });
+
+  it('시작하지 않은 배치 수를 배치 현황 단추에 붙인다', async () => {
+    await setup({
+      newBatches: [
+        batchSummary({
+          id: 'b-9',
+          batchNumber: 'B-1009',
+          status: 'created',
+          startedAt: null,
+          totalItems: 1,
+          totalBoxes: 1,
+        }),
+      ],
+    });
+
+    expect(
+      await screen.findByRole('button', { name: '배치 현황 새 배치 1개' })
+    ).toBeInTheDocument();
   });
 
   it('강제출고(F10)는 남은 수량을 채워 바로 출고한다', async () => {

@@ -128,6 +128,7 @@ export function renderStation(
   });
   const routes = [
     '/',
+    '/ship',
     '/outbound',
     '/outbound/batches',
     '/outbound/batches/$batchId/pick-list',
