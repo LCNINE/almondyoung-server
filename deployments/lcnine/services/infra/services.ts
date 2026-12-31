@@ -459,6 +459,8 @@ export function setup(infra: SharedInfra) {
     CHANNEL_CANCEL_APPROVAL_ACT_CHANNELS: 'coupang',
     // 마켓에 보낼 재고를 계산해 남기기만 하는 채널(쉼표 목록). 비면 꺼짐(#1246).
     MARKET_STOCK_OBSERVE_CHANNELS: '',
+    // 마켓에 재고를 실제로 보내는 채널(쉼표 목록, 지금은 naver 만 된다). 비면 보내지 않는다(#1246).
+    MARKET_STOCK_ACT_CHANNELS: '',
     SKIP_VARIANTS_WITHOUT_PRICE: 'true',
     INBOX_MAX_CONCURRENT_HANDLERS: '2',
     INBOX_HANDLER_START_INTERVAL_MS: '3000',
