@@ -8,7 +8,7 @@ DB·Kafka 에 닿지 않는다.
 
 1. 커머스API센터에서 «내 스토어 애플리케이션» 을 등록한다. 셀메이트가 쓰는 «API 대행사» 연동과 독립이라 셀메이트를 떼지 않는다
    (commerce-api discussions/1045). 스토어당 하나만 만들 수 있다.
-2. API 권한에서 주문 조회가 든 묶음을 고른다(화면에 나오는 이름은 아직 확인하지 못했다).
+2. API 그룹에서 «주문 판매자» 를 고른다(commerce-api discussions/4085).
 3. 호출 IP 에 이 PC 의 공인 IP 를 넣는다. 최대 3개다 — 배포 서버 몫을 남긴다.
 
 키는 채팅·이슈·커밋에 적지 않는다.
@@ -33,5 +33,5 @@ NAVER_CLIENT_ID='…' NAVER_CLIENT_SECRET='…' \
 | `parseFailures` | 비어 있어야 한다. 있으면 `naver-order-fields.ts` 를 고친다 |
 | `fields` | `productOrder.shippingMemo`·`productOption`·`packageNumber`·`initialPaymentAmount` 이름이 있는지 |
 | `partialCancels` | `initial - remain` 이 실제 취소 수량과 맞는지 판매자센터와 대조 |
-| `optionPrice` | `addedSeparately` 가 나오면 `unitPrice` 에 옵션 추가금이 빠져 있다 — 단가 계산을 고친다 |
+| `optionPrice` | `addedSeparately` 만 나와야 한다(우리 계산은 `unitPrice + optionPrice`). `unitPriceIncludesIt`·`neither` 가 나오면 단가 계산을 고친다 |
 | `optionNotIdentified` | 직접입력형 옵션. 0 이 아니면 고객이 쓴 글을 어떻게 전할지 정한다 |

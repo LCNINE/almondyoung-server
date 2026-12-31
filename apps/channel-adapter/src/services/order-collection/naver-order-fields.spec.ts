@@ -127,6 +127,28 @@ describe('parseNaverProductOrderInfo', () => {
     expect(parsed).toMatchObject({ quantity: 3, remainQuantity: 1, lineTotal: 33000 });
   });
 
+  it.each([
+    { unitPrice: 10000, optionPrice: 4000, expected: 14000 },
+    { unitPrice: 11000, optionPrice: -5000, expected: 6000 },
+    { unitPrice: 10000, optionPrice: 0, expected: 10000 },
+    { unitPrice: 10000, optionPrice: undefined, expected: 10000 },
+  ])('단가 $unitPrice 에 옵션 추가금 $optionPrice 을 더한다', ({ unitPrice, optionPrice, expected }) => {
+    expect(parseNaverProductOrderInfo(withProductOrder({ unitPrice, optionPrice })).unitPrice).toBe(expected);
+  });
+
+  it('결제액 칸이 없으면 옵션 추가금을 더한 단가로 줄 금액을 센다', () => {
+    const parsed = parseNaverProductOrderInfo(
+      withProductOrder({
+        unitPrice: 10000,
+        optionPrice: 4000,
+        initialQuantity: 2,
+        initialPaymentAmount: undefined,
+        totalPaymentAmount: undefined,
+      }),
+    );
+    expect(parsed.lineTotal).toBe(28000);
+  });
+
   it('수량 칸이 하나도 없으면 throw 한다', () => {
     expect(() => parseNaverProductOrderInfo(withProductOrder({ quantity: undefined }))).toThrow(/initialQuantity/);
   });

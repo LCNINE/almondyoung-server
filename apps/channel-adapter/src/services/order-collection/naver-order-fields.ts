@@ -19,8 +19,10 @@ import { ClaimStatusSchema, ProductOrderStatusSchema } from '../../zods/naver/na
  * - 배송비는 같은 `packageNumber` 의 상품주문마다 같은 값이 반복된다(2805). 부과액은
  *   `deliveryFeeAmount + sectionDeliveryFee - deliveryDiscountAmount` 다(4100).
  *
- * **🔴 읽기 점검(`scripts/ops/naver-rehearsal`)으로 확인할 추정** — 틀렸으면 **여기만** 고친다:
- * `shippingMemo`(배송 메모)·`productOption`(옵션명)의 이름, `unitPrice` 에 옵션 추가금이 들어 있는지.
+ * 실제 주문 읽기 점검(`scripts/ops/naver-rehearsal`, 2026-12-31)으로 확인한 것:
+ * - `shippingMemo`(배송 메모)·`productOption`(옵션명)·`packageNumber` 이름이 맞다.
+ * - `unitPrice` 에는 옵션 추가금이 들어 있지 않다. `initialProductAmount = (unitPrice + optionPrice) × 수량` 이고
+ *   `optionPrice` 는 음수일 수 있다.
  *
  * 클레임 칸은 없거나 `null` 이어도 throw 하지 않는다 — 클레임이 없는 주문이 대부분이다.
  * 있는데 모양이 틀리면(예: 수량이 문자열) throw 한다 — 틀린 수량으로 조용히 취소하지 않는다.
@@ -56,6 +58,8 @@ const ProductOrderSchema = z.looseObject({
   remainQuantity: z.number().int().nonnegative().nullish(),
   quantity: z.number().int().nonnegative().nullish(),
   unitPrice: z.number().nonnegative(),
+  /** 옵션 추가금. 음수면 기본가보다 싼 옵션이다. */
+  optionPrice: z.number().nullish(),
   initialPaymentAmount: z.number().nonnegative().nullish(),
   totalPaymentAmount: z.number().nonnegative().nullish(),
   packageNumber: IdSchema.nullish(),
@@ -107,6 +111,7 @@ export interface NaverProductOrderInfo {
   quantity: number;
   /** 완료된 클레임을 뺀 지금 수량. */
   remainQuantity?: number;
+  /** 옵션 추가금을 더한 한 개 값. 할인 전이다. */
   unitPrice: number;
   lineTotal: number;
   /** 묶음배송 번호. 배송비는 이 번호마다 한 번만 센다. */
@@ -122,6 +127,7 @@ export function parseNaverProductOrderInfo(raw: unknown): NaverProductOrderInfo 
   if (quantity == null) {
     throw new Error(`네이버 상품주문 ${productOrder.productOrderId} 해석 실패 — 수량(initialQuantity·quantity)이 없다`);
   }
+  const unitPrice = productOrder.unitPrice + (productOrder.optionPrice ?? 0);
   const cancelClaimQuantity = currentClaim?.cancel?.requestQuantity;
   const address = productOrder.shippingAddress;
   const deliveryNote = productOrder.shippingMemo?.trim();
@@ -142,9 +148,8 @@ export function parseNaverProductOrderInfo(raw: unknown): NaverProductOrderInfo 
     productName: productOption ? `${productName} (${productOption})` : productName,
     quantity,
     ...(productOrder.remainQuantity != null ? { remainQuantity: productOrder.remainQuantity } : {}),
-    unitPrice: productOrder.unitPrice,
-    lineTotal:
-      productOrder.initialPaymentAmount ?? productOrder.totalPaymentAmount ?? productOrder.unitPrice * quantity,
+    unitPrice,
+    lineTotal: productOrder.initialPaymentAmount ?? productOrder.totalPaymentAmount ?? unitPrice * quantity,
     ...(productOrder.packageNumber != null ? { packageNumber: String(productOrder.packageNumber) } : {}),
     shippingFee: Math.max(
       0,
