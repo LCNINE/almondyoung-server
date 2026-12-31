@@ -220,11 +220,11 @@ export class StoreSalesOrdersService {
    */
   async printStatusByWalletIntent(
     intentId: string,
-  ): Promise<{ hasActivePrint: boolean; channelOrderId: string | null }> {
+  ): Promise<{ hasActivePrint: boolean; channelOrderId: string | null; salesOrderId: string | null }> {
     const so = await this.findMedusaOrderIdByIntent(intentId);
-    if (!so) return { hasActivePrint: false, channelOrderId: null };
+    if (!so) return { hasActivePrint: false, channelOrderId: null, salesOrderId: null };
     const rows = await this.printOrders.forSalesOrder(so.id);
-    return { hasActivePrint: rows.some(isLivePrint), channelOrderId: so.channelOrderId };
+    return { hasActivePrint: rows.some(isLivePrint), channelOrderId: so.channelOrderId, salesOrderId: so.id };
   }
 
   private async findMedusaOrderIdByIntent(

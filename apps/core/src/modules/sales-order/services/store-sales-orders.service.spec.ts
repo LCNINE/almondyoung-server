@@ -412,6 +412,7 @@ describe('StoreSalesOrdersService', () => {
       await expect(service.printStatusByWalletIntent(WALLET_INTENT_ID)).resolves.toEqual({
         hasActivePrint: true,
         channelOrderId: 'medusa-order-001',
+        salesOrderId: SO_ID,
       });
     });
 
@@ -420,6 +421,7 @@ describe('StoreSalesOrdersService', () => {
       await expect(service.printStatusByWalletIntent(WALLET_INTENT_ID)).resolves.toEqual({
         hasActivePrint: true,
         channelOrderId: 'medusa-order-001',
+        salesOrderId: SO_ID,
       });
     });
 
@@ -430,6 +432,7 @@ describe('StoreSalesOrdersService', () => {
       await expect(service.printStatusByWalletIntent(WALLET_INTENT_ID)).resolves.toEqual({
         hasActivePrint: false,
         channelOrderId: 'medusa-order-001',
+        salesOrderId: SO_ID,
       });
     });
 
@@ -438,6 +441,7 @@ describe('StoreSalesOrdersService', () => {
       await expect(service.printStatusByWalletIntent(WALLET_INTENT_ID)).resolves.toEqual({
         hasActivePrint: false,
         channelOrderId: 'medusa-order-001',
+        salesOrderId: SO_ID,
       });
     });
   });

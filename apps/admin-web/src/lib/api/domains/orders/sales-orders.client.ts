@@ -4,6 +4,7 @@
 // Sales Orders API 클라이언트
 
 import { ALMONDYOUNG_API_BASE_URL } from '@/const';
+import type { RefundWait } from './refund-wait.shape';
 import type {
   AdminCancelResponse,
   CancelRequestView,
@@ -162,7 +163,11 @@ export const salesOrders = {
   // 결제의 주문에 와우프레스로 제작이 접수된 인쇄 줄이 있는가 — 결제 상세의 환불·결제취소 제한 판단
   printStatusByIntent: async (
     walletIntentId: string
-  ): Promise<{ hasActivePrint: boolean; channelOrderId: string | null }> => {
+  ): Promise<{
+    hasActivePrint: boolean;
+    channelOrderId: string | null;
+    salesOrderId?: string | null;
+  }> => {
     const response = await client.get(
       `${ALMONDYOUNG_API_BASE_URL}/sales-orders/print-status-by-intent/${encodeURIComponent(walletIntentId)}`
     );
@@ -179,6 +184,36 @@ export const salesOrders = {
       { intentId, ...body }
     );
     return response.data;
+  },
+
+  // 전액 환불을 보내기 «전»에 출고를 멈추고, 환불이 끝나면 주문을 취소하도록 남긴다. 멈출 주문이 없으면 null
+  startRefundWait: async (intentId: string): Promise<RefundWait | null> => {
+    const response = await client.post(
+      `${ALMONDYOUNG_API_BASE_URL}/refund-waits`,
+      { intentId }
+    );
+    return response.data.wait;
+  },
+
+  refundWait: async (intentId: string): Promise<RefundWait | null> => {
+    const response = await client.get(
+      `${ALMONDYOUNG_API_BASE_URL}/refund-waits/by-intent/${encodeURIComponent(intentId)}`
+    );
+    return response.data.wait;
+  },
+
+  checkRefundWait: async (intentId: string): Promise<RefundWait | null> => {
+    const response = await client.post(
+      `${ALMONDYOUNG_API_BASE_URL}/refund-waits/by-intent/${encodeURIComponent(intentId)}/check`
+    );
+    return response.data.wait;
+  },
+
+  releaseRefundWait: async (intentId: string): Promise<RefundWait | null> => {
+    const response = await client.post(
+      `${ALMONDYOUNG_API_BASE_URL}/refund-waits/by-intent/${encodeURIComponent(intentId)}/release`
+    );
+    return response.data.wait;
   },
 
   // 관리자 주문 취소. core 정산 주문은 «환불 결정 대기»만 남기고 Wallet 을 부르지 않는다 — 환불은 주문내역에서 따로 결정한다(D2)
