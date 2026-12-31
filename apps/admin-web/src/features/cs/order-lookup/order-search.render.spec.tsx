@@ -109,6 +109,14 @@ jest.mock('@/components/layout/order-step-remaining', () => ({
 jest.mock('./cs-fulfillment-work-panel', () => ({
   CsFulfillmentWorkPanel: () => <div aria-label="출고 작업 패널" />,
 }));
+jest.mock(
+  '@/features/cs/return-exchange/components/request-return-dialog',
+  () => ({
+    RequestReturnDialog: ({ orderId }: { orderId: string }) => (
+      <div role="dialog" aria-label="반품·교환 접수" data-order-id={orderId} />
+    ),
+  })
+);
 jest.mock('./read-only-contact-log', () => ({
   ReadOnlyContactLog: ({ salesOrderId }: { salesOrderId: string }) => (
     <div aria-label="읽기 전용 연락 기록" data-order-id={salesOrderId} />
@@ -3517,4 +3525,36 @@ it('로그아웃에 성공해 떠날 때는 적던 글이 있어도 이동을 �
   const after = new Event('beforeunload', { cancelable: true });
   window.dispatchEvent(after);
   expect(after.defaultPrevented).toBe(false);
+});
+
+it('CS 작업대에서 발송한 자사몰 주문의 반품·교환 접수 창을 바로 연다', async () => {
+  const permission = jest
+    .spyOn(permissionHooks, 'usePermissionCheck')
+    .mockReturnValue({
+      can: () => true,
+      isPermissionLoading: false,
+      canRun: () => true,
+      blockedReason: () => null,
+    });
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockResolvedValue({
+    ...twoLineOrder(),
+    channelOrderId: 'order_123',
+    shipmentPhase: 'shipping',
+  });
+
+  try {
+    renderLineManagement();
+    fireEvent.click(
+      await screen.findByRole('button', { name: '반품·교환 접수하기' })
+    );
+
+    expect(
+      screen
+        .getByRole('dialog', { name: '반품·교환 접수' })
+        .getAttribute('data-order-id')
+    ).toBe('order_123');
+  } finally {
+    permission.mockRestore();
+  }
 });
