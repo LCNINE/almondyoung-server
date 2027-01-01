@@ -245,6 +245,48 @@ const CMS_REJECTED_TEMPLATE = {
   },
 };
 
+/**
+ * 주문을 만들 수 없어 닫은 무통장 계좌의 정정 메일(#1937). 입금 안내 메일이 먼저 나간 뒤라 이 메일이 없으면
+ * 고객이 닫힌 계좌로 입금하려 한다.
+ */
+export const BANK_TRANSFER_REJECTED_TEMPLATE = {
+  templateId: FIXED_UUIDS.TEMPLATE_BANK_TRANSFER_REJECTED,
+  templateKey: 'BANK_TRANSFER_REJECTED_EMAIL',
+  name: '주문 미접수 안내 (무통장)',
+  category: 'TRANSACTIONAL',
+  contents: {
+    EMAIL: {
+      ko: {
+        subject: '[아몬드영] 주문이 접수되지 않았습니다. 입금하지 말아 주세요',
+        body: [
+          '{{name}}님, 안녕하세요.',
+          '',
+          '주문이 접수되지 않았습니다. {{reason}}',
+          '',
+          '앞서 안내드린 **{{account}}** 계좌는 닫혔으니 **입금하지 말아 주세요.**',
+          '',
+          '[장바구니에서 다시 주문하기](https://almondyoung.com/kr/cart)',
+        ].join('\n'),
+      },
+    },
+  },
+  variablesSchema: {
+    name: { type: 'string', required: true },
+    reason: { type: 'string', required: true },
+    account: { type: 'string', required: true },
+  },
+};
+
+export const BANK_TRANSFER_REJECTED_EVENT = {
+  eventKey: 'BANK_TRANSFER_REJECTED',
+  name: '주문 미접수 안내 (무통장)',
+  description: '계좌를 발급한 뒤 주문을 만들 수 없어 계좌를 닫았을 때',
+  templateKey: BANK_TRANSFER_REJECTED_TEMPLATE.templateKey,
+  category: 'TRANSACTIONAL',
+  defaultChannels: ['EMAIL'],
+  priority: 'HIGH',
+};
+
 const CMS_REJECTED_EVENT = {
   eventKey: 'CMS_MEMBER_REJECTED',
   name: '자동이체 계좌 등록 실패 안내',
@@ -896,6 +938,7 @@ const NOTICE_TEMPLATES = [
   RENEWAL_NOTICE_TEMPLATE,
   EXPIRY_NOTICE_TEMPLATE,
   CMS_REJECTED_TEMPLATE,
+  BANK_TRANSFER_REJECTED_TEMPLATE,
   MANDATE_PENDING_TEMPLATE,
   CMS_REGISTERED_TEMPLATE,
   ORDER_SHIPPED_TEMPLATE,
@@ -909,6 +952,7 @@ const NOTICE_EVENTS = [
   RENEWAL_NOTICE_EVENT,
   EXPIRY_NOTICE_EVENT,
   CMS_REJECTED_EVENT,
+  BANK_TRANSFER_REJECTED_EVENT,
   MANDATE_PENDING_EVENT,
   CMS_REGISTERED_EVENT,
   ORDER_SHIPPED_EVENT,

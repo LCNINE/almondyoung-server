@@ -7,6 +7,7 @@ import { EventMappingService } from '../../shared/services/event-mapping.service
 import { Channel, NotificationCategory, NotificationPriority } from '../../shared/enums';
 import { UserContactClient } from '@app/shared';
 import { eventNoticeKey } from './event-notice-key';
+import { orderRejectionText } from './order-rejection-text';
 import { SendNotificationDto } from '../dto/send-notification.dto';
 import { formatAmount, formatDueDate } from '../../shared/utils/template-helpers';
 import { PAYMENT_STREAM } from '@packages/event-contracts/streams/payment.stream';
@@ -416,6 +417,48 @@ export class WalletEventConsumer {
       this.logger.log(`[Event] Dispatched BANK_TRANSFER_ISSUED notification for ${payload.userId}`);
     } catch (error) {
       this.logger.error(`[Event] Failed to process BANK_TRANSFER_ISSUED notification: ${error.message}`, error.stack);
+      throw error;
+    }
+  }
+
+  /**
+   * 입금 안내를 보낸 계좌를 주문 거절로 닫았을 때의 정정 메일(#1937).
+   *
+   * 먼저 나간 BANK_TRANSFER_ISSUED 메일에 «이 계좌로 입금해 달라»가 남아 있어, 결제 화면을 닫은 고객이
+   * 나중에 그 메일을 보고 입금하려 할 수 있다. 고객이 취소했거나 기한이 지난 취소에는 보내지 않는다.
+   */
+  @On(PAYMENT_STREAM, 'payment.intent.canceled')
+  async onIntentCanceled(
+    @EventEnvelope() envelope: EnvelopeOf<typeof PAYMENT_STREAM, 'payment.intent.canceled'>,
+    @EventPayload() payload: EventPayloadOf<typeof PAYMENT_STREAM, 'payment.intent.canceled'>,
+  ) {
+    if (!payload.orderRejection || !payload.email || !payload.userId) return;
+
+    try {
+      const eventMapping = await this.requireEventMapping('BANK_TRANSFER_REJECTED');
+      if (!eventMapping) return;
+
+      const sendDto: SendNotificationDto = {
+        userId: payload.userId,
+        channels: eventMapping.defaultChannels as any,
+        category: eventMapping.category as NotificationCategory,
+        templateKey: eventMapping.templateKey,
+        eventKey: eventMapping.eventKey,
+        payload: payload,
+        correlationId: envelope.correlationId,
+        idempotencyKey: eventNoticeKey(envelope.messageId, eventMapping.eventKey, payload.userId),
+        priority: eventMapping.priority as any,
+        // 키 이름은 BANK_TRANSFER_REJECTED_EMAIL 템플릿의 {{...}} 와 정확히 일치해야 한다.
+        variables: {
+          name: payload.customerName ?? '고객',
+          reason: orderRejectionText(payload.orderRejection),
+          account: payload.accountNumber ? `${payload.bankName ?? ''} ${payload.accountNumber}`.trim() : '입금',
+        },
+      };
+      await this.notificationDispatcherService.send(sendDto);
+      this.logger.log(`[Event] Dispatched BANK_TRANSFER_REJECTED notification for ${payload.userId}`);
+    } catch (error) {
+      this.logger.error(`[Event] Failed to process BANK_TRANSFER_REJECTED notification: ${error.message}`, error.stack);
       throw error;
     }
   }

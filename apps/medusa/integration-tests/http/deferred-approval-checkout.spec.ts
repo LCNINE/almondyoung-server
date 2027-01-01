@@ -50,6 +50,7 @@ interface FakeIntent {
   status: string;
   refunded: number;
   canceled: boolean;
+  orderRejection?: string;
 }
 
 /** 실제 wallet 의 상태/규칙을 흉내내는 최소 스텁. */
@@ -62,6 +63,8 @@ class FakeWallet {
   /** 환불 요청이 남길 행의 상태. 계좌 없는 가상계좌 환불은 PENDING + MANUAL(사람이 송금)이다. */
   refundOutcome: { status: string; execution: 'AUTO' | 'MANUAL' } = { status: 'SUCCEEDED', execution: 'AUTO' };
   refunds = new Map<string, Array<Record<string, unknown>>>();
+  /** true 면 토스가 계좌를 닫지 못해 취소가 실패한다. */
+  cancelFails = false;
   private seq = 0;
 
   async start(): Promise<void> {
@@ -90,6 +93,7 @@ class FakeWallet {
     this.rejectApproval = false;
     this.refundOutcome = { status: 'SUCCEEDED', execution: 'AUTO' };
     this.refunds.clear();
+    this.cancelFails = false;
   }
 
   /** 입금 확인. 가상계좌는 입금되면 그대로 CAPTURED 가 된다. */
@@ -178,6 +182,11 @@ class FakeWallet {
     }
 
     if (action === '/cancel') {
+      if (this.cancelFails) return { status: 409, payload: { error: 'BANK_TRANSFER_CANCEL_FAILED', message: 'toss' } };
+      if (intent.status === 'CAPTURED') {
+        return { status: 400, payload: { error: 'INTENT_NOT_CANCELABLE', message: intent.status } };
+      }
+      intent.orderRejection = body.orderRejection;
       intent.canceled = true;
       intent.status = 'CANCELED';
       return { status: 200, payload: { status: intent.status } };
@@ -252,7 +261,7 @@ medusaIntegrationTestRunner({
     };
 
     /** 카트 생성 → 결제 세션 생성 → 결제창 완료까지. 반환값의 intentId 로 wallet 상태를 관찰한다. */
-    const startCheckout = async (quantity: number) => {
+    const startCheckout = async (quantity: number, promoCodes: string[] = []) => {
       const cartRes = await api.post(
         '/store/carts',
         {
@@ -260,6 +269,7 @@ medusaIntegrationTestRunner({
           sales_channel_id: salesChannelId,
           email: 'buyer@deferred.test',
           items: [{ variant_id: variantId, quantity }],
+          ...(promoCodes.length ? { promo_codes: promoCodes } : {}),
         },
         storeHeaders,
       );
@@ -722,6 +732,111 @@ medusaIntegrationTestRunner({
         await age(cartId, 1);
 
         expect(await reconcile()).toMatchObject({ refunded: 0, manualRefund: 0, failed: 1 });
+      });
+    });
+
+    /** #1937 — 계좌는 발급됐는데 주문을 만들 수 없으면, 고객이 입금하기 전에 계좌를 닫는다. */
+    describe('입금 전에 주문이 거절된 무통장 결제', () => {
+      const logger = { info: jest.fn(), warn: jest.fn(), debug: jest.fn(), error: jest.fn() };
+      let seq = 0;
+
+      const awaitingDeposit = (intentId: string) =>
+        handleAwaitingDepositProjection(getContainer(), intentId, `msg_reject_${intentId}`, logger);
+
+      const cartMetadata = async (cartId: string) =>
+        (await getContainer().resolve(Modules.CART).retrieveCart(cartId)).metadata;
+
+      const couponCheckout = async () => {
+        const code = `REJECT${++seq}`;
+        const promo = await api.post(
+          '/admin/promotions',
+          {
+            code,
+            type: 'standard',
+            is_automatic: false,
+            status: 'active',
+            application_method: { type: 'percentage', value: 10, target_type: 'order', currency_code: 'krw' },
+            additional_data: { visibility: 'public' },
+          },
+          adminHeaders,
+        );
+        const checkout = await startCheckout(1, [code]);
+        wallet.simulateAwaitingDeposit(checkout.intentId);
+        return { ...checkout, promotionId: promo.data.promotion.id as string };
+      };
+
+      const couponEnds: Record<string, (promotionId: string) => Promise<unknown>> = {
+        만료: async (promotionId) => {
+          const meta = getContainer().resolve(PROMOTION_META_MODULE) as any;
+          const row = await meta.getByPromotionId(promotionId);
+          return meta.updatePromotionMetas([{ id: row.id, ends_at: new Date(Date.now() - 1000) }]);
+        },
+        비활성화: (promotionId) => api.post(`/admin/promotions/${promotionId}`, { status: 'inactive' }, adminHeaders),
+        '캠페인 종료': async (promotionId) => {
+          const promotions = getContainer().resolve(Modules.PROMOTION) as any;
+          const [campaign] = await promotions.createCampaigns([
+            { name: 'ended', campaign_identifier: `ended-${seq}`, ends_at: new Date(Date.now() - 1000) },
+          ]);
+          return promotions.updatePromotions([{ id: promotionId, campaign_id: campaign.id }]);
+        },
+        삭제: (promotionId) => api.delete(`/admin/promotions/${promotionId}`, adminHeaders),
+      };
+
+      it.each(Object.keys(couponEnds))('쿠폰 %s → 계좌를 닫고 쿠폰 때문이라고 알린다', async (how) => {
+        const { cartId, intentId, promotionId } = await couponCheckout();
+        await couponEnds[how](promotionId);
+
+        await awaitingDeposit(intentId);
+
+        expect(wallet.intents.get(intentId)).toMatchObject({ canceled: true, orderRejection: 'COUPON' });
+        expect(await orderIdForCart(cartId)).toBeNull();
+        expect(await reservationCount()).toBe(0);
+      });
+
+      it('주문이 만들어진 뒤 쿠폰이 꺼지면 주문과 입금 처리는 그대로다', async () => {
+        const { cartId, intentId, promotionId } = await couponCheckout();
+        await awaitingDeposit(intentId);
+        await couponEnds['비활성화'](promotionId);
+
+        await awaitingDeposit(intentId); // 같은 이벤트가 다시 와도
+        wallet.simulateDeposit(intentId);
+        await handleCaptureProjection(getContainer(), intentId, 'msg_paid_after', logger);
+
+        expect(wallet.intents.get(intentId)!.canceled).toBe(false);
+        expect(await orderIdForCart(cartId)).toBeTruthy();
+      });
+
+      it('재고 부족 → 계좌를 닫고, 카트는 카드로 다시 살 수 있게 입금대기 표식만 지운다', async () => {
+        const { cartId, intentId } = await startCheckout(1);
+        await getContainer().resolve(Modules.CART).updateCarts(cartId, { metadata: { source_cart_id: 'cart_src' } });
+        wallet.simulateAwaitingDeposit(intentId);
+        await setStock(0);
+
+        await awaitingDeposit(intentId);
+
+        expect(wallet.intents.get(intentId)).toMatchObject({ canceled: true, orderRejection: 'OUT_OF_STOCK' });
+        const metadata = await cartMetadata(cartId);
+        expect(metadata?.source_cart_id).toBe('cart_src');
+        expect(metadata?.bank_transfer_status ?? null).toBeNull();
+      });
+
+      it('그사이 입금됐으면 취소하지 않고 끝낸다', async () => {
+        const { intentId } = await startCheckout(1);
+        await setStock(0);
+        wallet.simulateDeposit(intentId);
+
+        await expect(awaitingDeposit(intentId)).resolves.toBeUndefined();
+
+        expect(wallet.intents.get(intentId)!.canceled).toBe(false);
+      });
+
+      it('계좌를 닫지 못하면 실패로 남겨 다시 시도하게 한다', async () => {
+        const { intentId } = await startCheckout(1);
+        wallet.simulateAwaitingDeposit(intentId);
+        await setStock(0);
+        wallet.cancelFails = true;
+
+        await expect(awaitingDeposit(intentId)).rejects.toThrow(/BANK_TRANSFER_CANCEL_FAILED/);
       });
     });
 
