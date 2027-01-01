@@ -20,6 +20,9 @@ export const channelQueryKeys = {
   // 예약 대사 멈춘 회차(#1247) — 화면 하나, 키 하나
   reservationRuns: ['reservation-reconcile-runs'] as const,
 
+  // 마켓 재고 전송 문제(#1246)
+  marketStockIssues: ['market-stock-issues'] as const,
+
   mismatchList: (scope: MismatchListScope) =>
     ['order-reconcile-findings', 'list', scope] as const,
 };

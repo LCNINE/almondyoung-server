@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, inArray, lt, lte, notInArray, or, sql, sum } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, lt, lte, notInArray, or, sql, sum } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import type { SalesChannel } from '@packages/event-contracts/streams';
 import { channelAdapterSchema, marketStockItems, marketUnsettledOrderLines, wmsOrderMappings } from '../../schema';
@@ -219,6 +219,52 @@ export class MarketStockRepository {
           },
         });
     }
+  }
+
+  async clearFailures(channel: SalesChannel, channelItemIds: readonly string[]): Promise<void> {
+    const table = marketStockItems;
+    for (const batch of batchesOf(channelItemIds.map((channelItemId) => ({ channel, channelItemId })))) {
+      await this.dbService.db
+        .insert(table)
+        .values(batch)
+        .onConflictDoUpdate({
+          target: [table.channel, table.channelItemId],
+          set: { ...NO_FAILURE, updatedAt: sql`now()` },
+        });
+    }
+  }
+
+  /** 마지막 전송이 실패한 채 남은 상품. */
+  async failures(channel: SalesChannel): Promise<{ channelItemId: string; error: string }[]> {
+    const rows = await this.dbService.db
+      .select({ channelItemId: marketStockItems.channelItemId, error: marketStockItems.lastError })
+      .from(marketStockItems)
+      .where(and(eq(marketStockItems.channel, channel), isNotNull(marketStockItems.lastError)))
+      .orderBy(asc(marketStockItems.channelItemId));
+    return rows.flatMap(({ channelItemId, error }) => (error === null ? [] : [{ channelItemId, error }]));
+  }
+
+  /**
+   * 우리가 `before` 전에 수집해 `OrderCreated` 를 냈는데 core 가 아직 모르는 주문의 줄. 수집하지 않은 주문(입금 대기,
+   * 미매핑)은 오래 남는 것이 정상이라 넣지 않는다.
+   */
+  async collectedButUnknownLines(
+    channel: SalesChannel,
+    before: Date,
+  ): Promise<{ channelItemId: string; externalOrderId: string }[]> {
+    const lines = marketUnsettledOrderLines;
+    return this.dbService.db
+      .select({ channelItemId: lines.channelItemId, externalOrderId: lines.externalOrderId })
+      .from(lines)
+      .innerJoin(
+        wmsOrderMappings,
+        and(
+          eq(wmsOrderMappings.salesChannel, lines.channel),
+          eq(wmsOrderMappings.channelOrderId, lines.externalOrderId),
+        ),
+      )
+      .where(and(eq(lines.channel, channel), lt(wmsOrderMappings.createdAt, before)))
+      .orderBy(asc(lines.channelItemId), asc(lines.externalOrderId));
   }
 
   async items(channel: SalesChannel): Promise<Map<string, MarketStockItem>> {

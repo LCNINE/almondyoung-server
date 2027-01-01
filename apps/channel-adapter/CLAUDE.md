@@ -114,6 +114,7 @@ OrderPollerOrchestrator (@Cron 5분)
 - 순서와 기록은 `MarketStockSender` 하나가 맡는다. 채널마다 다른 것(묶는 단위, 조회, 쓰기, 오류 가르기, 거절 뒤 쉬는 시간)만 `MarketStockWriter`(`market-stock.writer.ts`)를 구현한다. DB 를 모른다. 채널은 한 회차 안에서 나란히 돈다.
 - 마켓 장애(응답 없음, 5xx, 429, 401, 네이버는 토큰 발급 실패, 쿠팡은 403)가 상품 3개 연달아 나면 남은 상품은 다음 회차로 미룬다. 상품 하나만의 거절은 세지 않는다.
 - 쿠팡은 거절 뒤 2초 쉰다 — 5초에 오류 8건이면 쿠팡 호출 전체(주문 수집 포함)가 10분 멈춘다. 이미 멈춰 있으면 재고 쓰기는 기다리지 않고 `CoupangPausedError` 를 던진다(회차 잠금을 쥐고 있다). 그 상품은 실패 기록 없이 미룬다.
+- `GET /adapter/market-stock-issues` 가 보내는(`act`) 채널의 실패 상품과 이유를 돌려주고, admin-web 채널 노출 관리가 그대로 보인다. writer 의 `reason` 은 화면에 나가는 문장이다. 더 보낼 것이 없어진 상품의 실패 기록은 회차가 지운다(`settledFailures`).
 수량은 core 가 정한다(`POST /internal/channel-listings/market-quantities`). 이 앱은 core 가 아직 모르는 마켓 주문의 수량(`market_unsettled_order_lines`)만 실어 보낸다.
 - 마켓 주문을 읽는 길(수집 주기, 재시도, 격리 풀기, 즉시 끌어오기)은 모두 주문을 처리하기 **전에** `MarketOrderTracker.observe` 를 부른다. 매핑이 먼저 생기면 새 주문이 «이미 core 에 들어간 주문»으로 보여 팔린 수량을 빼지 못한다.
 - 0 은 언제든 보낸다. 0 이 아닌 값은 `sync_statuses.caught_up_at` 이 차 있을 때(수집이 현재까지 다 읽고 끝난 뒤)만 보낸다.

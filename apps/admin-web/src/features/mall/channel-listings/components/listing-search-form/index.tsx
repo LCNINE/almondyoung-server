@@ -39,6 +39,8 @@ type SearchQuery = Omit<ChannelVariantListQuery, 'sort' | 'limit' | 'offset'>;
 
 type Props = {
   onSearch: (query: SearchQuery) => void;
+  /** 처음 채워 둘 조건. 바꾸려면 `key` 도 함께 바꾼다 */
+  initialDraft?: SearchDraft;
 };
 
 function flattenCategories(
@@ -51,7 +53,7 @@ function flattenCategories(
   ]);
 }
 
-export function ListingSearchForm({ onSearch }: Props) {
+export function ListingSearchForm({ onSearch, initialDraft }: Props) {
   const today = kstToday();
   const channelsQuery = useActiveChannels();
   const categoryTree = useCategoryTree();
@@ -60,7 +62,9 @@ export function ListingSearchForm({ onSearch }: Props) {
     () => flattenCategories(categoryTree.data?.categories ?? []),
     [categoryTree.data]
   );
-  const [draft, setDraft] = useState<SearchDraft>(() => emptyDraft('', today));
+  const [draft, setDraft] = useState<SearchDraft>(
+    () => initialDraft ?? emptyDraft('', today)
+  );
 
   useEffect(() => {
     const first = channels[0];

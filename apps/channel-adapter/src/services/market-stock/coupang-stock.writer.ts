@@ -30,7 +30,7 @@ export class CoupangStockWriter implements MarketStockWriter {
   ): Promise<{ write: PreparedWrite; unsupported: Unsendable[] }> {
     // id 가 주소에 그대로 실린다.
     if (/^\d+$/.test(vendorItemId)) return Promise.resolve({ write: { sends: [...sends] }, unsupported: [] });
-    const unsupported = sends.map(({ channelItemId }) => ({ channelItemId, reason: '쿠팡 옵션 ID 가 아니다' }));
+    const unsupported = sends.map(({ channelItemId }) => ({ channelItemId, reason: '쿠팡 옵션 ID가 아닙니다' }));
     return Promise.resolve({ write: { sends: [] }, unsupported });
   }
 

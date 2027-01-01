@@ -27,6 +27,7 @@ function setup(options: { caughtUpAt?: (Date | null)[]; quantities?: jest.Mock; 
     savePlan: jest.fn<Promise<void>, [string, PlannedSend[]]>(async () => {
       calls.push('savePlan');
     }),
+    clearFailures: jest.fn().mockResolvedValue(undefined),
     unsettledOrderIdsSeenBefore: jest.fn().mockResolvedValue([]),
   };
   const settleKnown =
@@ -145,6 +146,18 @@ describe('MarketStockManager', () => {
     await manager.run([NAVER]);
 
     expect(log).toHaveBeenCalledWith(expect.stringContaining('core 에 없는 주문 2 (o-77, o-78)'));
+  });
+
+  it('더 보낼 필요가 없어진 상품의 실패 기록을 지운다 — 그대로 두면 화면에 계속 남는다', async () => {
+    const quantities = jest
+      .fn()
+      .mockResolvedValue([{ channelItemId: 'n1', variantId: 'v1', quantity: null, reason: 'MATCHING_MISSING' }]);
+    const { manager, repository } = setup({ quantities });
+    repository.items.mockResolvedValue(new Map([['n1', { channelItemId: 'n1', lastError: '네이버 404' }]]));
+
+    await manager.run([NAVER]);
+
+    expect(repository.clearFailures).toHaveBeenCalledWith('naver', ['n1']);
   });
 
   it('core 가 아는 주문을 확인하지 못하면 회차를 건너뛴다', async () => {

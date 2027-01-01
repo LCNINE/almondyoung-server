@@ -1,4 +1,4 @@
-import { draftToQuery, emptyDraft } from './search-query';
+import { draftToQuery, emptyDraft, itemDraft } from './search-query';
 
 const TODAY = '2026-12-14';
 
@@ -46,6 +46,16 @@ describe('draftToQuery', () => {
       createdFrom: '2026-01-01',
       createdTo: '2026-01-31',
       keyword: '펄',
+    });
+  });
+});
+
+describe('itemDraft', () => {
+  it('채널 상품 하나만 찾고 다른 조건은 걸지 않는다 — 걸려 있으면 고른 상품이 안 보인다', () => {
+    expect(draftToQuery(itemDraft('ch', '123', TODAY), TODAY)).toEqual({
+      ...draftToQuery(emptyDraft('ch', TODAY), TODAY),
+      keywordType: 'channel_item_id',
+      keyword: '123',
     });
   });
 });

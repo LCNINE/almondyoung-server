@@ -6,7 +6,7 @@ import { CoupangStockWriter } from './coupang-stock.writer';
 import { sampleOf } from './log-sample';
 import { MARKET_CHANNELS, type MarketChannel, type MarketStockMode } from './market-channels';
 import { MarketOrderTracker } from './market-order-tracker';
-import { planMarketStock, type PlannedSend, type SendCause } from './market-stock.plan';
+import { planMarketStock, settledFailures, type PlannedSend, type SendCause } from './market-stock.plan';
 import { MarketStockRepository } from './market-stock.repository';
 import { MarketStockSender } from './market-stock.sender';
 import type { MarketStockWriter } from './market-stock.writer';
@@ -85,6 +85,7 @@ export class MarketStockManager {
 
     const plan = planMarketStock({ targets, items, caughtUp, now });
     await this.repository.savePlan(channel, plan, now);
+    await this.repository.clearFailures(channel, settledFailures({ targets, items, now }));
 
     const result =
       mode === 'act'

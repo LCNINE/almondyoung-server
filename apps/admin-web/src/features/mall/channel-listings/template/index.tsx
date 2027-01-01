@@ -10,10 +10,20 @@ import {
   useChannelVariantList,
 } from '@/lib/services/products';
 import type { ChannelVariantListQuery } from '@/lib/types/dto/products';
-import { useQuarantineCount } from '@/lib/services/channel/queries';
+import {
+  useMarketStockIssues,
+  useQuarantineCount,
+} from '@/lib/services/channel/queries';
 import { useChannelChanges } from '@/lib/services/orders';
 import { usePermissionCheck } from '@/hooks/use-permission';
+import { kstToday } from '@/features/statistics/as-of';
 import { ListingSearchForm } from '../components/listing-search-form';
+import {
+  draftToQuery,
+  itemDraft,
+  type SearchDraft,
+} from '../components/listing-search-form/search-query';
+import { issuesOfSite } from '../components/stock-issues/display';
 import { ChannelVariantTable } from '../components/channel-variant-table';
 import {
   downloadXlsx,
@@ -41,6 +51,7 @@ export default function ChannelListingsTemplate() {
   const [search, setSearch] = useState<SearchQuery>({ salesChannelId: '' });
   const [sort, setSort] = useState<Sort>('product_name');
   const [page, setPage] = useState(1);
+  const [picked, setPicked] = useState<{ draft: SearchDraft; seq: number }>();
   const channels = useActiveChannels().data ?? [];
 
   const query = {
@@ -81,6 +92,7 @@ export default function ChannelListingsTemplate() {
   const canSeeQuarantine = can(['channel.account.read']);
   const canSeeChanges = can(['order.order.read']);
   const quarantineCount = useQuarantineCount({}, canSeeQuarantine).data;
+  const stockIssues = useMarketStockIssues(canSeeQuarantine);
   const pending = useChannelChanges('pending', canSeeChanges).data;
   const tabCounts: Record<Tab, string | null> = {
     listings: list.data ? list.data.total.toLocaleString('ko-KR') : null,
@@ -93,14 +105,20 @@ export default function ChannelListingsTemplate() {
       : null,
   };
 
-  const channelName =
-    channels.find((channel) => channel.id === search.salesChannelId)?.name ??
-    '';
+  const channel = channels.find((item) => item.id === search.salesChannelId);
+  const channelName = channel?.name ?? '';
 
   const handleSearch = useCallback((query: SearchQuery) => {
     setSearch(query);
     setPage(1);
   }, []);
+
+  const showItem = (channelItemId: string) => {
+    const today = kstToday();
+    const draft = itemDraft(search.salesChannelId, channelItemId, today);
+    setPicked((prev) => ({ draft, seq: (prev?.seq ?? 0) + 1 }));
+    handleSearch(draftToQuery(draft, today));
+  };
 
   return (
     <Container>
@@ -134,13 +152,20 @@ export default function ChannelListingsTemplate() {
 
       {tab === 'listings' ? (
         <div className="px-6 py-3.5">
-          <ListingSearchForm onSearch={handleSearch} />
+          <ListingSearchForm
+            key={picked?.seq ?? 0}
+            onSearch={handleSearch}
+            initialDraft={picked?.draft}
+          />
           <ChannelVariantTable
             key={JSON.stringify(query)}
             data={list.data}
             isLoading={list.isLoading}
             isError={list.isError}
             onRetry={() => void list.refetch()}
+            stockIssues={issuesOfSite(stockIssues.data, channel?.site)}
+            stockIssuesFailed={stockIssues.isError}
+            onShowItem={showItem}
             salesChannelId={search.salesChannelId}
             exporting={exporting}
             onExport={() => void exportAll()}

@@ -27,7 +27,7 @@ export class NaverStockWriter implements MarketStockWriter {
     for (const { channelItemId, quantity } of plan) {
       const parent = items.get(channelItemId)?.parentProductId;
       if (!parent) {
-        unsendable.push({ channelItemId, reason: '원상품번호를 모른다 — 첫 주문이 오면 배운다' });
+        unsendable.push({ channelItemId, reason: '원상품번호를 모릅니다. 첫 주문이 오면 저절로 보냅니다' });
         continue;
       }
       const group = groups.get(parent) ?? [];
@@ -56,7 +56,7 @@ export class NaverStockWriter implements MarketStockWriter {
         unsupported.push({ channelItemId, reason: target.reason });
       } else if (target.kind === 'product' && !(await this.client.isChannelProductOf(channelItemId, originProductNo))) {
         // 지워진 옵션 번호를 상품 재고로 보내면 그 품목의 수량이 상품 전체의 수량이 된다.
-        unsupported.push({ channelItemId, reason: '채널상품번호가 아니다' });
+        unsupported.push({ channelItemId, reason: '채널상품번호가 아닙니다' });
       } else {
         prepared.push({ ...send, target });
       }

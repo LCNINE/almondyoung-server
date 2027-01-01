@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import {
@@ -15,6 +15,7 @@ import {
   useDeleteChannelListing,
   useUpdateChannelListing,
 } from '@/lib/services/products';
+import type { MarketStockIssue } from '@/lib/api/domains/channel/market-stock-issues.shape';
 import type {
   ChannelVariantListResponseDto,
   ChannelVariantRowDto,
@@ -22,6 +23,8 @@ import type {
 } from '@/lib/types/dto/products';
 import { cn } from '@/lib/utils/ui';
 import { ChannelListingFormDialog } from '../channel-listing-form-dialog';
+import { StockIssues } from '../stock-issues';
+import { issueLines } from '../stock-issues/display';
 import { groupRows } from './group-rows';
 
 const CONNECT_BUTTON =
@@ -34,6 +37,10 @@ type Props = {
   isLoading: boolean;
   isError: boolean;
   onRetry: () => void;
+  /** 고른 채널의 재고 전송 문제 */
+  stockIssues: MarketStockIssue[];
+  stockIssuesFailed: boolean;
+  onShowItem: (channelItemId: string) => void;
   salesChannelId: string;
   exporting: boolean;
   onExport: () => void;
@@ -71,6 +78,9 @@ export function ChannelVariantTable({
   isLoading,
   isError,
   onRetry,
+  stockIssues,
+  stockIssuesFailed,
+  onShowItem,
   salesChannelId,
   exporting,
   onExport,
@@ -87,6 +97,10 @@ export function ChannelVariantTable({
 
   const items = data?.items ?? [];
   const rows = useMemo(() => groupRows(items), [items]);
+  const issueByItem = useMemo(
+    () => new Map(stockIssues.map((issue) => [issue.channelItemId, issue])),
+    [stockIssues]
+  );
   const listingIds = items.flatMap((row) =>
     row.listing ? [row.listing.id] : []
   );
@@ -174,6 +188,13 @@ export function ChannelVariantTable({
             총 <b>{(data?.total ?? 0).toLocaleString('ko-KR')}</b>개 옵션 · 연결
             안 됨 <b>{(data?.unlinkedCount ?? 0).toLocaleString('ko-KR')}</b>
           </span>
+          {stockIssuesFailed ? (
+            <span className="ml-1.5 text-[#c20000]">
+              재고 전송 문제를 불러오지 못했습니다.
+            </span>
+          ) : (
+            <StockIssues issues={stockIssues} onSelect={onShowItem} />
+          )}
         </div>
         <div className="flex gap-1.5">
           <button
@@ -273,6 +294,7 @@ export function ChannelVariantTable({
             )}
             {rows.map((row) => {
               const listing = row.listing;
+              const issue = listing && issueByItem.get(listing.channelItemId);
               const channelLabel = [
                 listing?.channelItemName,
                 listing?.channelOptionName,
@@ -281,92 +303,102 @@ export function ChannelVariantTable({
                 .join(' / ');
 
               return (
-                <tr
-                  key={`${row.variantId}:${listing?.id ?? 'none'}`}
-                  className="text-center"
-                >
-                  <td>
-                    {listing && (
-                      <input
-                        type="checkbox"
-                        aria-label="선택"
-                        checked={selected.has(listing.id)}
-                        onChange={() => toggle(listing.id)}
-                      />
-                    )}
-                  </td>
-                  <td
-                    className={cn(
-                      'text-left',
-                      !row.isGroupEnd && 'border-b-white'
-                    )}
-                  >
-                    {row.showProductName && (
-                      <Link
-                        href={`/mall/products-list/${row.masterId}`}
-                        className="text-[#1e5a8a] hover:underline"
-                      >
-                        {row.productName}
-                      </Link>
-                    )}
-                  </td>
-                  <td className="text-[#1e5a8a]">
-                    {row.optionName ?? '단일상품'}
-                  </td>
-                  <td className="whitespace-nowrap">
-                    {row.variantCode ?? '-'}
-                  </td>
-                  <td className="whitespace-nowrap">
-                    {listing ? (
-                      listing.channelItemId
-                    ) : (
-                      <span className="text-[#888]">연결 안 됨</span>
-                    )}
-                  </td>
-                  <td className="text-left">
-                    {listing
-                      ? channelLabel || '-'
-                      : canConnect && (
-                          <button
-                            type="button"
-                            className={CONNECT_BUTTON}
-                            onClick={() => setDialog({ mode: 'connect', row })}
-                          >
-                            연결하기
-                          </button>
-                        )}
-                  </td>
-                  <td className="text-right">{won(row.basePrice)}</td>
-                  <td className={cn('text-right', !listing && 'text-[#888]')}>
-                    {won(listing?.channelPrice)}
-                  </td>
-                  <td className={cn(row.soldOut && 'text-[#888]')}>
-                    {row.soldOut ? '품절' : won(row.sellableQuantity)}
-                  </td>
-                  <td
-                    className={cn(
-                      'whitespace-nowrap',
-                      (!listing || !listing.isActive) && 'text-[#888]'
-                    )}
-                  >
-                    {listing
-                      ? listing.isActive
-                        ? '노출 중'
-                        : '노출 중지'
-                      : '-'}
-                  </td>
-                  <td>
-                    {listing && canWrite && (
-                      <button
-                        type="button"
-                        className={LIST_BUTTON}
-                        onClick={() => setDialog({ mode: 'edit', row })}
-                      >
-                        수정
-                      </button>
-                    )}
-                  </td>
-                </tr>
+                <Fragment key={`${row.variantId}:${listing?.id ?? 'none'}`}>
+                  <tr className="text-center">
+                    <td>
+                      {listing && (
+                        <input
+                          type="checkbox"
+                          aria-label="선택"
+                          checked={selected.has(listing.id)}
+                          onChange={() => toggle(listing.id)}
+                        />
+                      )}
+                    </td>
+                    <td
+                      className={cn(
+                        'text-left',
+                        !row.isGroupEnd && 'border-b-white'
+                      )}
+                    >
+                      {row.showProductName && (
+                        <Link
+                          href={`/mall/products-list/${row.masterId}`}
+                          className="text-[#1e5a8a] hover:underline"
+                        >
+                          {row.productName}
+                        </Link>
+                      )}
+                    </td>
+                    <td className="text-[#1e5a8a]">
+                      {row.optionName ?? '단일상품'}
+                    </td>
+                    <td className="whitespace-nowrap">
+                      {row.variantCode ?? '-'}
+                    </td>
+                    <td className="whitespace-nowrap">
+                      {listing ? (
+                        listing.channelItemId
+                      ) : (
+                        <span className="text-[#888]">연결 안 됨</span>
+                      )}
+                    </td>
+                    <td className="text-left">
+                      {listing
+                        ? channelLabel || '-'
+                        : canConnect && (
+                            <button
+                              type="button"
+                              className={CONNECT_BUTTON}
+                              onClick={() =>
+                                setDialog({ mode: 'connect', row })
+                              }
+                            >
+                              연결하기
+                            </button>
+                          )}
+                    </td>
+                    <td className="text-right">{won(row.basePrice)}</td>
+                    <td className={cn('text-right', !listing && 'text-[#888]')}>
+                      {won(listing?.channelPrice)}
+                    </td>
+                    <td className={cn(row.soldOut && 'text-[#888]')}>
+                      {row.soldOut ? '품절' : won(row.sellableQuantity)}
+                    </td>
+                    <td
+                      className={cn(
+                        'whitespace-nowrap',
+                        (!listing || !listing.isActive) && 'text-[#888]'
+                      )}
+                    >
+                      {listing
+                        ? listing.isActive
+                          ? '노출 중'
+                          : '노출 중지'
+                        : '-'}
+                    </td>
+                    <td>
+                      {listing && canWrite && (
+                        <button
+                          type="button"
+                          className={LIST_BUTTON}
+                          onClick={() => setDialog({ mode: 'edit', row })}
+                        >
+                          수정
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                  {issue && (
+                    <tr>
+                      <td colSpan={11} className="bg-[#fff3f3] text-[#c20000]">
+                        {issueLines(issue).map((line) => (
+                          <div key={line}>{line}</div>
+                        ))}
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               );
             })}
           </tbody>

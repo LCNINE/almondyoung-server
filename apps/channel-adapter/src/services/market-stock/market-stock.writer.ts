@@ -3,6 +3,7 @@ import type { MarketChannel } from './market-channels';
 import type { PlannedSend } from './market-stock.plan';
 
 export type StockSend = { channelItemId: string; quantity: number };
+/** `reason` 은 채널 노출 관리 화면에 그대로 보인다. */
 export type Unsendable = { channelItemId: string; reason: string };
 export type PreparedWrite = { sends: StockSend[] };
 /** rejected = 그 상품만, unavailable = 채널 전체, paused = 부르지 않았다 */
