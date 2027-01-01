@@ -96,9 +96,9 @@ export abstract class CoupangBaseClient {
   protected async send<T>(
     method: 'GET' | 'PATCH' | 'POST' | 'PUT',
     path: string,
-    options: { query?: URLSearchParams; body?: unknown } = {},
+    options: { query?: URLSearchParams; body?: unknown; waitWhilePaused?: boolean } = {},
   ): Promise<T> {
-    await coupangRateLimiter.acquire();
+    await coupangRateLimiter.acquire({ waitWhilePaused: options.waitWhilePaused });
 
     if (process.env.COUPANG_READ_ONLY === 'true' && method !== 'GET') {
       throw new Error(`COUPANG_READ_ONLY: ${method} ${path} 차단`);
@@ -141,6 +141,14 @@ export abstract class CoupangBaseClient {
     // 쪽은 그 필드를 다시 검사한다(발주서·출고중지요청은 coupang-order-fields 의 zod 파서가 받는다).
     return parseCoupangJson(text) as T;
   }
+}
+
+/** 쿠팡 전체가 안 되는 실패인가 — 상태 코드 없음, 5xx, 429, 401, 403. */
+export function isCoupangUnavailable(error: unknown): boolean {
+  const status = typeof error === 'object' && error !== null && 'status' in error ? error.status : undefined;
+  if (typeof status !== 'number') return true;
+  // 쿠팡의 403 은 옵션 하나의 거절이 아니라 IP 차단이거나 허용되지 않은 IP 다.
+  return status >= 500 || status === 429 || status === 401 || status === 403;
 }
 
 function failureMessage(error: unknown, status: number | undefined, call: string): string {
