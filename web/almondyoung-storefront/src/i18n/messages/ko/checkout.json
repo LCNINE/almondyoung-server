@@ -306,6 +306,7 @@
       "enterEntrancePw": "공동현관 비밀번호를 입력해주세요.",
       "noItems": "결제할 상품이 없습니다. 장바구니로 돌아가 상품을 선택해주세요.",
       "paymentInitFailed": "결제를 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+      "alreadyOrdered": "이미 주문이 접수된 상품이에요. 입금 계좌와 주문 상태는 주문내역에서 확인해 주세요.",
       "unknownError": "알 수 없는 오류",
       "enterCustomMemo": "배송 요청사항을 입력해주세요."
     },

@@ -2,6 +2,8 @@ import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { capturePaymentWorkflow } from '@medusajs/core-flows';
 import type { ExecArgs } from '@medusajs/framework/types';
 import { handleCaptureProjection } from '../api/hooks/payment-events/route';
+import { judgeWalletRefund, type WalletRefundRow } from '../modules/almond-payment/refund-data';
+import { fetchWalletRefunds } from '../modules/almond-payment/wallet-refund-list';
 
 /**
  * 고아결제(돈은 빠졌는데 주문이 없는 결제) 백스톱 리컨실.
@@ -13,13 +15,15 @@ import { handleCaptureProjection } from '../api/hooks/payment-events/route';
  *   1) 주문 없음 + wallet CAPTURED  → 먼저 주문 복구를 시도하고, 그래도 안 되면 자동 환불
  *   2) 주문 없음 + wallet AUTHORIZED → intent 취소 (토스는 취소가 곧 승인취소 = 돈 반환)
  *   3) 주문 있음 + wallet CAPTURED/AUTHORIZED 인데 Medusa payment 미캡처 → 캡처 투영/실행
+ *   4) 3 인데 그 결제의 payment 행을 찾을 수 없음 → 고치지 않고 `unresolved` 로 세고 error 로그를 남긴다(#881)
  *
  * core-flows 의 compensatePaymentIfNeededStep 은 Medusa payment.captured_at 만 보므로
  * (1)(2)를 잡지 못한다 — 주문 생성 실패 시엔 Medusa payment 행 자체가 없기 때문이다.
  *
  * 환경변수:
  *   ORPHAN_RECONCILE_MIN_AGE_MINUTES  기본 30 — 이보다 최근 결제는 진행 중으로 보고 건드리지 않는다
- *   ORPHAN_RECONCILE_LOOKBACK_HOURS   기본 48
+ *   ORPHAN_RECONCILE_LOOKBACK_HOURS   기본 120 — 무통장은 결제 생성 뒤 최대 24시간 안에 계좌를 받고
+ *                                     그 뒤 72시간까지 입금하므로 96시간보다 길어야 한다
  *   ORPHAN_RECONCILE_AUTO_REFUND      'false' 로 두면 탐지·로깅만 하고 환불/취소는 하지 않는다
  */
 
@@ -33,8 +37,12 @@ interface ReconcileSummary {
   scanned: number;
   recovered: number;
   refunded: number;
+  /** wallet 이 접수했지만 사람이 송금해야 끝나는 환불(계좌를 모르는 가상계좌). 돈은 아직 안 나갔다. */
+  manualRefund: number;
   canceled: number;
   captured: number;
+  /** 입금됐는데 주문의 payment 행이 그 결제를 가리키지 않아 사람이 봐야 하는 주문. */
+  unresolved: number;
   failed: number;
   dryRunFindings: string[];
 }
@@ -46,11 +54,10 @@ function minAgeMs(): number {
 
 function lookbackMs(): number {
   const raw = Number(process.env.ORPHAN_RECONCILE_LOOKBACK_HOURS);
-  return (Number.isFinite(raw) && raw > 0 ? raw : 48) * 60 * 60_000;
+  return (Number.isFinite(raw) && raw > 0 ? raw : 120) * 60 * 60_000;
 }
 
-/** 한 회차에 훑는 payment_collection 상한. 상한에 걸리면 경고를 남긴다. */
-const SCAN_LIMIT = 1000;
+const SCAN_PAGE_SIZE = 500;
 
 function autoRefundEnabled(): boolean {
   return process.env.ORPHAN_RECONCILE_AUTO_REFUND !== 'false';
@@ -106,44 +113,31 @@ export default async function orphanPaymentReconcile({ container }: ExecArgs): P
     scanned: 0,
     recovered: 0,
     refunded: 0,
+    manualRefund: 0,
     canceled: 0,
     captured: 0,
+    unresolved: 0,
     failed: 0,
     dryRunFindings: [],
   };
 
-  const { data: collections } = await query.graph({
-    entity: 'payment_collection',
-    fields: [
-      'id',
-      'created_at',
-      'cart.id',
-      'cart.completed_at',
-      'payment_sessions.id',
-      'payment_sessions.data',
-      'payment_sessions.created_at',
-    ],
-    filters: { created_at: { $gte: since.toISOString() } },
-    pagination: { take: SCAN_LIMIT, skip: 0, order: { created_at: 'ASC' } },
-  });
+  const collections = await loadCollections(query, since);
 
-  if ((collections as any[]).length >= SCAN_LIMIT) {
-    // 조용한 절단 금지: 스캔 상한에 걸리면 뒤쪽 결제는 이번 회차에서 안 본 것이다.
-    logger.warn(
-      `[orphan-reconcile] scan hit the ${SCAN_LIMIT} cap — older collections in this window were not scanned this run`,
-    );
-  }
-
-  const cartIds = (collections as any[])
-    .map((c) => c?.cart?.id)
-    .filter((id): id is string => Boolean(id));
+  const cartIds = collections.map((c) => c?.cart?.id).filter((id): id is string => Boolean(id));
   const orderByCart = await loadOrderLinks(container, cartIds);
 
-  for (const collection of collections as any[]) {
+  for (const collection of collections) {
     const cartId: string | undefined = collection?.cart?.id;
-    const session = (collection?.payment_sessions ?? [])[0];
+    const session = latestWalletSession(collection?.payment_sessions ?? []);
     const intentId: string | undefined = session?.data?.intentId;
     if (!cartId || !intentId) continue;
+
+    // 0원 주문엔 payment 행도 캡처할 돈도 없고, 이미 캡처·취소된 주문의 결제는 맞출 것이 없다.
+    // 주문이 없으면 건너뛰지 않는다 — 주문 생성이 롤백되면 돈은 나간 채 payment 행만 취소로 남는다.
+    const payments: any[] = collection?.payments ?? [];
+    if (Number(collection?.amount) === 0) continue;
+    const settled = payments.length > 0 && payments.every((p) => p.captured_at || p.canceled_at);
+    if (settled && orderByCart.has(cartId)) continue;
 
     const createdAt = new Date(session?.created_at ?? collection?.created_at ?? 0).getTime();
     if (createdAt > cutoff) continue; // 진행 중일 수 있음 — 건드리지 않는다
@@ -155,12 +149,17 @@ export default async function orphanPaymentReconcile({ container }: ExecArgs): P
       const orderId = orderByCart.get(cartId);
 
       if (orderId) {
-        await reconcileCapturedOrder(container, paymentModule, intentId, session.id, intent, logger, summary);
+        await reconcileCapturedOrder(container, paymentModule, intentId, session.id, orderId, intent, logger, summary);
         continue;
       }
 
       // 주문 없음 — 돈이 움직인 상태인지에 따라 복구/환불/취소.
       if (intent.status === 'CAPTURED' || intent.status === 'PARTIALLY_CAPTURED') {
+        // wallet 은 환불이 끝나도 intent 를 CAPTURED 로 둔다. 이미 환불한 결제를 아래에서 주문으로
+        // 되살리면 돈 없이 출고되므로, 나갔거나 나가는 중인 환불이 있으면 끝난 건으로 본다.
+        const refunds = await fetchWalletRefunds(intentId);
+        if (refunds.some((refund) => refund.status !== 'FAILED')) continue;
+
         // 먼저 주문 복구를 시도한다(재고가 회복됐다면 주문이 살아난다).
         try {
           await handleCaptureProjection(container, intentId, `orphan-reconcile:${intentId}`, logger);
@@ -181,10 +180,25 @@ export default async function orphanPaymentReconcile({ container }: ExecArgs): P
           continue;
         }
 
-        await walletFetch(`/v1/payment-intents/${intentId}/refund`, {
-          method: 'POST',
-          body: JSON.stringify({ amount: intent.payableAmount, reasonCode: 'ORPHAN_PAYMENT_RECONCILE', kind: 'PAYMENT_ERROR' }),
-        });
+        const refund = await walletFetch<{ refunds?: Array<WalletRefundRow & { execution?: string }> }>(
+          `/v1/payment-intents/${intentId}/refund`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ amount: intent.payableAmount, reasonCode: 'ORPHAN_PAYMENT_RECONCILE', kind: 'PAYMENT_ERROR' }),
+          },
+        );
+        // wallet 은 PG 가 거절한 환불도 200 + FAILED 행으로 준다.
+        const rows = refund?.refunds ?? [];
+        const verdict = judgeWalletRefund(rows, intent.payableAmount);
+        if (!verdict.ok) throw new Error(`refund not accepted: ${verdict.reason}`);
+
+        if (rows.some((row) => row.status === 'PENDING' && row.execution === 'MANUAL')) {
+          summary.manualRefund++;
+          logger.error(
+            `[orphan-reconcile] orphan payment needs a manual bank refund intentId=${intentId} cart=${cartId} amount=${intent.payableAmount}`,
+          );
+          continue;
+        }
         summary.refunded++;
         logger.error(
           `[orphan-reconcile] refunded orphan payment intentId=${intentId} cart=${cartId} amount=${intent.payableAmount}`,
@@ -210,9 +224,41 @@ export default async function orphanPaymentReconcile({ container }: ExecArgs): P
   }
 
   logger.info(
-    `[orphan-reconcile] done scanned=${summary.scanned} recovered=${summary.recovered} refunded=${summary.refunded} canceled=${summary.canceled} captured=${summary.captured} failed=${summary.failed}`,
+    `[orphan-reconcile] done scanned=${summary.scanned} recovered=${summary.recovered} refunded=${summary.refunded} manualRefund=${summary.manualRefund} canceled=${summary.canceled} captured=${summary.captured} unresolved=${summary.unresolved} failed=${summary.failed}`,
   );
   return summary;
+}
+
+async function loadCollections(query: any, since: Date): Promise<any[]> {
+  const all: any[] = [];
+  for (let skip = 0; ; skip += SCAN_PAGE_SIZE) {
+    const { data } = await query.graph({
+      entity: 'payment_collection',
+      fields: [
+        'id',
+        'amount',
+        'created_at',
+        'cart.id',
+        'payment_sessions.id',
+        'payment_sessions.data',
+        'payment_sessions.created_at',
+        'payments.id',
+        'payments.captured_at',
+        'payments.canceled_at',
+      ],
+      filters: { created_at: { $gte: since.toISOString() } },
+      pagination: { take: SCAN_PAGE_SIZE, skip, order: { created_at: 'ASC' } },
+    });
+    all.push(...data);
+    if (data.length < SCAN_PAGE_SIZE) return all;
+  }
+}
+
+/** 결제가 다시 시작됐다면 고객이 마지막으로 본 결제가 가장 늦게 만든 세션이다. */
+function latestWalletSession(sessions: any[]): any {
+  return sessions
+    .filter((session) => session?.data?.intentId)
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0];
 }
 
 /**
@@ -225,13 +271,23 @@ async function reconcileCapturedOrder(
   paymentModule: any,
   intentId: string,
   sessionId: string,
+  orderId: string,
   intent: WalletIntent,
   logger: any,
   summary: ReconcileSummary,
 ): Promise<void> {
   const payments = await paymentModule.listPayments({ payment_session_id: sessionId }, {});
   const payment = payments[0];
-  if (!payment || payment.captured_at || payment.canceled_at) return;
+  if (!payment) {
+    if (['CAPTURED', 'PARTIALLY_CAPTURED', 'AUTHORIZED'].includes(intent.status)) {
+      summary.unresolved++;
+      logger.error(
+        `[orphan-reconcile] PAID BUT UNLINKED order=${orderId} intentId=${intentId} status=${intent.status} amount=${intent.payableAmount} — the order's payment does not point at this intent, fix by hand`,
+      );
+    }
+    return;
+  }
+  if (payment.captured_at || payment.canceled_at) return;
 
   if (intent.status === 'CAPTURED') {
     await handleCaptureProjection(scope, intentId, `orphan-reconcile:${intentId}`, logger);

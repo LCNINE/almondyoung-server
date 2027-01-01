@@ -54,6 +54,8 @@ charge 에 적재(stage)한다. intent 는 `REQUIRES_ACTION` 에 머문다(= alm
 - **백스톱**: `orphan-payment-reconcile` 잡(매시 17분)이 잔여 케이스를 정리한다.
   주문 없음 + CAPTURED → 주문 복구 시도 후 실패 시 자동 환불, 주문 없음 + AUTHORIZED → 취소,
   주문 있음 + 미캡처 → 캡처. `ORPHAN_RECONCILE_AUTO_REFUND=false` 로 탐지 전용 전환 가능.
+  입금됐는데 주문의 payment 행이 그 결제를 가리키지 않으면 고치지 않고 `unresolved` 로 세며 error 로그를 남긴다.
+  이미 환불한 결제는 다시 보지 않는다 — wallet 은 환불 뒤에도 intent 를 `CAPTURED` 로 둔다(#881).
 - **결제 전 게이트 강화**: 스토어프론트 체크아웃이 품절뿐 아니라 "담은 수량 > 가용재고" 도 막는다.
   (근본 차단은 지연 승인이지만, 결제창까지 갔다 실패하는 UX 를 줄인다.)
 
