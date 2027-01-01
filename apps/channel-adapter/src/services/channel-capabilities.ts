@@ -116,7 +116,7 @@ export const CHANNEL_CAPABILITIES: Record<SalesChannel, ChannelCapabilities> = {
     integration: 'api',
     productOwnership: 'theirs',
     productProjection: { kind: 'none' },
-    inventory: { kind: 'manual', reason: '쿠팡 재고 반영은 미구현이라 운영자가 WING 에서 직접 처리한다.' },
+    inventory: { kind: 'adapter', adapter: 'coupang' },
     reservation: { kind: 'none' },
     lineIdentity: 'mapped',
     orderCollection: 'source',

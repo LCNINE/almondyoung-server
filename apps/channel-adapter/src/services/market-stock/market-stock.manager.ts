@@ -2,12 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { MarketQuantityClient, type PendingMarketItem } from '../clients/market-quantity.client';
 import { errorMessage } from '../order-collection/order-processing-stage.error';
 import { SyncStatusService } from '../sync-status.service';
+import { CoupangStockWriter } from './coupang-stock.writer';
 import { sampleOf } from './log-sample';
 import { MARKET_CHANNELS, type MarketChannel, type MarketStockMode } from './market-channels';
 import { MarketOrderTracker } from './market-order-tracker';
 import { planMarketStock, type PlannedSend, type SendCause } from './market-stock.plan';
 import { MarketStockRepository } from './market-stock.repository';
 import { MarketStockSender } from './market-stock.sender';
+import type { MarketStockWriter } from './market-stock.writer';
 import { NaverStockWriter } from './naver-stock.writer';
 
 /**
@@ -25,14 +27,19 @@ const SEND_WINDOW_MS = 45 * 1000;
 export class MarketStockManager {
   private readonly logger = new Logger(MarketStockManager.name);
 
+  private readonly writers: Record<MarketChannel, MarketStockWriter>;
+
   constructor(
     private readonly repository: MarketStockRepository,
     private readonly tracker: MarketOrderTracker,
     private readonly quantities: MarketQuantityClient,
     private readonly syncStatus: SyncStatusService,
     private readonly sender: MarketStockSender,
-    private readonly naverWriter: NaverStockWriter,
-  ) {}
+    naverWriter: NaverStockWriter,
+    coupangWriter: CoupangStockWriter,
+  ) {
+    this.writers = { naver: naverWriter, coupang: coupangWriter };
+  }
 
   /**
    * `channels` 만 정하지만, 뺄 수량은 모든 마켓의 것을 모은다 — 꺼 둔 마켓에서 팔린 것도 같은 창고 재고다.
@@ -47,19 +54,22 @@ export class MarketStockManager {
     for (const channel of MARKET_CHANNELS) await this.tracker.settleKnown(channel);
     const pendingItems = await this.repository.allUnsettled();
 
-    for (const { channel, mode } of channels) {
-      try {
-        await this.runChannel(channel, mode, {
-          startedAt,
-          pendingItems,
-          caughtUpBefore: caughtUpBefore.get(channel) ?? null,
-        });
-      } catch (error) {
-        this.logger.error(
-          `[${channel}] 마켓 재고를 정하거나 보내다 실패했다 — 다음 회차가 다시 한다: ${errorMessage(error)}`,
-        );
-      }
-    }
+    // 나란히 돈다 — 한 채널이 느리거나 거절 뒤 쉬는 동안 다른 채널의 보낼 시간이 줄지 않는다.
+    await Promise.all(
+      channels.map(async ({ channel, mode }) => {
+        try {
+          await this.runChannel(channel, mode, {
+            startedAt,
+            pendingItems,
+            caughtUpBefore: caughtUpBefore.get(channel) ?? null,
+          });
+        } catch (error) {
+          this.logger.error(
+            `[${channel}] 마켓 재고를 정하거나 보내다 실패했다 — 다음 회차가 다시 한다: ${errorMessage(error)}`,
+          );
+        }
+      }),
+    );
   }
 
   private async runChannel(
@@ -76,11 +86,10 @@ export class MarketStockManager {
     const plan = planMarketStock({ targets, items, caughtUp, now });
     await this.repository.savePlan(channel, plan, now);
 
-    // 전송은 네이버만 있다 — 다른 채널의 act 는 기동 때 거절된다.
     const result =
-      mode === 'act' && channel === 'naver'
+      mode === 'act'
         ? await this.sender.send({
-            writer: this.naverWriter,
+            writer: this.writers[channel],
             plan,
             // `savePlan` 이 값이 바뀐 상품의 실패 횟수를 비웠다 — 옛 횟수로 다음 시도를 늦추지 않게 다시 읽는다.
             items: await this.repository.items(channel),

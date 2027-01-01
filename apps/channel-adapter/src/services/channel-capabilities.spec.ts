@@ -21,8 +21,8 @@ describe('쿠팡 fulfillment', () => {
 });
 
 describe('재고 반영', () => {
-  it('네이버는 어댑터가 보내고, 쿠팡은 아직 사람이 한다', () => {
+  it('네이버와 쿠팡은 어댑터가 보낸다 — 쿠팡 `inventory` 가 `adapter`', () => {
     expect(CHANNEL_CAPABILITIES.naver).toMatchObject({ inventory: { kind: 'adapter', adapter: 'naver_smartstore' } });
-    expect(CHANNEL_CAPABILITIES.coupang).toMatchObject({ inventory: { kind: 'manual' } });
+    expect(CHANNEL_CAPABILITIES.coupang).toMatchObject({ inventory: { kind: 'adapter', adapter: 'coupang' } });
   });
 });

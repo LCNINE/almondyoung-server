@@ -34,15 +34,12 @@ describe('MARKET_STOCK_ACT_CHANNELS', () => {
   beforeEach(() => (error = jest.spyOn(console, 'error').mockImplementation(() => undefined)));
   afterEach(() => jest.restoreAllMocks());
 
-  it.each(['', 'naver'])('받는다: «%s»', (value) => {
+  it.each(['', 'naver', 'naver,coupang'])('받는다: «%s»', (value) => {
     expect(() => validateChannelAdapterEnv(env({ MARKET_STOCK_ACT_CHANNELS: value }))).not.toThrow();
   });
 
-  it.each([
-    ['cupang', 'cupang'],
-    ['naver,coupang', 'coupang'],
-  ])('모르거나 보낼 수 없는 채널이면 기동을 거부하고 이름을 알린다: «%s»', (value, refused) => {
-    expect(() => validateChannelAdapterEnv(env({ MARKET_STOCK_ACT_CHANNELS: value }))).toThrow();
-    expect(error).toHaveBeenCalledWith(expect.stringMatching(`MARKET_STOCK_ACT_CHANNELS.*${refused}`));
+  it('모르는 채널 이름이면 기동을 거부하고 이름을 알린다', () => {
+    expect(() => validateChannelAdapterEnv(env({ MARKET_STOCK_ACT_CHANNELS: 'cupang' }))).toThrow();
+    expect(error).toHaveBeenCalledWith(expect.stringMatching('MARKET_STOCK_ACT_CHANNELS.*cupang'));
   });
 });

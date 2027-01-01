@@ -56,7 +56,7 @@ export const channelAdapterEnvSchema = z
     CHANNEL_CANCEL_APPROVAL_ACT_CHANNELS: z.string().optional(),
     // 마켓에 보낼 재고를 계산해 남기는 채널 (쉼표 목록, 예: naver,coupang). 비면 끈다. 마켓에는 보내지 않는다 (#1246)
     MARKET_STOCK_OBSERVE_CHANNELS: readableBy(parseMarketChannels).optional(),
-    // 그 재고를 마켓에 실제로 보내는 채널 (쉼표 목록, 지금은 naver 만). 위 목록에도 있으면 보내는 쪽이 이긴다 (#1246)
+    // 그 재고를 마켓에 실제로 보내는 채널 (쉼표 목록). 위 목록에도 있으면 보내는 쪽이 이긴다 (#1246)
     MARKET_STOCK_ACT_CHANNELS: readableBy((raw) => marketStockModes(undefined, raw)).optional(),
 
     // Channel Management

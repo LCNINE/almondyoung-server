@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { MarketStockManager } from './market-stock.manager';
 import type { PlannedSend } from './market-stock.plan';
+import type { CoupangStockWriter } from './coupang-stock.writer';
 import type { MarketStockSender, SendResult } from './market-stock.sender';
 import type { NaverStockWriter } from './naver-stock.writer';
 
@@ -50,6 +51,7 @@ function setup(options: { caughtUpAt?: (Date | null)[]; quantities?: jest.Mock; 
     }),
   };
   const naverWriter = { channel: 'naver' } as unknown as NaverStockWriter;
+  const coupangWriter = { channel: 'coupang' } as unknown as CoupangStockWriter;
   const manager = new MarketStockManager(
     repository as any,
     { settleKnown } as any,
@@ -57,6 +59,7 @@ function setup(options: { caughtUpAt?: (Date | null)[]; quantities?: jest.Mock; 
     syncStatus as any,
     sender as any,
     naverWriter,
+    coupangWriter,
   );
   const saved = () => repository.savePlan.mock.calls.map(([channel, plan]) => [channel, plan]);
   return {
@@ -64,6 +67,7 @@ function setup(options: { caughtUpAt?: (Date | null)[]; quantities?: jest.Mock; 
     repository,
     sender,
     naverWriter,
+    coupangWriter,
     syncStatus,
     fetch,
     settleKnown,
@@ -78,6 +82,7 @@ function setup(options: { caughtUpAt?: (Date | null)[]; quantities?: jest.Mock; 
 const NAVER = { channel: 'naver', mode: 'observe' } as const;
 const NAVER_ACT = { channel: 'naver', mode: 'act' } as const;
 const COUPANG = { channel: 'coupang', mode: 'observe' } as const;
+const COUPANG_ACT = { channel: 'coupang', mode: 'act' } as const;
 
 const ZERO = { channelItemId: 'n2', quantity: 0, cause: 'zero' };
 const CHANGED = { channelItemId: 'n1', quantity: 5, cause: 'changed' };
@@ -270,6 +275,57 @@ describe('MarketStockManager', () => {
 
       expect(saved().map(([channel]) => channel)).toEqual(['naver', 'coupang']);
       expect(error).toHaveBeenCalledWith(expect.stringContaining('db down'));
+    });
+
+    it('쿠팡 act 는 쿠팡 writer 로 보낸다', async () => {
+      const { manager, sender, coupangWriter } = setup();
+
+      await manager.run([COUPANG_ACT]);
+
+      expect(sender.send).toHaveBeenCalledTimes(1);
+      expect(sender.send.mock.calls[0][0].writer).toBe(coupangWriter);
+      expect(sender.send.mock.calls[0][0].writer.channel).toBe('coupang');
+    });
+
+    it('네이버가 아직 보내는 중이어도 쿠팡을 보낸다', async () => {
+      const { manager, sender } = setup();
+      let finishNaver = () => {};
+      const naverSending = new Promise<void>((resolve) => (finishNaver = resolve));
+      let coupangCalled = () => {};
+      const coupangSending = new Promise<void>((resolve) => (coupangCalled = resolve));
+      sender.send.mockImplementation(async ({ writer }) => {
+        if (writer.channel === 'naver') await naverSending;
+        else coupangCalled();
+        return { sent: 0, failed: 0, deferred: 0 };
+      });
+
+      const running = manager.run([NAVER_ACT, COUPANG_ACT]);
+      await coupangSending;
+      finishNaver();
+      await running;
+
+      expect(sender.send).toHaveBeenCalledTimes(2);
+    });
+
+    it('한 채널의 실패가 다른 채널을 막지 않는다', async () => {
+      const { manager, sender, error } = setup();
+      sender.send.mockImplementation(async ({ writer }) => {
+        if (writer.channel === 'naver') throw new Error('db down');
+        return { sent: 0, failed: 0, deferred: 0 };
+      });
+
+      await manager.run([NAVER_ACT, COUPANG_ACT]);
+
+      expect(sender.send.mock.calls.filter(([input]) => input.writer.channel === 'coupang')).toHaveLength(1);
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('[naver]'));
+    });
+
+    it('수집 전에는 쿠팡에도 0 이 아닌 값을 보내지 않는다', async () => {
+      const { manager, sender } = setup({ caughtUpAt: [null] });
+
+      await manager.run([COUPANG_ACT]);
+
+      expect(sender.send.mock.calls[0][0].plan).toEqual([ZERO]);
     });
   });
 });
