@@ -1,4 +1,5 @@
 import { SQL, sql } from 'drizzle-orm';
+import type { OrderRejectionReason } from '@packages/event-contracts/streams';
 import { paymentIntents } from '../schema';
 
 /**
@@ -32,6 +33,7 @@ const KEY = {
   subscriberRef: 'subscriberRef',
   subscriberType: 'subscriberType',
   purpose: 'purpose',
+  orderRejection: 'orderRejection',
 } as const;
 
 const MEMBERSHIP_FEE = 'MEMBERSHIP_FEE';
@@ -110,6 +112,11 @@ export function subscriberRouting(metadata: IntentMetadata): Record<string, unkn
 
 export function withCashReceiptRequest(metadata: IntentMetadata, request: CashReceiptRequest): Record<string, unknown> {
   return { ...(metadata ?? {}), [KEY.cashReceipt]: request };
+}
+
+/** 주문을 만들 수 없어 취소한 이유. 결제 화면(wallet-web)이 고객 안내에 쓴다. */
+export function withOrderRejection(metadata: IntentMetadata, reason: OrderRejectionReason): Record<string, unknown> {
+  return { ...(metadata ?? {}), [KEY.orderRejection]: reason };
 }
 
 export interface BillingKeys {

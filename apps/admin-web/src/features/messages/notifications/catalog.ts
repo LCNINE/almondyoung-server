@@ -20,6 +20,7 @@ export type CatalogEntry = {
 export const NOTIFICATION_CATALOG: CatalogEntry[] = [
   { id: 'order-created', group: '주문', title: '주문 완료 안내', condition: '주문이 접수되면', kind: 'event', eventKey: 'ORDER_CREATED' },
   { id: 'bank-transfer', group: '주문', title: '무통장 입금 안내', condition: '무통장입금 결제를 신청하면 입금 계좌와 기한을 보낸다', kind: 'event', eventKey: 'BANK_TRANSFER_ISSUED' },
+  { id: 'bank-transfer-rejected', group: '주문', title: '주문 미접수 안내 (무통장)', condition: '계좌를 발급한 뒤 쿠폰·재고 등으로 주문을 만들 수 없으면 입금하지 말라고 알린다', kind: 'event', eventKey: 'BANK_TRANSFER_REJECTED' },
   { id: 'shipped', group: '주문', title: '발송 완료', condition: '주문 상품이 모두 출고되면', kind: 'event', eventKey: 'ORDER_SHIPPED' },
   { id: 'partially-shipped', group: '주문', title: '부분 발송 완료', condition: '주문 상품 중 일부가 먼저 출고되면', kind: 'event', eventKey: 'ORDER_PARTIALLY_SHIPPED' },
 

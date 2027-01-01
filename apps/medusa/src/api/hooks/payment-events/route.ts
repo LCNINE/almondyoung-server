@@ -4,6 +4,8 @@ import { capturePaymentWorkflow } from '@medusajs/core-flows';
 import { classifyWalletRefund, isUnbookedMedusaRefund } from './classify-wallet-refund';
 import { describeError } from '../../../utils/describe-error';
 import { paymentRefundLockKey, readWalletRefundIds } from '../../../modules/almond-payment/refund-data';
+import { OrderRejectedError, orderRejectionReason } from '../../../modules/almond-payment/order-rejection';
+import { cancelRejectedIntent } from '../../../modules/almond-payment/wallet-intent-cancel';
 import { projectWalletRefund } from '../../../workflows/orders/settlement/wallet-refund-ledger';
 import { completeCartWorkflow, cancelOrderWorkflow, deleteLineItemsWorkflow } from '@medusajs/medusa/core-flows';
 
@@ -559,7 +561,16 @@ export async function handleAwaitingDepositProjection(
   // marker 없는 authorized 주문이 있을 수 있으므로 recover 의 멱등 skip 이후 order marker 를
   // 한 번 더 보장한다. captured 주문은 payment_status 로 WMS 수집 가능하므로 awaiting marker 를
   // 뒤늦게 심지 않는다.
-  await recoverBankTransferOrder(scope, intentId, messageId, logger, /* markAwaitingDeposit */ true);
+  try {
+    await recoverBankTransferOrder(scope, intentId, messageId, logger, /* markAwaitingDeposit */ true);
+  } catch (err) {
+    if (!(err instanceof OrderRejectedError)) throw err;
+    // 다른 호출이 먼저 주문을 만들었다면 거절이 아니다 — 아래에서 정상 주문으로 마저 처리한다.
+    if (!(await resolveOrderIdForIntent(scope, intentId))) {
+      await rejectBeforeDeposit(scope, intentId, err, logger);
+      return;
+    }
+  }
   await updateBankTransferOrderStatus(scope, intentId, 'awaiting_deposit', logger, {
     skipIfCaptured: true,
   });
@@ -567,6 +578,32 @@ export async function handleAwaitingDepositProjection(
   // 원본 장바구니에서 구매한 아이템 제거. 무통장은 callback 을 안 타므로 서버사이드에서 정리
   // 실패해도 주문엔 이미 marker 가 있어 WMS 수집은 막힌 채 재시도됨.
   await cleanupSourceCartItems(scope, intentId, logger);
+}
+
+/**
+ * 계좌는 발급됐는데 주문을 만들 수 없는 결제를 끝낸다(#1937). 계좌를 닫지 않으면 고객이 주문 없이 입금한다.
+ * 그사이 입금됐다면 취소하지 않는다 — 입금 이벤트와 orphan-payment-reconcile 이 환불 절차로 넘긴다.
+ */
+async function rejectBeforeDeposit(
+  scope: any,
+  intentId: string,
+  rejection: OrderRejectedError,
+  logger: { warn: Function; error: Function },
+): Promise<void> {
+  const outcome = await cancelRejectedIntent(intentId, rejection.reason);
+  if (outcome === 'NOT_CANCELABLE') {
+    logger.error(
+      `[payment-events] order rejected but the intent can no longer be canceled (already paid?) intentId=${intentId} reason=${rejection.reason}`,
+    );
+    return;
+  }
+
+  // 같은 카트로 카드 결제를 하면 이 표식이 주문에 복사돼 입금대기 주문으로 보인다. metadata 는 병합되므로 null 로 지운다.
+  const cartId = await resolveCheckoutCartIdForIntent(scope, intentId);
+  if (cartId) await scope.resolve(Modules.CART).updateCarts(cartId, { metadata: { bank_transfer_status: null } });
+  logger.warn(
+    `[payment-events] order rejected, deposit account closed intentId=${intentId} reason=${rejection.reason}: ${rejection.message}`,
+  );
 }
 
 /**
@@ -1004,9 +1041,9 @@ async function recoverBankTransferOrder(
 
   if (errors?.length) {
     const error = errors[0]?.error;
-    throw new Error(
-      `[payment-events] recoverBankTransferOrder: completeCartWorkflow failed for cart ${cartId} intentId=${intentId}: ${(error as any)?.message ?? String(error)}`,
-    );
+    const message = `[payment-events] recoverBankTransferOrder: completeCartWorkflow failed for cart ${cartId} intentId=${intentId}: ${(error as any)?.message ?? String(error)}`;
+    const reason = orderRejectionReason(error);
+    throw reason ? new OrderRejectedError(reason, message) : new Error(message);
   }
 
   logger.info(

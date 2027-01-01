@@ -15,6 +15,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PaymentIntentsService } from './payment-intents.service';
 import { RefundsService } from '../refunds/refunds.service';
 import {
+  CancelPaymentIntentDto,
   ConfirmPaymentIntentDto,
   CreatePaymentIntentDto,
   PaymentIntentResponseDto,
@@ -191,12 +192,16 @@ export class PaymentIntentsController {
   @HttpCode(200)
   @WalletJwtAuth()
   @ApiOperation({ summary: 'Cancel a payment intent' })
-  async cancel(@Param('id') id: string, @Req() req: AuthenticatedRequest): Promise<PaymentIntentResponseDto> {
+  async cancel(
+    @Param('id') id: string,
+    @Body() dto: CancelPaymentIntentDto,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<PaymentIntentResponseDto> {
     if (req.jwtUserId) {
       await this.claimOrVerify(id, req.jwtUserId);
     }
 
-    await this.service.cancel(id);
+    await this.service.cancel(id, req.jwtUserId ? undefined : dto?.orderRejection);
     const updated = await this.service.findByIdOrThrow(id);
     return this.toResponse(updated);
   }
