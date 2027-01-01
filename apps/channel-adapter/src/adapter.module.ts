@@ -130,6 +130,7 @@ import { ChannelDispatchOperationsController } from './controllers/channel-dispa
 import { CHANNEL_ORDER_PROVIDER } from './services/order-collection/channel-order-provider.interface';
 import { MedusaOrderSource } from './services/order-collection/medusa-order.source';
 import { NaverOrderSource } from './services/order-collection/naver-order.source';
+import { CollectedOrderReader } from './services/order-collection/collected-order.reader';
 import { CoupangOrderSource } from './services/order-collection/coupang-order.source';
 import { ChannelOrderTranslator } from './services/order-collection/channel-order.translator';
 import { ChannelLineIdentityResolver } from './services/order-collection/channel-line-identity.resolver';
@@ -406,6 +407,7 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
           ChannelOrderTranslator,
           MedusaOrderSource,
           NaverOrderSource,
+          CollectedOrderReader,
           CoupangOrderSource,
           {
             provide: CHANNEL_ORDER_PROVIDER,

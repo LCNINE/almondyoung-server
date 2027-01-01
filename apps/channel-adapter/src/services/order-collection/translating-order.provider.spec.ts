@@ -122,7 +122,14 @@ describe('TranslatingOrderProvider.fetchOrders — 마켓 재고 신호 (#1246)'
         fetchFailures: [],
         completedWindowEnd: null,
         caughtUp: true,
-        cancelledOrders: [{ externalOrderId: 'gone', lines: [{ channelItemId: 'gone', unsettledQuantity: 0 }] }],
+        cancelledOrders: [
+          {
+            externalOrderId: 'gone',
+            sourceUpdatedAt: '2026-12-31T01:00:00.000Z',
+            lines: [{ channelItemId: 'gone', unsettledQuantity: 0 }],
+            lifecycle: [],
+          },
+        ],
       }),
     };
     const translator = {
@@ -209,6 +216,51 @@ describe('acknowledgeCollected 위임 (#1245)', () => {
   });
 });
 
+describe('내용을 받지 못한 취소 주문 (#2081)', () => {
+  it('번역할 스냅샷이 없어도 취소 관측은 나간다', async () => {
+    const source = {
+      channel: 'coupang',
+      fetchOrders: jest.fn(),
+      fetchOrdersInWindow: jest.fn().mockResolvedValue({
+        snapshots: [],
+        fetchFailures: [],
+        completedWindowEnd: null,
+        caughtUp: true,
+        cancelledOrders: [
+          {
+            externalOrderId: 'gone',
+            sourceUpdatedAt: '2026-12-31T01:00:00.000Z',
+            lines: [],
+            lifecycle: [
+              {
+                eventType: 'OrderCancelled',
+                eventKey: 'cancelled',
+                payload: { reason: 'CUSTOMER_REQUEST' },
+                rawEvent: {},
+              },
+            ],
+          },
+        ],
+      }),
+    };
+    const translator = { translate: jest.fn() };
+
+    const { orders, lifecycleEvents } = await createOrderProvider(source as any, translator as any).fetchOrders(null);
+
+    expect(orders).toEqual([]);
+    expect(lifecycleEvents).toEqual([
+      {
+        externalOrderId: 'gone',
+        sourceUpdatedAt: '2026-12-31T01:00:00.000Z',
+        eventType: 'OrderCancelled',
+        eventKey: 'cancelled',
+        payload: { reason: 'CUSTOMER_REQUEST' },
+        rawEvent: {},
+      },
+    ]);
+  });
+});
+
 describe('readMarketOrder (#1246)', () => {
   const translator = { translate: jest.fn() };
 
@@ -217,7 +269,7 @@ describe('readMarketOrder (#1246)', () => {
     const providerOf = (source: unknown) => createOrderProvider(source as any, translator as any);
     const none = {} as any;
 
-    expect(providerOf(new CoupangOrderSource(none, none)).readMarketOrder).toBeDefined();
+    expect(providerOf(new CoupangOrderSource(none, none, none)).readMarketOrder).toBeDefined();
     expect(providerOf(new MedusaOrderSource(none)).readMarketOrder).toBeUndefined();
     expect(providerOf(new NaverOrderSource(none)).readMarketOrder).toBeUndefined();
   });
@@ -243,6 +295,7 @@ describe('readMarketOrder — 줄을 지우는 근거 (#1246)', () => {
     const cancelled = Object.assign(new Error('쿠팡 400: 해당 주문이 취소 또는 반품 되었습니다.'), { status: 400 });
     const source = new CoupangOrderSource(
       { getSingleOrderSheetByOrderId: jest.fn().mockRejectedValue(cancelled) } as any,
+      {} as any,
       {} as any,
     );
     const provider = createOrderProvider(source, { translate: jest.fn() } as any);

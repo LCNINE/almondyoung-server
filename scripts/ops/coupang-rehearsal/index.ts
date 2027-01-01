@@ -40,6 +40,8 @@ class RecordingOrderReader implements CoupangOrderSheetReader {
   readonly scans: Record<string, readonly unknown[]> = {};
   /** 주문번호 → 단건 조회 응답의 발주서 전부 */
   readonly singles = new Map<string, readonly unknown[]>();
+  /** 주문번호 → 단건 조회 오류. 취소된 주문이 무엇을 주는지 본다(#2081). */
+  readonly singleErrors = new Map<string, string>();
   constructor(
     private readonly inner: CoupangOrderClient,
     private readonly raw: RawWriter,
@@ -53,7 +55,10 @@ class RecordingOrderReader implements CoupangOrderSheetReader {
   }
 
   async getSingleOrderSheetByOrderId(orderId: string): Promise<{ data?: readonly unknown[] | null }> {
-    const response = await this.inner.getSingleOrderSheetByOrderId(orderId);
+    const response = await this.inner.getSingleOrderSheetByOrderId(orderId).catch((error: unknown) => {
+      this.singleErrors.set(orderId, error instanceof Error ? error.message : String(error));
+      throw error;
+    });
     this.raw.write('order-sheet-single', response);
     this.singles.set(orderId, response.data ?? []);
     return response;
@@ -95,7 +100,11 @@ async function main(): Promise<void> {
   const raw = new RawWriter(rawDir);
   const orders = new RecordingOrderReader(new CoupangOrderClient(http), raw);
   const receipts = new RecordingReceiptReader(new CoupangReturnClient(http), raw);
-  const source = new CoupangOrderSource(orders, receipts);
+  // DB 가 없어 수집 여부를 모른다. 전부 수집한 것으로 두어야 즉시취소 주문도 단건 조회해 쿠팡의 실제 응답을 본다.
+  const source = new CoupangOrderSource(orders, receipts, {
+    collectedOrderIds: (_channel, orderIds) => Promise.resolve(new Set(orderIds)),
+    cancelledOrderIds: () => Promise.resolve(new Set()),
+  });
 
   const result = await source.fetchOrdersInWindow(null);
 
@@ -158,6 +167,11 @@ async function main(): Promise<void> {
     `source 결과: 주문 ${result.snapshots.length}건, 수집 실패 ${result.fetchFailures.length}건, 창 끝 ${result.completedWindowEnd?.toISOString() ?? '없음'}`,
   );
   result.fetchFailures.forEach((failure) => console.log(`  - ${JSON.stringify(failure)}`));
+  const cancelled = result.cancelledOrders ?? [];
+  console.log(`발주서를 받지 못해 취소로 읽은 즉시취소 주문 ${cancelled.length}건 (단건 조회 응답):`);
+  cancelled.forEach(({ externalOrderId }) =>
+    console.log(`  - ${externalOrderId}: ${orders.singleErrors.get(externalOrderId) ?? '빈 응답'}`),
+  );
   console.log(`원 응답: ${rawDir} (자료 만든 뒤 지운다)`);
 }
 

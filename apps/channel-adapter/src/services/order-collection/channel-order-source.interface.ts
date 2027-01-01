@@ -79,6 +79,12 @@ export interface MarketOrder {
   lines: MarketStockLine[];
 }
 
+/** 취소로 끝났는데 채널이 내용을 돌려주지 않아 스냅샷이 없는 주문. */
+export interface CancelledChannelOrder extends MarketOrder {
+  sourceUpdatedAt: string;
+  lifecycle: LifecycleObservation[];
+}
+
 /** 반품 관측 payload — 채널 키(`orderId`·`salesChannel`·`externalOrderId`)는 오케스트레이터가 붙인다. */
 export type ReturnObservationPayload<P> = Omit<P, 'orderId' | 'salesChannel' | 'externalOrderId'>;
 
@@ -229,8 +235,7 @@ export interface WindowedFetchResult {
    * 조회에 실패한 주문은 이 값을 바꾸지 않는다 — 주문 하나가 채널 전체의 재고 전송을 멈추면 안 된다.
    */
   caughtUp: boolean;
-  /** 취소로 끝났는데 채널이 내용을 돌려주지 않아 스냅샷이 없는 주문. */
-  cancelledOrders?: MarketOrder[];
+  cancelledOrders?: CancelledChannelOrder[];
 }
 
 export interface WindowedChannelOrderSource extends ChannelOrderSource {

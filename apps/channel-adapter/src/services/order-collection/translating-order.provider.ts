@@ -1,5 +1,5 @@
 import type { SalesChannel } from '@packages/event-contracts/streams';
-import { ChannelOrderTranslator } from './channel-order.translator';
+import { ChannelOrderTranslator, lifecycleItemsOf } from './channel-order.translator';
 import {
   ChannelOrderFetchFailure,
   ChannelOrderSource,
@@ -111,6 +111,8 @@ export class TranslatingOrderProvider implements ChannelOrderProvider {
       }
     }
 
+    lifecycleEvents.push(...(windowed?.cancelledOrders ?? []).flatMap(lifecycleItemsOf));
+
     return {
       orders,
       failures,
@@ -133,7 +135,10 @@ function marketOrderOf({ externalOrderId, marketStock }: ChannelOrderSnapshot): 
 
 /** 번역 결과와 상관없이 본 주문 전부. */
 function marketOrdersOf({ snapshots, cancelledOrders = [] }: WindowedFetchResult): MarketOrder[] {
-  return [...snapshots.flatMap((snapshot) => marketOrderOf(snapshot) ?? []), ...cancelledOrders];
+  return [
+    ...snapshots.flatMap((snapshot) => marketOrderOf(snapshot) ?? []),
+    ...cancelledOrders.map(({ externalOrderId, lines }) => ({ externalOrderId, lines })),
+  ];
 }
 
 /** 격리 재처리를 지원하는 source 를 감싼 판본. */

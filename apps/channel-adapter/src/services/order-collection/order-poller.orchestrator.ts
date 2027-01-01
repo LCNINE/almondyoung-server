@@ -46,6 +46,7 @@ import { OrderProcessingStageError, errorMessage } from './order-processing-stag
 import { OrderCollectionFailure } from '../../types';
 import { SalesChannelClient } from '../clients/sales-channel.client';
 import type { MarketOrder } from './channel-order-source.interface';
+import { lifecycleResourceIdOf, ORDER_LIFECYCLE_RESOURCE } from './collected-order.reader';
 import { MarketOrderTracker } from '../market-stock/market-order-tracker';
 import { StartedChannelCycle, startWithChannelCycleLock } from './channel-cycle-lock';
 import { SyncableChannel } from './syncable-channels';
@@ -53,7 +54,6 @@ import { CRON_STARTER, CycleStarter, RunningCycle, runningCycleOf, startedByOf }
 import { coupangRateLimiter } from '../../adapters/coupang/clients/coupang-rate-limiter';
 
 const POLLING_RESOURCE_TYPE_ORDER = 'order';
-const POLLING_RESOURCE_TYPE_ORDER_LIFECYCLE = 'order_lifecycle';
 const WATERMARK_LOOKBACK_MS = 2 * 60 * 1000;
 /** 건너뛴 주문 id 를 로그에 싣되 한 줄이 무한정 길어지지 않게 자른다. */
 const SKIPPED_LOG_SAMPLE_SIZE = 20;
@@ -997,7 +997,7 @@ export class OrderPollerOrchestrator {
     // Medusa 의 키(`cancelled`, `refund:<id>`)는 이미 안정적이라 payload 도 키마다 고정이었다 —
     // 즉 "해시가 바뀌면 재발행" 과 "처음이면 발행" 이 Medusa 에서는 같은 판정을 낸다. 해시 값
     // 자체도 계속 같은 입력으로 계산해 기록하므로 기존 행의 저장 바이트가 달라지지 않는다.
-    const lifecycleResourceId = `${item.externalOrderId}:${item.eventKey}`;
+    const lifecycleResourceId = lifecycleResourceIdOf(item.externalOrderId, item.eventKey);
     const newHash = this.pollingHashService.computeHash({
       eventType: item.eventType,
       payload,
@@ -1010,7 +1010,7 @@ export class OrderPollerOrchestrator {
     const claimed = await this.db.db.transaction(async (tx) => {
       const won = await this.pollingHashService.claimFirstSeen(
         provider.channel,
-        POLLING_RESOURCE_TYPE_ORDER_LIFECYCLE,
+        ORDER_LIFECYCLE_RESOURCE,
         lifecycleResourceId,
         newHash,
         tx,
