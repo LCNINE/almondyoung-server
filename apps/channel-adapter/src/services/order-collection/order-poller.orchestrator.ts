@@ -577,6 +577,11 @@ export class OrderPollerOrchestrator {
       } catch (error) {
         this.logger.error(`[${provider.channel}] 처리 실패 자동 재시도 중단: ${errorMessage(error)}`);
       }
+      try {
+        await this.settleVanishedMarketOrders(provider, marketOrders, processingFailures);
+      } catch (error) {
+        this.logger.error(`[${provider.channel}] 목록에서 사라진 주문 정리 중단: ${errorMessage(error)}`);
+      }
     } catch (error) {
       await this.syncStatusService.recordSyncFailure(channelType, 'orders', {
         message: error.message,
@@ -1156,6 +1161,33 @@ export class OrderPollerOrchestrator {
 
   private requestResendOf(channel: SalesChannel, order: MarketOrder): Promise<void> {
     return this.marketOrderTracker.requestResend(channel, [order], new Set([order.externalOrderId]));
+  }
+
+  /** 목록에 있었는데 읽지 못한 주문(`fetch`)은 사라진 것이 아니라 본 것으로 친다 (#1246). */
+  private async settleVanishedMarketOrders(
+    provider: ChannelOrderProvider,
+    marketOrders: readonly MarketOrder[] | undefined,
+    processingFailures: readonly OrderProcessingFailureItem[],
+  ): Promise<void> {
+    const read = provider.readMarketOrder?.bind(provider);
+    if (!read || !marketOrders) return;
+
+    const seen = new Set([
+      ...marketOrders.map((order) => order.externalOrderId),
+      ...processingFailures.filter((failure) => failure.stage === 'fetch').map((failure) => failure.externalOrderId),
+    ]);
+    const { released, failed } = await this.marketOrderTracker.settleVanished(provider.channel, seen, read);
+    if (released.length > 0) {
+      // core 는 이 출고를 모른다 — 줄을 지우면 마켓 수량이 그만큼 다시 는다.
+      this.logger.warn(
+        `[${provider.channel}] 채널에서 이미 처리돼 더는 빼지 않는다. 우리 창고에서 나갔다면 core 재고를 손으로 맞춘다: ${released.join(', ')}`,
+      );
+    }
+    if (failed.length > 0) {
+      this.logger.warn(
+        `[${provider.channel}] 목록에서 사라진 주문을 조회하지 못해 계속 뺀다: ${failed.map(({ externalOrderId, error }) => `${externalOrderId}(${error})`).join(', ')}`,
+      );
+    }
   }
 
   /** 채널 주기 끝의 자동 재시도 (스펙 §6.1·§6.2). syncable 이 아닌 provider 는 행을 그대로 둔다. */

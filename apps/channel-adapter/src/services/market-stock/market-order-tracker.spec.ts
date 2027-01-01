@@ -226,3 +226,82 @@ describe('MarketOrderTracker.settleKnown', () => {
     expect(store.lines.size).toBe(1);
   });
 });
+
+describe('MarketOrderTracker.settleVanished', () => {
+  const held = [{ channelItemId: 'a', quantity: 2 }];
+  /** 상품준비중을 지난 쿠팡 주문의 단건 조회 — 결제완료 상자가 없어 줄마다 `onlyIfCollected` 다. */
+  const departed = async (externalOrderId: string) => ({
+    externalOrderId,
+    lines: [line('a', 2, { onlyIfCollected: true })],
+  });
+
+  function holding(orderIds: string[], options: { collected?: boolean } = {}) {
+    const context = setup(options);
+    for (const id of orderIds) context.store.lines.set(id, held);
+    return context;
+  }
+
+  it('밖에서 출고된 주문의 줄을 지우고 그 상품을 다시 보내게 한다', async () => {
+    const { tracker, store } = holding(['o1']);
+
+    const result = await tracker.settleVanished('coupang', new Set(), departed);
+
+    expect(store.lines.size).toBe(0);
+    expect([...store.resend]).toEqual(['a']);
+    expect(result).toEqual({ released: ['o1'], failed: [] });
+  });
+
+  it('아직 결제완료인 주문은 계속 뺀다', async () => {
+    const { tracker, store } = holding(['o1']);
+    const read = jest.fn(async (externalOrderId: string) => ({ externalOrderId, lines: [line('a', 2)] }));
+
+    const result = await tracker.settleVanished('coupang', new Set(), read);
+
+    expect(read).toHaveBeenCalledWith('o1');
+    expect(store.lines.get('o1')).toEqual(held);
+    expect(result.released).toEqual([]);
+  });
+
+  it('채널이 내용을 돌려주지 않는 주문은 지운다', async () => {
+    const { tracker, store } = holding(['o1']);
+
+    const result = await tracker.settleVanished('coupang', new Set(), async (externalOrderId) => ({
+      externalOrderId,
+      lines: [],
+    }));
+
+    expect(store.lines.size).toBe(0);
+    expect(result.released).toEqual(['o1']);
+  });
+
+  it('이번 주기에 본 주문과 이미 수집한 주문은 조회하지 않는다', async () => {
+    const { tracker, store } = holding(['o1', 'o2'], { collected: true });
+    const read = jest.fn(departed);
+
+    await tracker.settleVanished('coupang', new Set(['o2']), read);
+
+    expect(read).not.toHaveBeenCalled();
+    expect(store.lines.size).toBe(2);
+  });
+
+  it('조회에 실패한 주문은 계속 빼고 다음 주문을 본다', async () => {
+    const { tracker, store } = holding(['o1', 'o2']);
+    const read = jest.fn(departed).mockRejectedValueOnce(new Error('coupang 500'));
+
+    const result = await tracker.settleVanished('coupang', new Set(), read);
+
+    expect([...store.lines.keys()]).toEqual(['o1']);
+    expect(result).toEqual({ released: ['o2'], failed: [{ externalOrderId: 'o1', error: 'coupang 500' }] });
+  });
+
+  it('3번 실패하면 그만둔다', async () => {
+    const { tracker, store } = holding(['o1', 'o2', 'o3', 'o4', 'o5']);
+    const read = jest.fn().mockRejectedValue(new Error('coupang 500'));
+
+    const result = await tracker.settleVanished('coupang', new Set(), read);
+
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(result.failed).toHaveLength(3);
+    expect(store.lines.size).toBe(5);
+  });
+});

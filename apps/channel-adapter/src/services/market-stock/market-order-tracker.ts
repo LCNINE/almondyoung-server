@@ -7,6 +7,8 @@ import { MarketStockRepository, type UnsettledLine } from './market-stock.reposi
 
 /** 수집하지 않은 주문에서 이미 끝난 줄을 봤다는 기록(`polling_change_hashes`) — 같은 주문을 여러 주기 다시 읽는다. */
 const ENDED_LINES_SEEN = 'market_order_ended_lines';
+/** 사라진 주문을 조회하다 이만큼 실패하면 그 주기는 그만둔다 — 채널이 아플 때 호출을 쌓지 않는다. */
+const MAX_VANISHED_READ_FAILURES = 3;
 
 /**
  * 마켓은 팔았는데 core 는 아직 모르는 수량을 남기고 지운다 (#1246, 설계 §5.2). 마켓에 재고를 보낼 때 이만큼 뺀다.
@@ -94,6 +96,40 @@ export class MarketOrderTracker {
       .filter((order) => changedOrderIds.has(order.externalOrderId))
       .flatMap((order) => order.lines.map((line) => line.channelItemId));
     if (channelItemIds.length > 0) await this.repository.requestResend(channel, channelItemIds, new Date());
+  }
+
+  /**
+   * 남겨 둔 주문이 이번 주기의 채널 목록에 없으면 하나씩 조회해 다시 본다. 격리해 둔 주문을 사람이 채널에서 바로
+   * 출고하면 목록에 다시 나오지 않아, 이 길이 없으면 그 수량을 영원히 뺀다. 지울지는 `observe` 가 정한다.
+   * 수집한 주문은 core 가 알 때까지 `settleKnown` 이 맡는다.
+   */
+  async settleVanished(
+    channel: SalesChannel,
+    seenOrderIds: ReadonlySet<string>,
+    read: (externalOrderId: string) => Promise<MarketOrder>,
+  ): Promise<{ released: string[]; failed: { externalOrderId: string; error: string }[] }> {
+    const unseen = [...(await this.repository.unsettledLines(channel)).keys()].filter((id) => !seenOrderIds.has(id));
+    const collected = await this.repository.collectedOrderIds(channel, unseen);
+
+    const observed: string[] = [];
+    const failed: { externalOrderId: string; error: string }[] = [];
+    for (const externalOrderId of unseen.filter((id) => !collected.has(id))) {
+      let order: MarketOrder;
+      try {
+        order = await read(externalOrderId);
+      } catch (error) {
+        failed.push({ externalOrderId, error: error instanceof Error ? error.message : String(error) });
+        if (failed.length >= MAX_VANISHED_READ_FAILURES) break;
+        continue;
+      }
+      await this.observe(channel, [order]);
+      observed.push(externalOrderId);
+    }
+
+    if (observed.length === 0) return { released: [], failed };
+    // 그사이 수집된 주문은 줄이 남는다 — 실제로 지워졌는지는 읽어서 확인한다.
+    const remaining = await this.repository.unsettledLines(channel, observed);
+    return { released: observed.filter((id) => !remaining.has(id)), failed };
   }
 
   /** core 에 판매주문이 생긴 주문의 줄을 지운다 — 그 뒤로는 core 가 스스로 뺀다. 조회 실패는 던진다. */

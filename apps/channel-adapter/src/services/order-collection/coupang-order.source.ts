@@ -14,7 +14,7 @@ import {
   MarketOrder,
   MarketStockLine,
   AcknowledgingChannelOrderSource,
-  ReplayableChannelOrderSource,
+  RescanningChannelOrderSource,
   WindowedChannelOrderSource,
   WindowedFetchResult,
 } from './channel-order-source.interface';
@@ -109,9 +109,10 @@ interface ParsedReceipt extends RawReceipt {
 
 @Injectable()
 export class CoupangOrderSource
-  implements ReplayableChannelOrderSource, WindowedChannelOrderSource, AcknowledgingChannelOrderSource
+  implements RescanningChannelOrderSource, WindowedChannelOrderSource, AcknowledgingChannelOrderSource
 {
   readonly channel: SalesChannel = 'coupang';
+  readonly rescansOpenOrders = true;
   private readonly logger = new Logger(CoupangOrderSource.name);
 
   constructor(

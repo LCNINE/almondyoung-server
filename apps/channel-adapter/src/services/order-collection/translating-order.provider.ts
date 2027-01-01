@@ -9,6 +9,7 @@ import {
   WindowedFetchResult,
   isAcknowledgingSource,
   isReplayableSource,
+  isRescanningSource,
   isWindowedSource,
 } from './channel-order-source.interface';
 import {
@@ -37,6 +38,7 @@ export class TranslatingOrderProvider implements ChannelOrderProvider {
   /** source 가 구현할 때만 생긴다 — 없는 채널(Medusa)에서는 `undefined` 라 오케스트레이터가 부르지 않는다. */
   readonly acknowledgeCollected?: (externalOrderIds: string[]) => Promise<void>;
   readonly listUnacknowledged?: () => Promise<string[]>;
+  readonly readMarketOrder?: (externalOrderId: string) => Promise<MarketOrder>;
 
   constructor(
     protected readonly source: ChannelOrderSource,
@@ -46,6 +48,12 @@ export class TranslatingOrderProvider implements ChannelOrderProvider {
     if (isAcknowledgingSource(source)) {
       this.acknowledgeCollected = (externalOrderIds) => source.acknowledgeCollected(externalOrderIds);
       this.listUnacknowledged = source.listUnacknowledged?.bind(source);
+    }
+    if (isRescanningSource(source)) {
+      this.readMarketOrder = async (externalOrderId) => {
+        const snapshot = await source.fetchOrder(externalOrderId);
+        return (snapshot && marketOrderOf(snapshot)) ?? { externalOrderId, lines: [] };
+      };
     }
   }
 

@@ -745,6 +745,16 @@ describe('CoupangOrderSource', () => {
       expect(snapshot?.sourceUpdatedAt).toBe(NOW.toISOString());
     });
 
+    it('상품준비중을 지난 주문은 우리가 수집한 주문일 때만 세라고 표시한다 — 밖에서 출고된 주문의 줄이 지워지는 근거다 (#1246)', async () => {
+      singleSheets[ORDER_A] = [sheet(ORDER_A, BOX_A1, 'DEPARTURE', [item(300000001)])];
+
+      const snapshot = await source.fetchOrder(ORDER_A);
+
+      expect(snapshot?.marketStock).toEqual([
+        { channelItemId: '300000001', unsettledQuantity: 2, onlyIfCollected: true },
+      ]);
+    });
+
     it('0건이면 null', async () => {
       await expect(source.fetchOrder(ORDER_A)).resolves.toBeNull();
     });

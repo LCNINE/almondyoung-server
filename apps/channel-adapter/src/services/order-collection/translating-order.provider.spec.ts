@@ -1,3 +1,6 @@
+import { CoupangOrderSource } from './coupang-order.source';
+import { MedusaOrderSource } from './medusa-order.source';
+import { NaverOrderSource } from './naver-order.source';
 import { createOrderProvider } from './translating-order.provider';
 import { OrderProcessingStageError } from './order-processing-stage.error';
 import { isAcknowledgingProvider, type SyncableChannelOrderProvider } from './channel-order-provider.interface';
@@ -201,5 +204,34 @@ describe('acknowledgeCollected 위임 (#1245)', () => {
 
     expect(plain.acknowledgeCollected).toBeUndefined();
     expect(replayable.acknowledgeCollected).toBeUndefined();
+  });
+});
+
+describe('readMarketOrder (#1246)', () => {
+  const translator = { translate: jest.fn() };
+
+  it('쿠팡 source 만 `readMarketOrder` 가 있다', () => {
+    // 선언만 본다 — source 의 클라이언트는 부르지 않는다.
+    const providerOf = (source: unknown) => createOrderProvider(source as any, translator as any);
+    const none = {} as any;
+
+    expect(providerOf(new CoupangOrderSource(none, none)).readMarketOrder).toBeDefined();
+    expect(providerOf(new MedusaOrderSource(none)).readMarketOrder).toBeUndefined();
+    expect(providerOf(new NaverOrderSource(none)).readMarketOrder).toBeUndefined();
+  });
+
+  it('번역하지 않고 스냅샷의 마켓 줄을 돌려주고, 채널이 빈 응답을 주면 줄이 없다', async () => {
+    const lines = [{ channelItemId: 'a', unsettledQuantity: 1 }];
+    const source = {
+      channel: 'coupang',
+      rescansOpenOrders: true,
+      fetchOrders: jest.fn(),
+      fetchOrder: jest.fn().mockResolvedValueOnce({ externalOrderId: 'A', marketStock: lines }).mockResolvedValue(null),
+    };
+    const provider = createOrderProvider(source as any, translator as any);
+
+    await expect(provider.readMarketOrder?.('A')).resolves.toEqual({ externalOrderId: 'A', lines });
+    await expect(provider.readMarketOrder?.('B')).resolves.toEqual({ externalOrderId: 'B', lines: [] });
+    expect(translator.translate).not.toHaveBeenCalled();
   });
 });
