@@ -52,7 +52,11 @@ export class TranslatingOrderProvider implements ChannelOrderProvider {
     if (isRescanningSource(source)) {
       this.readMarketOrder = async (externalOrderId) => {
         const snapshot = await source.fetchOrder(externalOrderId);
-        return (snapshot && marketOrderOf(snapshot)) ?? { externalOrderId, lines: [] };
+        if (!snapshot) return { externalOrderId, lines: [] };
+        const order = marketOrderOf(snapshot);
+        // 빈 줄로 읽으면 팔리는 주문의 수량이 조용히 지워진다.
+        if (!order) throw new Error(`스냅샷에 마켓 줄이 없다: ${externalOrderId}`);
+        return order;
       };
     }
   }

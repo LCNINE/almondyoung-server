@@ -1178,9 +1178,8 @@ export class OrderPollerOrchestrator {
     ]);
     const { released, failed } = await this.marketOrderTracker.settleVanished(provider.channel, seen, read);
     if (released.length > 0) {
-      // core 는 이 출고를 모른다 — 줄을 지우면 마켓 수량이 그만큼 다시 는다.
-      this.logger.warn(
-        `[${provider.channel}] 채널에서 이미 처리돼 더는 빼지 않는다. 우리 창고에서 나갔다면 core 재고를 손으로 맞춘다: ${released.join(', ')}`,
+      this.logger.log(
+        `[${provider.channel}] 목록에서 사라진 주문 ${released.length}건의 줄을 지웠다: ${released.join(', ')}`,
       );
     }
     if (failed.length > 0) {

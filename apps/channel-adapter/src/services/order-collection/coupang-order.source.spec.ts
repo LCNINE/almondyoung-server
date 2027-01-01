@@ -733,6 +733,55 @@ describe('CoupangOrderSource', () => {
     });
   });
 
+  describe('취소·반품된 주문의 단건 조회는 400 이다 (#1246)', () => {
+    const badRequest = (message: string) =>
+      Object.assign(new Error(`쿠팡 발주서 단건 조회 (orderId) 실패: 쿠팡 400: {"code":400,"message":"${message}"}`), {
+        status: 400,
+      });
+    const cancelled = () => badRequest('해당 주문이 취소 또는 반품 되었습니다.');
+
+    it('발주서가 없는 것으로 읽는다', async () => {
+      getSingleOrderSheetByOrderId.mockRejectedValue(cancelled());
+
+      await expect(source.fetchOrder(ORDER_A)).resolves.toBeNull();
+    });
+
+    it('즉시취소만 있는 주문은 취소로 끝난 주문으로 올린다', async () => {
+      instantCancels = [
+        receipt('500000000000000004', ORDER_B, 'CANCEL_REQUEST', [{ vendorItemId: 300000003, cancelCount: 2 }]),
+      ];
+      getSingleOrderSheetByOrderId.mockRejectedValue(cancelled());
+
+      const { cancelledOrders, fetchFailures } = await source.fetchOrdersInWindow(null);
+
+      expect(fetchFailures).toEqual([]);
+      expect(cancelledOrders).toEqual([
+        { externalOrderId: ORDER_B, lines: [{ channelItemId: '300000003', unsettledQuantity: 0 }] },
+      ]);
+    });
+
+    it('상품준비중·출고중지요청 주문은 지금처럼 «비었다» 실패다', async () => {
+      sheetsByStatus.INSTRUCT = [sheet(ORDER_A, BOX_A1, 'INSTRUCT', [item(300000001)])];
+      stopRequests = [
+        receipt('500000000000000003', ORDER_B, 'RELEASE_STOP_UNCHECKED', [{ vendorItemId: 300000003, cancelCount: 2 }]),
+      ];
+      getSingleOrderSheetByOrderId.mockRejectedValue(cancelled());
+
+      const { fetchFailures } = await source.fetchOrdersInWindow(null);
+
+      expect(fetchFailures.map(({ externalOrderId, error }) => [externalOrderId, error])).toEqual([
+        [ORDER_A, expect.stringContaining('단건 조회가 비었다')],
+        [ORDER_B, expect.stringContaining('단건 조회가 비었다')],
+      ]);
+    });
+
+    it('다른 400 은 던진다 — 틀린 주문번호를 취소로 읽지 않는다', async () => {
+      getSingleOrderSheetByOrderId.mockRejectedValue(badRequest('다른 판매자의 주문입니다.'));
+
+      await expect(source.fetchOrder(ORDER_A)).rejects.toThrow('다른 판매자의 주문');
+    });
+  });
+
   describe('fetchOrder', () => {
     it('단건 조회로 같은 스냅샷을 만든다', async () => {
       singleSheets[ORDER_A] = [sheet(ORDER_A, BOX_A1, 'ACCEPT', [item(300000001)])];

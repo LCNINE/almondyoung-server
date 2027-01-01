@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { SalesChannel } from '@packages/event-contracts/streams';
 import { CoreSalesOrderLookupClient } from '../clients/core-sales-order-lookup.client';
 import type { MarketOrder } from '../order-collection/channel-order-source.interface';
@@ -16,6 +16,10 @@ const MAX_VANISHED_READ_FAILURES = 3;
  */
 @Injectable()
 export class MarketOrderTracker {
+  private readonly logger = new Logger(MarketOrderTracker.name);
+  /** 조회 실패로 그만둔 채널의 마지막 실패 주문번호 — 다음에는 그 뒤부터 본다. */
+  private readonly resumeAfter = new Map<SalesChannel, string>();
+
   constructor(
     private readonly repository: MarketStockRepository,
     private readonly coreOrders: CoreSalesOrderLookupClient,
@@ -37,7 +41,7 @@ export class MarketOrderTracker {
     ]);
 
     const resend: string[] = [];
-    const rewrites: { externalOrderId: string; lines: UnsettledLine[] }[] = [];
+    const rewrites: { externalOrderId: string; lines: UnsettledLine[]; handledOutside: boolean }[] = [];
     const endedLines: { externalOrderId: string; hash: string }[] = [];
     for (const order of orders) {
       const { externalOrderId } = order;
@@ -47,7 +51,10 @@ export class MarketOrderTracker {
 
       const lines = unsettledLinesOf(order, isCollected);
       const changedItemIds = changedItemIdsOf(before, lines);
-      if (changedItemIds.length > 0) rewrites.push({ externalOrderId, lines });
+      if (changedItemIds.length > 0) {
+        const handledOutside = !isCollected && lines.length === 0 && wasHandledInChannel(order);
+        rewrites.push({ externalOrderId, lines, handledOutside });
+      }
       resend.push(...changedItemIds);
 
       if (before.length === 0) {
@@ -61,8 +68,14 @@ export class MarketOrderTracker {
 
     // 표시가 먼저다 — 줄이나 «봤다»를 먼저 쓰면 표시가 실패했을 때 다음 주기는 바뀐 것이 없다고 본다.
     if (resend.length > 0) await this.repository.requestResend(channel, resend, new Date());
-    for (const { externalOrderId, lines } of rewrites) {
+    for (const { externalOrderId, lines, handledOutside } of rewrites) {
       await this.repository.replaceUnsettled(channel, externalOrderId, lines);
+      // core 는 이 출고를 모른다 — 줄을 지우면 마켓 수량이 그만큼 다시 는다.
+      if (handledOutside) {
+        this.logger.warn(
+          `[${channel}] 채널에서 이미 처리돼 더는 빼지 않는다. 우리 창고에서 나갔다면 core 재고를 손으로 맞춘다: ${externalOrderId}`,
+        );
+      }
     }
     for (const { externalOrderId, hash } of endedLines) {
       await this.seen.upsert(channel, ENDED_LINES_SEEN, externalOrderId, hash);
@@ -111,25 +124,42 @@ export class MarketOrderTracker {
     const unseen = [...(await this.repository.unsettledLines(channel)).keys()].filter((id) => !seenOrderIds.has(id));
     const collected = await this.repository.collectedOrderIds(channel, unseen);
 
+    const targets = this.resumed(channel, unseen.filter((id) => !collected.has(id)).sort());
+
     const observed: string[] = [];
     const failed: { externalOrderId: string; error: string }[] = [];
-    for (const externalOrderId of unseen.filter((id) => !collected.has(id))) {
+    let stoppedAt: string | undefined;
+    for (const externalOrderId of targets) {
       let order: MarketOrder;
       try {
         order = await read(externalOrderId);
       } catch (error) {
         failed.push({ externalOrderId, error: error instanceof Error ? error.message : String(error) });
-        if (failed.length >= MAX_VANISHED_READ_FAILURES) break;
+        if (failed.length >= MAX_VANISHED_READ_FAILURES) {
+          stoppedAt = externalOrderId;
+          break;
+        }
         continue;
       }
       await this.observe(channel, [order]);
       observed.push(externalOrderId);
     }
 
+    if (stoppedAt === undefined) this.resumeAfter.delete(channel);
+    else this.resumeAfter.set(channel, stoppedAt);
+
     if (observed.length === 0) return { released: [], failed };
     // 그사이 수집된 주문은 줄이 남는다 — 실제로 지워졌는지는 읽어서 확인한다.
     const remaining = await this.repository.unsettledLines(channel, observed);
     return { released: observed.filter((id) => !remaining.has(id)), failed };
+  }
+
+  /** 정렬된 대상을 지난번에 그만둔 자리 다음부터 한 바퀴 돌게 한다 — 늘 실패하는 주문이 뒤를 막지 않게. */
+  private resumed(channel: SalesChannel, sorted: string[]): string[] {
+    const after = this.resumeAfter.get(channel);
+    if (after === undefined) return sorted;
+    const start = sorted.findIndex((id) => id > after);
+    return start < 0 ? sorted : [...sorted.slice(start), ...sorted.slice(0, start)];
   }
 
   /** core 에 판매주문이 생긴 주문의 줄을 지운다 — 그 뒤로는 core 가 스스로 뺀다. 조회 실패는 던진다. */
@@ -145,6 +175,11 @@ export class MarketOrderTracker {
       externalOrderIds.filter((externalOrderId) => found.get(externalOrderId)?.salesOrder),
     );
   }
+}
+
+/** 결제완료를 지난(상품준비중·출고) 줄에 살아 있는 수량이 있다 — 취소로 끝난 것이 아니라 채널에서 처리된 것이다. */
+function wasHandledInChannel({ lines }: MarketOrder): boolean {
+  return lines.some((line) => line.onlyIfCollected && line.unsettledQuantity > 0);
 }
 
 /** 상품마다 한 줄로 합친 «뺄 수량». 0 인 줄은 빠진다. */

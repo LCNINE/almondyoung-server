@@ -323,7 +323,13 @@ export class CoupangOrderSource
   }
 
   private async fetchSheetsByOrderId(orderId: string): Promise<ParsedSheet[]> {
-    const response = await this.orderClient.getSingleOrderSheetByOrderId(orderId);
+    let response: Awaited<ReturnType<CoupangOrderSheetReader['getSingleOrderSheetByOrderId']>>;
+    try {
+      response = await this.orderClient.getSingleOrderSheetByOrderId(orderId);
+    } catch (error) {
+      if (isCancelledOrReturned(error)) return [];
+      throw error;
+    }
     const sheets = dedupeByShipmentBox(
       (response.data ?? []).map((raw) => ({ info: parseCoupangOrderSheet(raw), raw })),
     );
@@ -650,6 +656,16 @@ export class CoupangOrderSource
       ];
     });
   }
+}
+
+/**
+ * 취소·반품된 주문의 단건 조회는 빈 응답이 아니라 400 이다(쿠팡 공식 문서, 반복 호출하지 말라고 한다) — «발주서 없음»으로 읽는다.
+ * 틀린 주문번호·다른 판매자의 주문도 400 이라 문구까지 본다.
+ */
+function isCancelledOrReturned(error: unknown): boolean {
+  return (
+    error instanceof Error && 'status' in error && error.status === 400 && error.message.includes('취소 또는 반품')
+  );
 }
 
 /** 응답 봉투가 타입대로 왔는지 런타임에 본다 — 타입은 검증된 적 없는 약속일 뿐이다. */

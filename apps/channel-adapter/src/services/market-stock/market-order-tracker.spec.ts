@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { MarketStockLine } from '../order-collection/channel-order-source.interface';
 import { MarketOrderTracker } from './market-order-tracker';
 import type { UnsettledLine } from './market-stock.repository';
@@ -22,12 +23,13 @@ function makeHashes() {
 }
 
 function setup(options: { collected?: boolean; recorded?: UnsettledLine[]; lookup?: jest.Mock } = {}) {
-  const store = new InMemoryMarketStock(new Map(options.collected ? [['coupang:o1', true]] : []));
+  const mappings = new Map(options.collected ? [['coupang:o1', true]] : []);
+  const store = new InMemoryMarketStock(mappings);
   if (options.recorded) store.lines.set('o1', options.recorded);
   const lookup = options.lookup ?? jest.fn();
   const tracker = new MarketOrderTracker(store as any, { lookup } as any, makeHashes() as any);
   const observe = (...lines: MarketStockLine[]) => tracker.observe('coupang', [{ externalOrderId: 'o1', lines }]);
-  return { tracker, store, lookup, observe };
+  return { tracker, store, mappings, lookup, observe };
 }
 
 describe('MarketOrderTracker.observe', () => {
@@ -174,6 +176,33 @@ describe('MarketOrderTracker.observe', () => {
   });
 });
 
+describe('MarketOrderTracker.observe — 채널에서 이미 처리된 주문', () => {
+  const recorded = [{ channelItemId: 'a', quantity: 2 }];
+  const warnings = () => jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('수집하지 않은 주문이 상품준비중으로 보여 줄이 사라지면 번호를 경고한다', async () => {
+    const warn = warnings();
+    const { store, observe } = setup({ recorded });
+
+    await observe(line('a', 2, { onlyIfCollected: true }));
+
+    expect(store.lines.size).toBe(0);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('core 재고를 손으로 맞춘다: o1'));
+  });
+
+  it('취소로 줄이 0 이 된 주문은 경고하지 않는다', async () => {
+    const warn = warnings();
+    const { store, observe } = setup({ recorded });
+
+    await observe(line('a', 0, { onlyIfCollected: true }));
+
+    expect(store.lines.size).toBe(0);
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
 describe('MarketOrderTracker.requestResend', () => {
   it('새 변화가 나간 주문의 상품만 표시한다 — 취소돼 0 이 된 줄도 포함한다', async () => {
     const { tracker, store } = setup();
@@ -303,5 +332,38 @@ describe('MarketOrderTracker.settleVanished', () => {
     expect(read).toHaveBeenCalledTimes(3);
     expect(result.failed).toHaveLength(3);
     expect(store.lines.size).toBe(5);
+  });
+
+  it('늘 실패하는 주문 셋이 뒤를 막지 않는다 — 다음 호출은 마지막 실패 다음부터 본다', async () => {
+    const { tracker, store } = holding(['o4', 'o3', 'o2', 'o1']);
+    const read = jest.fn(async (externalOrderId: string) => {
+      if (externalOrderId !== 'o4') throw new Error('coupang 500');
+      return departed(externalOrderId);
+    });
+
+    await tracker.settleVanished('coupang', new Set(), read);
+    const second = await tracker.settleVanished('coupang', new Set(), read);
+
+    expect(second.released).toEqual(['o4']);
+    expect([...store.lines.keys()].sort()).toEqual(['o1', 'o2', 'o3']);
+  });
+
+  it('줄을 지우다 난 DB 오류는 밖으로 나온다', async () => {
+    const { tracker, store } = holding(['o1']);
+    jest.spyOn(store, 'requestResend').mockRejectedValue(new Error('db down'));
+
+    await expect(tracker.settleVanished('coupang', new Set(), departed)).rejects.toThrow('db down');
+  });
+
+  it('확인한 뒤 줄을 지우기 전에 수집된 주문은 줄이 남고 `released` 에 없다', async () => {
+    const { tracker, store, mappings } = holding(['o1']);
+
+    const result = await tracker.settleVanished('coupang', new Set(), async (externalOrderId) => {
+      mappings.set('coupang:o1', true);
+      return departed(externalOrderId);
+    });
+
+    expect(store.lines.get('o1')).toEqual(held);
+    expect(result.released).toEqual([]);
   });
 });

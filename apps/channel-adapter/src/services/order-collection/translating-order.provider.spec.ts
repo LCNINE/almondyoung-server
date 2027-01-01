@@ -1,3 +1,5 @@
+import { MarketOrderTracker } from '../market-stock/market-order-tracker';
+import { InMemoryMarketStock } from '../market-stock/testing/in-memory-market-stock';
 import { CoupangOrderSource } from './coupang-order.source';
 import { MedusaOrderSource } from './medusa-order.source';
 import { NaverOrderSource } from './naver-order.source';
@@ -233,5 +235,44 @@ describe('readMarketOrder (#1246)', () => {
     await expect(provider.readMarketOrder?.('A')).resolves.toEqual({ externalOrderId: 'A', lines });
     await expect(provider.readMarketOrder?.('B')).resolves.toEqual({ externalOrderId: 'B', lines: [] });
     expect(translator.translate).not.toHaveBeenCalled();
+  });
+});
+
+describe('readMarketOrder — 줄을 지우는 근거 (#1246)', () => {
+  it('취소된 쿠팡 주문의 줄은 `settleVanished` 로 지워진다', async () => {
+    const cancelled = Object.assign(new Error('쿠팡 400: 해당 주문이 취소 또는 반품 되었습니다.'), { status: 400 });
+    const source = new CoupangOrderSource(
+      { getSingleOrderSheetByOrderId: jest.fn().mockRejectedValue(cancelled) } as any,
+      {} as any,
+    );
+    const provider = createOrderProvider(source, { translate: jest.fn() } as any);
+    const store = new InMemoryMarketStock();
+    store.lines.set('o1', [{ channelItemId: 'a', quantity: 2 }]);
+    const tracker = new MarketOrderTracker(
+      store as any,
+      {} as any,
+      {
+        computeHash: () => 'h',
+        getStoredHash: async () => null,
+        upsert: async () => undefined,
+      } as any,
+    );
+
+    const result = await tracker.settleVanished('coupang', new Set(), provider.readMarketOrder!);
+
+    expect(result).toEqual({ released: ['o1'], failed: [] });
+    expect(store.lines.size).toBe(0);
+  });
+
+  it('스냅샷은 있는데 마켓 줄이 없으면 던진다 — 팔리는 주문의 줄을 조용히 지우지 않는다', async () => {
+    const source = {
+      channel: 'coupang',
+      rescansOpenOrders: true,
+      fetchOrders: jest.fn(),
+      fetchOrder: jest.fn().mockResolvedValue({ externalOrderId: 'A' }),
+    };
+    const provider = createOrderProvider(source as any, { translate: jest.fn() } as any);
+
+    await expect(provider.readMarketOrder?.('A')).rejects.toThrow('마켓 줄이 없다');
   });
 });

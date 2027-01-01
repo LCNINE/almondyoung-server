@@ -3010,12 +3010,14 @@ describe('OrderPollerOrchestrator — 마켓이 판 수량 기록 (#1246)', () =
       const readMarketOrder = departed();
       const { orchestrator, store } = setup(read([], []), { channel: 'coupang', readMarketOrder });
       const warn = jest.spyOn(Logger.prototype, 'warn');
+      const log = jest.spyOn(Logger.prototype, 'log');
       store.lines.set('Y', held('Y'));
 
       await orchestrator.poll();
 
       expect(store.lines.size).toBe(0);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('core 재고를 손으로 맞춘다: Y'));
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('1건의 줄을 지웠다: Y'));
     });
 
     it('목록에는 있는데 읽지 못한 주문은 사라진 것이 아니다', async () => {
