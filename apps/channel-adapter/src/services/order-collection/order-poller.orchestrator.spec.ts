@@ -16,10 +16,12 @@ import {
 import { OrderProcessingStageError } from './order-processing-stage.error';
 import { NaverOrderSource } from './naver-order.source';
 import { ChannelOrderTranslator } from './channel-order.translator';
-import { TranslatingOrderProvider } from './translating-order.provider';
+import { createOrderProvider, TranslatingOrderProvider } from './translating-order.provider';
+import { CoupangOrderSource } from './coupang-order.source';
+import { CollectedOrderReader } from './collected-order.reader';
 import { MarketOrderTracker } from '../market-stock/market-order-tracker';
 import { InMemoryMarketStock } from '../market-stock/testing/in-memory-market-stock';
-import { coupangRateLimiter } from '../../adapters/coupang/clients/coupang-rate-limiter';
+import { CoupangRateLimiter, coupangRateLimiter } from '../../adapters/coupang/clients/coupang-rate-limiter';
 
 describe('OrderPollerOrchestrator', () => {
   it('ingests a virtual provider through the transactional mapping and typed outbox path without polling Core', async () => {
@@ -3821,6 +3823,116 @@ function makeFailureService() {
     findAllOpenByExternalOrderId: jest.fn().mockResolvedValue([]),
   };
 }
+
+describe('OrderPollerOrchestrator — 쿠팡 즉시취소가 몰린 날 (#2081)', () => {
+  const NOW = new Date('2026-11-11T03:00:00.000Z');
+  const orderIds = (prefix: string, count: number) =>
+    Array.from({ length: count }, (_, index) => `${prefix}${String(index + 1).padStart(17, '0')}`);
+  const COLLECTED = orderIds('2', 20);
+  const NEVER_COLLECTED = orderIds('3', 20);
+  /** 팔린 수량만 남겨 둔 채 취소 접수 조회 범위를 벗어난 주문 */
+  const VANISHED = orderIds('4', 4);
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
+    for (const level of ['log', 'warn', 'error'] as const) {
+      jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined);
+    }
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('여러 주기를 돌려도 쿠팡 호출이 멈추지 않고, 수집한 주문의 취소가 한 번씩 core 로 간다', async () => {
+    const limiter = new CoupangRateLimiter({ perSecond: 2 });
+    const pauses: string[] = [];
+    const lookups: string[] = [];
+    const orderClient = {
+      getAllOrderSheetsByStatus: async () => [],
+      acknowledgeOrdersheets: jest.fn(),
+      getSingleOrderSheetByOrderId: async (orderId: string) => {
+        await limiter.acquire({ waitWhilePaused: false }).catch((error: unknown) => {
+          pauses.push(orderId);
+          throw error;
+        });
+        lookups.push(orderId);
+        limiter.recordError();
+        throw Object.assign(new Error('쿠팡 400: 해당 주문이 취소 또는 반품 되었습니다.'), { status: 400 });
+      },
+    };
+    const returnClient = {
+      getReturnRequests: async ({ cancelType }: { cancelType?: string }) => ({
+        data:
+          cancelType === 'CANCEL'
+            ? [...COLLECTED, ...NEVER_COLLECTED].map((orderId, index) => ({
+                receiptId: String(500 + index),
+                orderId,
+                receiptStatus: 'CANCEL_REQUEST',
+                createdAt: '2026-11-11T10:00:00',
+                cancelCountSum: 1,
+                returnItems: [{ vendorItemId: 300 + index, cancelCount: 1 }],
+              }))
+            : [],
+      }),
+    };
+    const db = makeDb();
+    for (const channelOrderId of COLLECTED) {
+      db.mappings.set(`coupang:${channelOrderId}`, {
+        salesChannel: 'coupang',
+        channelOrderId,
+        wmsOrderId: `wms_${channelOrderId}`,
+      });
+    }
+    const store = new InMemoryMarketStock(db.mappings);
+    for (const orderId of VANISHED) store.lines.set(orderId, [{ channelItemId: `item-${orderId}`, quantity: 1 }]);
+    const hashes = makeHashService();
+    const failures = makeFailureService();
+    const enqueue = jest
+      .fn<Promise<void>, [{ eventType: string; payload: { externalOrderId?: string } }, unknown]>()
+      .mockResolvedValue(undefined);
+    const source = new CoupangOrderSource(
+      orderClient,
+      returnClient,
+      new CollectedOrderReader(store as any, hashes as any),
+    );
+    const orchestrator = new OrderPollerOrchestrator(
+      [createOrderProvider(source, new ChannelOrderTranslator({ resolve: jest.fn() } as any))],
+      makeSyncStatus() as any,
+      { enqueue } as any,
+      hashes as any,
+      failures as any,
+      db as any,
+      makeSalesChannelClient(['coupang']) as any,
+      new MarketOrderTracker(store as any, { lookup: jest.fn() } as any, hashes as any),
+    );
+    // 같은 시간에 재고 전송도 거절당하고 있다 — 거절 뒤 2초를 쉰다.
+    const stockRefusals = setInterval(() => limiter.recordError(), 2_000);
+
+    for (let cycle = 0; cycle < 3; cycle++) {
+      let finished = false;
+      const poll = orchestrator.poll().then(() => {
+        finished = true;
+      });
+      while (!finished) await jest.advanceTimersByTimeAsync(1_000);
+      await poll;
+    }
+    clearInterval(stockRefusals);
+
+    expect(pauses).toEqual([]);
+    expect(failures.recordProcessingFailure).not.toHaveBeenCalled();
+    const cancelledOrderIds = enqueue.mock.calls
+      .filter(([event]) => event.eventType === 'OrderCancelled')
+      .map(([event]) => event.payload.externalOrderId);
+    expect(cancelledOrderIds).toEqual(COLLECTED);
+    expect([...lookups].sort()).toEqual([...COLLECTED, ...VANISHED]);
+    // 취소된 상품의 재고를 다시 보낸다 — 수집했든 아니든.
+    expect([...store.resend]).toEqual(
+      expect.arrayContaining([...COLLECTED, ...NEVER_COLLECTED].map((_, index) => String(300 + index))),
+    );
+  });
+});
 
 function makeDb(
   options: {

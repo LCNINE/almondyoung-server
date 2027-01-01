@@ -11,7 +11,7 @@ import {
   ChannelOrderSnapshot,
   ChannelPaymentState,
   LifecycleObservation,
-  MarketOrder,
+  CancelledChannelOrder,
   MarketStockLine,
   AcknowledgingChannelOrderSource,
   RescanningChannelOrderSource,
@@ -25,6 +25,7 @@ import {
   parseCoupangCancelReceipt,
   parseCoupangOrderSheet,
 } from './coupang-order-fields';
+import { CollectedOrderReader, ORDER_CANCELLED_KEY } from './collected-order.reader';
 import { errorMessage } from './order-processing-stage.error';
 
 /**
@@ -59,6 +60,14 @@ export interface CoupangCancelReceiptReader {
   ): Promise<{ code?: number; message?: string; data?: unknown; nextToken?: string }>;
 }
 
+/** 우리가 그 주문을 어디까지 처리했는지. `CollectedOrderReader` 가 그대로 이 모양을 만족한다. */
+export interface CoupangCollectedOrders {
+  /** 우리가 수집한 주문 */
+  collectedOrderIds(channel: SalesChannel, externalOrderIds: readonly string[]): Promise<ReadonlySet<string>>;
+  /** 주문 전체 취소를 이미 core 로 낸 주문 */
+  cancelledOrderIds(channel: SalesChannel, externalOrderIds: readonly string[]): Promise<ReadonlySet<string>>;
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 /**
@@ -73,6 +82,12 @@ const INSTANT_CANCEL_FIRST_RUN_MS = DAY_MS;
 /** 취소 접수 목록 무한 페이징 방어. 50건 × 40쪽 = 2000건으로, 우리 주문량에서 도달할 수 없다. */
 const MAX_RECEIPT_PAGES = 40;
 const RECEIPTS_PER_PAGE = 50;
+/**
+ * 취소된 주문의 400 을 받은 뒤 다음 단건 조회까지 두는 간격. 호출 제한기는 이 400 도 오류로 세어 5초에 8건이면 쿠팡 호출
+ * 전체를 10분 멈춘다. 이 간격이면 5초에 많아야 2건이라, 재고 거절(5초에 3건까지)과 겹쳐도 닿지 않는다.
+ * 건수로 자르지 않는 이유: 다음 주기로 미룬 취소가 KST 자정을 넘기면 조회 범위에서 빠져 core 로 가지 않는다.
+ */
+const CANCELLED_LOOKUP_GAP_MS = 2_500;
 /** 상품준비중 처리 한 번에 보낼 수 있는 상자 수(쿠팡 상한). */
 const ACKNOWLEDGE_BOXES_PER_CALL = 50;
 
@@ -114,10 +129,13 @@ export class CoupangOrderSource
   readonly channel: SalesChannel = 'coupang';
   readonly rescansOpenOrders = true;
   private readonly logger = new Logger(CoupangOrderSource.name);
+  /** 이 시각 전에는 단건 조회를 하지 않는다. */
+  private nextLookupAt = 0;
 
   constructor(
     @Inject(CoupangOrderClient) private readonly orderClient: CoupangOrderSheetReader,
     @Inject(CoupangReturnClient) private readonly returnClient: CoupangCancelReceiptReader,
+    @Inject(CollectedOrderReader) private readonly collectedOrders: CoupangCollectedOrders,
   ) {}
 
   async fetchOrders(since: Date | null): Promise<ChannelOrderSnapshot[]> {
@@ -176,7 +194,7 @@ export class CoupangOrderSource
     });
 
     const fetchFailures: ChannelOrderFetchFailure[] = [];
-    const cancelledOrders: MarketOrder[] = [];
+    const cancelledOrders: CancelledChannelOrder[] = [];
     const failedOrderIds = new Set<string>();
     const recordFailure = (orderId: string, error: unknown) => {
       if (failedOrderIds.has(orderId)) return;
@@ -214,24 +232,34 @@ export class CoupangOrderSource
     }
 
     // 스캔에 없는 주문의 취소 접수 — 상품준비중을 지나 이미 출고 중이거나(출고중지요청), 즉시취소로 결제완료 목록에서
-    // 빠졌다. 단건 조회로 채워야 그 주문의 취소 관측이 나간다.
-    for (const [orderId, receipts] of receiptsByOrder) {
-      if (sheetsByOrder.has(orderId) || failedOrderIds.has(orderId)) continue;
+    // 빠졌다. 즉시취소만 있는 주문은 취소 접수만으로 끝낼 수 있으면 조회하지 않는다 — 취소된 주문의 조회는 400 이다.
+    const unscanned = [...receiptsByOrder].filter(
+      ([orderId]) => !sheetsByOrder.has(orderId) && !failedOrderIds.has(orderId),
+    );
+    const instantlyCancelledIds = unscanned
+      .filter(([, receipts]) => receipts.every((receipt) => receipt.kind === 'instant-cancel'))
+      .map(([orderId]) => orderId);
+    const collected = await this.collectedOrders.collectedOrderIds(this.channel, instantlyCancelledIds);
+    const alreadySent = await this.collectedOrders.cancelledOrderIds(this.channel, [...collected]);
+    const finished = new Set(instantlyCancelledIds.filter((id) => !collected.has(id) || alreadySent.has(id)));
+    const instantlyCancelled = new Set(instantlyCancelledIds);
+
+    for (const [orderId, receipts] of unscanned) {
+      if (finished.has(orderId)) {
+        cancelledOrders.push(this.buildCancelledOrder(orderId, receipts, changedAt));
+        continue;
+      }
       try {
-        const sheets = await this.fetchSheetsByOrderId(orderId);
+        const sheets = instantlyCancelled.has(orderId)
+          ? await this.fetchSheetsUnlessCancelled(orderId)
+          : await this.fetchSheetsByOrderId(orderId);
         if (sheets.length > 0) {
+          // 취소되지 않은 상자가 이미 출고 중이다 — 취소 관측은 발주서의 `cancelCount` 가 낸다.
           sheetsByOrder.set(orderId, sheets);
-        } else if (receipts.some((receipt) => receipt.kind === 'release-stop')) {
-          throw new Error(`쿠팡 발주서 단건 조회가 비었다: 출고중지요청이 있는 주문 ${orderId}`);
+        } else if (instantlyCancelled.has(orderId)) {
+          cancelledOrders.push(this.buildCancelledOrder(orderId, receipts, changedAt));
         } else {
-          // 즉시취소만 있는 주문 — 관측할 발주서가 없다. 매 주기 처리 실패 행을 만들면 격리함이 소음으로 찬다.
-          cancelledOrders.push({
-            externalOrderId: orderId,
-            lines: receipts.flatMap(({ info }) =>
-              info.items.map((entry) => ({ channelItemId: entry.vendorItemId, unsettledQuantity: 0 })),
-            ),
-          });
-          this.logger.warn(`[coupang] 즉시취소된 주문 ${orderId} 의 발주서 단건 조회가 비었다 — 이번 주기는 건너뛴다.`);
+          throw new Error(`쿠팡 발주서 단건 조회가 비었다: 출고중지요청이 있는 주문 ${orderId}`);
         }
       } catch (error) {
         recordFailure(orderId, error);
@@ -265,16 +293,10 @@ export class CoupangOrderSource
   /**
    * replay·즉시 끌어오기 전용 단건. 주기 스캔과 같은 스냅샷을 만들되 취소 접수는 싣지 않는다 — replay 는 주문 후보만
    * 다시 처리하고, 출고중지요청은 다음 주기 스캔이 다시 준다. 취소·반품된 주문의 400 은 `null`, 그 밖의 실패는 그대로
-   * throw 한다. 수집 주기는 그 400 도 실패로 남긴다 — 수집한 주문의 취소가 흔적 없이 사라지면 안 된다.
+   * throw 한다.
    */
   async fetchOrder(externalOrderId: string): Promise<ChannelOrderSnapshot | null> {
-    let sheets: ParsedSheet[];
-    try {
-      sheets = await this.fetchSheetsByOrderId(externalOrderId);
-    } catch (error) {
-      if (isCancelledOrReturned(error)) return null;
-      throw error;
-    }
+    const sheets = await this.fetchSheetsUnlessCancelled(externalOrderId);
     if (sheets.length === 0) return null;
     return this.buildSnapshot(externalOrderId, sheets, [], new Date().toISOString());
   }
@@ -329,8 +351,18 @@ export class CoupangOrderSource
     if (firstError !== undefined) throw firstError;
   }
 
+  /** 취소·반품된 주문의 400 을 빈 목록으로 읽는다. */
+  private async fetchSheetsUnlessCancelled(orderId: string): Promise<ParsedSheet[]> {
+    try {
+      return await this.fetchSheetsByOrderId(orderId);
+    } catch (error) {
+      if (isCancelledOrReturned(error)) return [];
+      throw error;
+    }
+  }
+
   private async fetchSheetsByOrderId(orderId: string): Promise<ParsedSheet[]> {
-    const response = await this.orderClient.getSingleOrderSheetByOrderId(orderId);
+    const response = await this.lookUp(orderId);
     const sheets = dedupeByShipmentBox(
       (response.data ?? []).map((raw) => ({ info: parseCoupangOrderSheet(raw), raw })),
     );
@@ -341,6 +373,17 @@ export class CoupangOrderSource
       );
     }
     return sheets;
+  }
+
+  private async lookUp(orderId: string): Promise<{ data?: readonly unknown[] | null }> {
+    const wait = this.nextLookupAt - Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    try {
+      return await this.orderClient.getSingleOrderSheetByOrderId(orderId);
+    } catch (error) {
+      if (isCancelledOrReturned(error)) this.nextLookupAt = Date.now() + CANCELLED_LOOKUP_GAP_MS;
+      throw error;
+    }
   }
 
   /** `nextToken` 을 따라 끝까지 받는다. 쿠팡은 마지막 쪽에서 빈 문자열을 준다. */
@@ -572,7 +615,7 @@ export class CoupangOrderSource
       return [
         {
           eventType: 'OrderCancelled',
-          eventKey: 'cancelled',
+          eventKey: ORDER_CANCELLED_KEY,
           payload: {
             reason: 'CUSTOMER_REQUEST',
             reasonDetail: '쿠팡 주문 취소 수집',
@@ -608,10 +651,44 @@ export class CoupangOrderSource
     });
   }
 
+  /** 발주서를 받을 수 없는 즉시취소 주문. 아는 것은 취소 접수뿐이라 그 내용으로 주문 전체의 취소를 낸다. */
+  private buildCancelledOrder(
+    orderId: string,
+    receipts: ParsedReceipt[],
+    sourceUpdatedAt: string,
+  ): CancelledChannelOrder {
+    const infos = receipts.map((receipt) => receipt.info);
+    const vendorItemIds = infos.flatMap((info) => info.items.map((entry) => entry.vendorItemId));
+    return {
+      externalOrderId: orderId,
+      sourceUpdatedAt,
+      lines: vendorItemIds.map((channelItemId) => ({ channelItemId, unsettledQuantity: 0 })),
+      lifecycle: [
+        {
+          eventType: 'OrderCancelled',
+          eventKey: ORDER_CANCELLED_KEY,
+          payload: {
+            reason: 'CUSTOMER_REQUEST',
+            reasonDetail: '쿠팡 즉시취소 접수 수집',
+            cancelledBy: 'coupang',
+            cancelledAt:
+              infos
+                .map((info) => info.createdAt)
+                .sort()
+                .at(-1) ?? sourceUpdatedAt,
+            refundRequired: false,
+          },
+          rawEvent: { orderId, receiptIds: infos.map((info) => info.receiptId), vendorItemIds },
+        },
+      ],
+    };
+  }
+
   /**
    * 출고중지요청 접수 하나 = `ChannelCancelRequested` 하나(#1283 계약). 승인 API 대상·중복 판정 모두 접수번호다 —
    * 출고중지완료는 접수 단위로만 처리된다(스펙 §2). 철회 뒤 재요청은 쿠팡이 새 접수번호를 주는 것으로 본다.
-   * 즉시취소 접수는 승인할 요청이 아니라 관측을 내지 않는다 — 그 취소는 발주서의 `cancelCount` 가 낸다.
+   * 즉시취소 접수는 승인할 요청이 아니라 여기서 관측을 내지 않는다 — 그 취소는 발주서의 `cancelCount` 가 내고,
+   * 발주서를 받을 수 없으면 `buildCancelledOrder` 가 낸다.
    */
   private buildCancelRequests(orderId: string, receipts: ParsedReceipt[]): LifecycleObservation[] {
     return receipts.flatMap((receipt): LifecycleObservation[] => {
