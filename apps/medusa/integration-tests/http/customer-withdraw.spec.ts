@@ -135,6 +135,88 @@ medusaIntegrationTestRunner({
       expect(unrelatedAfter.deleted_at).toBeNull();
     });
 
+    it('removes customer attribution from purchase history without changing order facts', async () => {
+      const { userId } = await seedWithdrawableCustomer({ withAddresses: false });
+      const db = getContainer().resolve(ContainerRegistrationKeys.PG_CONNECTION);
+      await db('purchase_limit_claim').insert([
+        {
+          id: 'withdraw-purchase-confirmed',
+          almond_user_id: userId,
+          master_id: 'withdraw-master',
+          order_id: 'withdraw-order',
+          quantity: 2,
+          status: 'CONFIRMED',
+          confirmed_at: new Date(),
+        },
+        {
+          id: 'withdraw-purchase-reserved',
+          almond_user_id: userId,
+          master_id: 'withdraw-master',
+          cart_id: 'withdraw-cart',
+          attempt_id: 'withdraw-attempt',
+          quantity: 3,
+          status: 'RESERVED',
+        },
+        {
+          id: 'withdraw-purchase-other',
+          almond_user_id: 'unrelated',
+          master_id: 'withdraw-master',
+          cart_id: 'unrelated-cart',
+          attempt_id: 'unrelated-attempt',
+          quantity: 1,
+          status: 'RESERVED',
+        },
+      ]);
+
+      expect((await withdraw(userId)).status).toBe(200);
+
+      const rows = await db('purchase_limit_claim').where('master_id', 'withdraw-master').orderBy('id');
+      expect(rows).toMatchObject([
+        { almond_user_id: null, quantity: 2, status: 'CONFIRMED', order_id: 'withdraw-order' },
+        { almond_user_id: 'unrelated', quantity: 1, status: 'RESERVED', cart_id: 'unrelated-cart' },
+        { almond_user_id: null, quantity: 3, status: 'RESERVED', cart_id: 'withdraw-cart' },
+      ]);
+      expect((await withdraw(userId)).data.customer).toBe('not_found');
+    });
+
+    it('retries attribution removal even if customer anonymization already succeeded', async () => {
+      const { userId, customer } = await seedWithdrawableCustomer({ withAddresses: false });
+      const db = getContainer().resolve(ContainerRegistrationKeys.PG_CONNECTION);
+      await db('purchase_limit_claim').insert({
+        id: 'withdraw-purchase-retry',
+        almond_user_id: userId,
+        master_id: 'retry-master',
+        order_id: 'retry-order',
+        quantity: 1,
+        status: 'CONFIRMED',
+        confirmed_at: new Date(),
+      });
+      await db.raw(`ALTER TABLE purchase_limit_claim ADD CONSTRAINT withdraw_unlink_probe
+        CHECK (id <> 'withdraw-purchase-retry' OR almond_user_id IS NOT NULL)`);
+      try {
+        const response = await api.post(
+          `/admin/customers/by-almond-user/${userId}/withdraw`,
+          {},
+          { ...adminHeaders, validateStatus: () => true },
+        );
+        expect(response.status).toBeGreaterThanOrEqual(500);
+        const [removed] = await getContainer()
+          .resolve(Modules.CUSTOMER)
+          .listCustomers({ id: customer.id }, { withDeleted: true });
+        expect(removed.deleted_at).not.toBeNull();
+      } finally {
+        await db.raw('ALTER TABLE purchase_limit_claim DROP CONSTRAINT withdraw_unlink_probe');
+      }
+
+      expect((await withdraw(userId)).data.customer).toBe('not_found');
+      expect(await db('purchase_limit_claim').where({ id: 'withdraw-purchase-retry' }).first()).toMatchObject({
+        almond_user_id: null,
+        quantity: 1,
+        status: 'CONFIRMED',
+        order_id: 'retry-order',
+      });
+    });
+
     it('레거시 my-auth identity 도 함께 지운다 — (a)/(b) 와 무관한 별도 identity 라 dedupe 가 아니라 합산이다', async () => {
       const { userId, email } = await seedWithdrawableCustomer();
       const authModule = getContainer().resolve(Modules.AUTH);

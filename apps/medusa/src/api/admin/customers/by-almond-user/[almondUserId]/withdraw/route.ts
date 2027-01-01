@@ -1,6 +1,9 @@
 import { AuthenticatedMedusaRequest, MedusaResponse } from '@medusajs/framework/http';
 import { MedusaError } from '@medusajs/framework/utils';
-import { withdrawCustomerWorkflow } from '../../../../../../workflows/customers/withdraw-customer';
+import {
+  unlinkPurchaseHistoryWorkflow,
+  withdrawCustomerWorkflow,
+} from '../../../../../../workflows/customers/withdraw-customer';
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -23,6 +26,8 @@ export const POST = async (req: AuthenticatedMedusaRequest, res: MedusaResponse)
   }
 
   const { result } = await withdrawCustomerWorkflow(req.scope).run({ input: { almondUserId } });
+  // The original input remains authoritative on retry even if Medusa already anonymized the customer.
+  await unlinkPurchaseHistoryWorkflow(req.scope).run({ input: { almondUserId } });
 
   res.status(200).json(result);
 };

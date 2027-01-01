@@ -20,6 +20,8 @@ export const CHECKOUT_ERROR_CODES = {
   couponInactive: "COUPON_INACTIVE",
   /** 배송비 쿠폰이 두 장 이상 붙어 있다. */
   shippingCouponStacked: "SHIPPING_COUPON_STACKED",
+  purchaseLimitExceeded: "PURCHASE_LIMIT_EXCEEDED",
+  purchaseLimitUnavailable: "PURCHASE_LIMIT_UNAVAILABLE",
 } as const
 
 export type CheckoutErrorCode =
@@ -54,6 +56,14 @@ const PATTERNS: Array<{ test: RegExp; code: CheckoutErrorCode }> = [
     test: /^SHIPPING_COUPON_STACKED$/,
     code: CHECKOUT_ERROR_CODES.shippingCouponStacked,
   },
+  {
+    test: /^PURCHASE_LIMIT_EXCEEDED[.]?$/,
+    code: CHECKOUT_ERROR_CODES.purchaseLimitExceeded,
+  },
+  {
+    test: /^PURCHASE_LIMIT_(?:UNRESOLVED|CONFLICT|CART_RESERVED)[.]?$/,
+    code: CHECKOUT_ERROR_CODES.purchaseLimitUnavailable,
+  },
 ]
 
 /** 아는 에러면 코드를, 모르면 null 을 돌려준다. */
@@ -67,4 +77,13 @@ export function toCheckoutErrorCode(error: unknown): CheckoutErrorCode | null {
   if (!message) return null
 
   return PATTERNS.find((pattern) => pattern.test.test(message))?.code ?? null
+}
+
+export function purchaseLimitMessageKey(error: unknown) {
+  const code = toCheckoutErrorCode(error)
+  if (code === CHECKOUT_ERROR_CODES.purchaseLimitExceeded)
+    return "purchaseLimitExceeded"
+  if (code === CHECKOUT_ERROR_CODES.purchaseLimitUnavailable)
+    return "purchaseLimitUnavailable"
+  return null
 }

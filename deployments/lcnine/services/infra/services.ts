@@ -878,6 +878,8 @@ export function setup(infra: SharedInfra) {
     REDIS_URL: redisUrl(0),
     CACHE_REDIS_URL: redisUrl(1),
     MEDUSA_FF_CACHING: 'true',
+    // Keep capture enabled and enforcement off until the historical ledger audit is approved.
+    PURCHASE_LIMIT_ENFORCED: 'false',
     // Auth
     JWT_SECRET: medusaJwtSecret.value,
     COOKIE_SECRET: medusaCookieSecret.value,

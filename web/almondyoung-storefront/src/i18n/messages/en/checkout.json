@@ -395,6 +395,8 @@
     "couponExpired": "The coupon you applied has expired, so the order could not be completed. Please remove it and try again.",
     "couponInactive": "The coupon you applied is not available right now, so the order could not be completed. Please remove it and try again.",
     "shippingCouponStacked": "Only one shipping discount coupon can be used. Please keep just one and try again.",
+    "purchaseLimitExceeded": "This item exceeds your lifetime purchase limit. Reduce the quantity or remove the item.",
+    "purchaseLimitUnavailable": "We couldn’t verify the purchase limit. Refresh your cart and try again.",
     "stock": {
       "notCharged": "You were not charged and no order was created.",
       "goToCart": "Go to cart",

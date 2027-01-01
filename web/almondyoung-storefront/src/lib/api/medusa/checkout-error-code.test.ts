@@ -77,3 +77,22 @@ describe("쿠폰 관련 실패", () => {
     )
   })
 })
+
+describe("평생 구매 한도 관련 실패", () => {
+  it("평생 구매 한도 초과를 결제 오류로 인식한다", () => {
+    expect(toCheckoutErrorCode(new Error("PURCHASE_LIMIT_EXCEEDED."))).toBe(
+      "PURCHASE_LIMIT_EXCEEDED"
+    )
+    expect(toCheckoutErrorCode("PURCHASE_LIMIT_EXCEEDED")).toBe(
+      "PURCHASE_LIMIT_EXCEEDED"
+    )
+  })
+
+  it.each([
+    "PURCHASE_LIMIT_UNRESOLVED",
+    "PURCHASE_LIMIT_CONFLICT.",
+    "PURCHASE_LIMIT_CART_RESERVED",
+  ])("재시도가 필요한 %s를 같은 고객 안내로 연결한다", (message) => {
+    expect(toCheckoutErrorCode(message)).toBe("PURCHASE_LIMIT_UNAVAILABLE")
+  })
+})

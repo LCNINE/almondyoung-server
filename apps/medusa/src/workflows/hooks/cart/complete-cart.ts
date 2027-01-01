@@ -13,17 +13,23 @@ import { requiresIssuance, resolveVisibility } from '../../../api/admin/promotio
 import { isUsable, hasPolicyStarted } from '../../../modules/promotion-meta/validity';
 import { StepResponse } from '@medusajs/framework/workflows-sdk';
 import { grantsFor, grantsGovernUsage } from '../../../modules/promotion-meta/grants';
-import { consumeCouponGrantsForCart, restoreConsumedCouponGrants, type ConsumeRequest } from './consume-coupon-grants';
+import { consumeCouponGrantsForCart, type ConsumeRequest } from './consume-coupon-grants';
 import type { CouponGrantRow } from '../../../modules/promotion-meta/service';
 import { findPromotionCapViolations } from './enforce-promotion-cap';
 import { assertNoStackedShippingAdjustments } from './shipping-discount-stacking';
+import {
+  reservePurchaseLimitsForCart,
+  restoreCompleteCartCompensation,
+  restorePurchaseLimitClaims,
+  type CompleteCartCompensation,
+} from './purchase-limit';
 import { isOverseasProduct, requiresMembershipToPurchase, type MembershipProduct } from '../../../utils/membership-filter';
 // import { getInventoryValidationFailures } from '../../../utils/validate-inventory';
 
 const PERSONAL_CUSTOMS_CODE_PATTERN = /^[A-Za-z]\d{12}$/;
 const WELCOME_MEMBERSHIP_TAG = 'welcome-membership';
 
-completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
+completeCartWorkflow.hooks.validate(async ({ cart }, { container, runId }) => {
   const query = container.resolve(ContainerRegistrationKeys.QUERY);
 
   // 훅 입력 카트의 정본은 `customer.*` 다(`completeCartFields` 엔 최상위 `customer_id` 가 없다 —
@@ -120,7 +126,14 @@ completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
   // 해외직구 상품 통관부호 검증 — 주문 완료 직전 최종 방어
   const { data: cartsWithItems } = await query.graph({
     entity: 'cart',
-    fields: ['id', 'shipping_address.metadata', 'items.variant.product.metadata', 'items.variant.product.tags.value'],
+    fields: [
+      'id',
+      'shipping_address.metadata',
+      'items.variant.id',
+      'items.variant.metadata',
+      'items.variant.product.metadata',
+      'items.variant.product.tags.value',
+    ],
     filters: { id: cart.id },
   });
 
@@ -305,17 +318,36 @@ completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
   //
   // // 재고 부족이 없으면 통과
 
-  // ── 소모: 훅의 마지막 문장 (ADR-0034 결정 5). 위의 어떤 거절도 장을 잡은 뒤에 일어나지 않는다. ──
-  const consumed = await consumeCouponGrantsForCart(
-    promotionMetaService,
-    { cart_id: cart.id, customer_id: customerId, now: new Date() },
-    consumeRequests,
+  // 모든 사전 검증을 통과한 뒤 구매 수량을 선점한다. 쿠폰 소모는 기존 순서대로 마지막이다.
+  const purchase = await reservePurchaseLimitsForCart(
+    {
+      id: cart.id,
+      completedAt: cart.completed_at,
+      customer: cart.customer,
+      items: cart.items,
+      projectedItems: fullCart?.items,
+    },
+    runId,
+    container,
   );
-  // 두 번째 인자(보상)의 입력이다 — 뒤 스텝이 실패하면 이번 실행이 잡은 장을 놓는다.
-  return new StepResponse(undefined, consumed);
-}, async (consumed, { container }) => {
-  // 훅 보상 — 주문 생성·재고예약·결제 승인 중 어느 것이 실패해도 여기로 온다. 실패한 스텝이 이 훅
-  // 자신이면 `consumed` 는 undefined 다(그 경우는 invoke 가 스스로 놓고 던졌다).
-  const promotionMetaService = container.resolve<PromotionMetaModuleService>(PROMOTION_META_MODULE);
-  await restoreConsumedCouponGrants(promotionMetaService, consumed);
+
+  try {
+    const consumed = await consumeCouponGrantsForCart(
+      promotionMetaService,
+      { cart_id: cart.id, customer_id: customerId, now: new Date() },
+      consumeRequests,
+    );
+    const compensation: CompleteCartCompensation = purchase ? { ...consumed, purchase } : consumed;
+    return new StepResponse(undefined, compensation);
+  } catch (error) {
+    // 쿠폰 소모에서 실패하면 이 훅은 보상 입력을 반환하지 못하므로 이미 잡은 선점을 여기서 해제한다.
+    try {
+      await restorePurchaseLimitClaims(purchase, container);
+    } catch {
+      container.resolve(ContainerRegistrationKeys.LOGGER).warn(`[purchase-limit] Compensation failed for cart ${cart.id}`);
+    }
+    throw error;
+  }
+}, async (compensation, { container }) => {
+  await restoreCompleteCartCompensation(compensation, container);
 });

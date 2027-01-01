@@ -203,6 +203,9 @@ module.exports = defineConfig({
       resolve: './src/modules/promotion-meta',
     },
     {
+      resolve: './src/modules/purchase-limit',
+    },
+    {
       resolve: './src/modules/time-sale',
     },
     {

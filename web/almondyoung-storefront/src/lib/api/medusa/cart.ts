@@ -21,6 +21,8 @@ import { createRefreshThrottle } from "@lib/utils/refresh-throttle"
 import { HttpTypes } from "@medusajs/types"
 import { revalidateTag } from "next/cache"
 import { redirect } from "next/navigation"
+import { getTranslations } from "next-intl/server"
+import { purchaseLimitMessageKey } from "./checkout-error-code"
 import { HttpApiError } from "../api-error"
 import { getRegion } from "./regions"
 import { listActiveTimeSales } from "./time-sale"
@@ -295,6 +297,14 @@ export async function updateCart(
     .catch(medusaError)
 }
 
+async function translatePurchaseLimitError(message: unknown) {
+  const key = purchaseLimitMessageKey(message)
+  if (!key) return null
+
+  const t = await getTranslations("checkout.fail")
+  return t(key)
+}
+
 export async function addToCart({
   variantId,
   quantity,
@@ -351,7 +361,9 @@ export async function addToCart({
       err?.response?.data?.message ??
       err?.message ??
       "장바구니 담기에 실패했습니다."
-    return { error: String(message) }
+    return {
+      error: (await translatePurchaseLimitError(message)) ?? String(message),
+    }
   }
 }
 
@@ -421,7 +433,9 @@ export async function createBuyNowCart(params: {
       err?.response?.data?.message ??
       err?.message ??
       "바로구매 처리 중 오류가 발생했습니다."
-    return { error: String(message) }
+    return {
+      error: (await translatePurchaseLimitError(message)) ?? String(message),
+    }
   }
 
   const cartCacheTag = await getCacheTag("carts")
@@ -965,7 +979,7 @@ export async function updateLineItem({
     ...(await getAuthHeaders()),
   }
 
-  await sdk.store.cart
+  return sdk.store.cart
     .updateLineItem(cartId, lineId, { quantity }, {}, headers)
     .then(async () => {
       const cartCacheTag = await getCacheTag("carts")
@@ -974,7 +988,13 @@ export async function updateLineItem({
       const fulfillmentCacheTag = await getCacheTag("fulfillment")
       revalidateTag(fulfillmentCacheTag)
     })
-    .catch(medusaError)
+    .catch(async (error) => {
+      const message = await translatePurchaseLimitError(
+        error?.response?.data?.message ?? error?.message
+      )
+      if (message) return { error: message }
+      medusaError(error)
+    })
 }
 
 export async function deleteLineItem(lineId: string, cartId: string) {
