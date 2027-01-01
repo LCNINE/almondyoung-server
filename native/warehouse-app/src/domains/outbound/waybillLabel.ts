@@ -151,6 +151,9 @@ const CONFLICT_MESSAGES: Record<string, string> = {
   WAYBILL_LABEL_NOT_ALLOCATED: WAYBILL_LABEL_NOT_ALLOCATED_MESSAGE,
   WAYBILL_LABEL_UNAVAILABLE:
     '이 송장은 앱에서 인쇄할 수 없어요(수기 등록 또는 한진 외 택배사).',
+  WAYBILL_PRINT_REQUEST_CHANGED:
+    '그사이 출력을 누른 기록이 있어요. 프린터에 종이가 나왔는지 확인해 주세요.',
+  WAYBILL_PRINT_REQUEST_CLOSED: '이미 닫힌 요청이에요.',
 };
 const OTHER_CONFLICT = '송장 상태가 바뀌었어요. 관리자에게 문의해 주세요.';
 const NOT_FOUND = '출고 정보를 찾을 수 없어요.';

@@ -12,10 +12,29 @@ import {
   IsUUID,
   IsObject,
   IsString,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
+
+export class SellmateWaybillRowItemDto {
+  @ApiProperty({ example: '속눈썹 영양제' })
+  @IsString()
+  @MaxLength(500)
+  productName!: string;
+
+  @ApiProperty({ example: '블랙 / 10mm' })
+  @IsString()
+  @MaxLength(500)
+  option!: string;
+
+  @ApiProperty({ example: 1 })
+  @IsInt()
+  @Min(1)
+  @Max(1_000_000)
+  quantity!: number;
+}
 
 export class SellmateWaybillRowDto {
   @ApiProperty({ description: '엑셀 행 번호', example: 2 })
@@ -37,6 +56,18 @@ export class SellmateWaybillRowDto {
   @IsString()
   @MaxLength(128)
   trackingNo!: string;
+
+  @ApiPropertyOptional({
+    type: [SellmateWaybillRowItemDto],
+    description: '이 송장에 담긴 상품(파일에서 읽지 못했으면 생략)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => SellmateWaybillRowItemDto)
+  items?: SellmateWaybillRowItemDto[];
 }
 
 export class SellmateWaybillUploadDto {
@@ -119,6 +150,9 @@ export class SellmateWaybillApplyDto {
 
   @ApiProperty({ type: SellmateWaybillCountsDto })
   counts!: SellmateWaybillCountsDto;
+
+  @ApiProperty({ description: '담긴 상품을 알 수 없는 송장 수. 그 주문은 전체가 배송 중으로 보인다' })
+  unknownItemWaybills!: number;
 }
 
 export class SellmateWaybillUploadLogDto {
@@ -147,7 +181,10 @@ export class SellmateWaybillUploadLogDto {
 const CORRECTION_KINDS = ['void', 'restore', 'replace', 'reassign'] as const;
 
 export class SellmateWaybillCorrectionRequestDto {
-  @ApiProperty({ enum: CORRECTION_KINDS, description: '무효·복구·교체(같은 주문, 새 번호·택배사)·옮기기(다른 주문, 같은 번호)' })
+  @ApiProperty({
+    enum: CORRECTION_KINDS,
+    description: '무효·복구·교체(같은 주문, 새 번호·택배사)·옮기기(다른 주문, 같은 번호)',
+  })
   @IsIn(CORRECTION_KINDS)
   kind!: (typeof CORRECTION_KINDS)[number];
 
@@ -259,7 +296,11 @@ export class SellmateOrderCorrectionLogDto extends SellmateWaybillCorrectionLogD
   @ApiPropertyOptional({ type: String, nullable: true, description: '원 주문의 고객 주문번호(display)' })
   fromOrderNo!: string | null;
 
-  @ApiPropertyOptional({ type: String, nullable: true, description: '옮겨 간 주문의 고객 주문번호(display). 옮기기가 아니면 null' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: '옮겨 간 주문의 고객 주문번호(display). 옮기기가 아니면 null',
+  })
   toOrderNo!: string | null;
 }
 

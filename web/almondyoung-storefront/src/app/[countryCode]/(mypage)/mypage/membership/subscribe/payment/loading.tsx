@@ -3,7 +3,7 @@ import { MypageMembershipSubscribePaymentSkeleton } from "@/components/skeletons
 
 export default function Loading() {
   return (
-    <MypageLoadingShell title="멤버십 구독">
+    <MypageLoadingShell title="멤버십 구독" showSeasonTheme={false}>
       <MypageMembershipSubscribePaymentSkeleton />
     </MypageLoadingShell>
   )

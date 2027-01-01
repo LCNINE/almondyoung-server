@@ -75,6 +75,7 @@ describe('LocationService system locations', () => {
   it('bootstraps all four required roles with conflict-safe inserts', async () => {
     const inserted: Array<Record<string, unknown>> = [];
     const roles = Object.keys(SYSTEM_LOCATION_DEFAULTS);
+    const locked = roles.map((role) => ({ id: `location-${role}`, isActive: true, systemRole: role }));
     const trx = {
       insert: jest.fn(() => ({
         values: jest.fn((value: Record<string, unknown>) => {
@@ -84,13 +85,9 @@ describe('LocationService system locations', () => {
       })),
       select: jest.fn(() => ({
         from: jest.fn(() => ({
-          where: jest.fn(() => ({
-            orderBy: jest.fn(() => ({
-              for: jest
-                .fn()
-                .mockResolvedValue(roles.map((role) => ({ id: `location-${role}`, isActive: true, systemRole: role }))),
-            })),
-          })),
+          where: jest.fn(() =>
+            Object.assign(Promise.resolve([]), { orderBy: () => ({ for: () => Promise.resolve(locked) }) }),
+          ),
         })),
       })),
     };
@@ -122,6 +119,35 @@ describe('LocationService system locations', () => {
       isActive: true,
       locationType: 'zone',
     });
+  });
+
+  it.each([
+    ['모두 쓰고 있으면 배타 잠금을 잡지 않는다', true, 0],
+    ['쓰지 않는 자리가 있으면 잠그고 되살린다', false, 1],
+  ])('%s', async (_name, isActive, locks) => {
+    const rows = Object.keys(SYSTEM_LOCATION_DEFAULTS).map((role, index) => ({
+      id: `location-${role}`,
+      isActive: index > 0 || isActive,
+      systemRole: role,
+    }));
+    const lock = jest.fn(() => Promise.resolve(rows));
+    const reactivated = jest.fn(() => Promise.resolve());
+    const trx = {
+      insert: () => ({ values: () => ({ onConflictDoNothing: () => Promise.resolve() }) }),
+      select: () => ({
+        from: () => ({
+          where: () =>
+            Object.assign(Promise.resolve(rows.filter((row) => row.isActive)), { orderBy: () => ({ for: lock }) }),
+        }),
+      }),
+      update: () => ({ set: () => ({ where: reactivated }) }),
+    };
+    const dbService = { run: (fn: (tx: unknown) => unknown) => fn(trx) };
+
+    await new LocationService(dbService as never).ensureSystemLocations('warehouse');
+
+    expect(lock).toHaveBeenCalledTimes(locks);
+    expect(reactivated).toHaveBeenCalledTimes(locks);
   });
 
   it.each([

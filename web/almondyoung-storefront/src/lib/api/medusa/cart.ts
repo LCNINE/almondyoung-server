@@ -1077,6 +1077,29 @@ export async function initiatePaymentSession(
     .catch(medusaError)
 }
 
+/**
+ * 이 카트가 이미 주문이 됐는가. 무통장은 계좌만 발급돼도 주문이 만들어지므로, 결제창에서 뒤로 와
+ * 다시 결제하려는 고객을 가려내는 데 쓴다. 조회에 실패하면 false 로 두어 원래 오류를 안내하게 한다.
+ */
+export async function isCartOrdered(cartId: string): Promise<boolean> {
+  const headers = {
+    ...(await getAuthHeaders()),
+  }
+
+  return sdk.client
+    .fetch<{ cart: { completed_at?: string | null } }>(
+      `/store/carts/${cartId}`,
+      {
+        method: "GET",
+        query: { fields: "+completed_at" },
+        headers,
+        cache: "no-store",
+      }
+    )
+    .then(({ cart }) => Boolean(cart?.completed_at))
+    .catch(() => false)
+}
+
 export async function applyPromotions(codes: string[]) {
   const cartId = await getCartId()
 

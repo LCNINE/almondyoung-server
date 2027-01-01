@@ -3,18 +3,15 @@ import { DbService } from '@app/db';
 import { inventorySchema } from '../../../../inventory/schema/inventory.schema';
 import { DemoCarrierRepository } from './demo-carrier.repository';
 
-const describeDb = process.env.REQUIRE_DEMO_LOGISTICS_SEED_DB === '1' ? describe : describe.skip;
+const DATABASE_URL = process.env.DATABASE_URL;
+const describeDb = DATABASE_URL ? describe : describe.skip;
 
 describeDb('DemoCarrierRepository transitions', () => {
   let dbService: DbService<typeof inventorySchema>;
   let repository: DemoCarrierRepository;
 
   beforeAll(() => {
-    const configuredUrl = process.env.DEMO_LOGISTICS_SEED_DATABASE_URL;
-    if (!configuredUrl) throw new Error('DEMO_LOGISTICS_SEED_DATABASE_URL is required when DB integration is enabled');
-    const runtimeDatabaseUrl = new URL(configuredUrl);
-    runtimeDatabaseUrl.searchParams.delete('uselibpqcompat');
-    dbService = new DbService({ connectionString: runtimeDatabaseUrl.toString() }, inventorySchema);
+    dbService = new DbService({ connectionString: DATABASE_URL as string }, inventorySchema);
     repository = new DemoCarrierRepository(dbService);
   });
 

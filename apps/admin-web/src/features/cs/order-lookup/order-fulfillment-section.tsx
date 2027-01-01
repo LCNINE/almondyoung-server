@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Can } from '@/components/auth/can';
@@ -34,6 +35,7 @@ import { lookupTierMenu } from '@/features/order/allocation-tier/tier-menu-place
 import { useReadGate } from '@/features/main/read-gate';
 import { useChangeAllocationTier } from '@/lib/services/orders/mutations';
 import { useShipHold } from '@/lib/services/orders/mutations';
+import { orderQueryKeys } from '@/lib/services/orders/query-keys';
 import { usePermissions } from '@/hooks/use-permission';
 import { CsShipHoldDialog } from './cs-ship-hold-dialog';
 import {
@@ -47,6 +49,7 @@ import type { ShipmentAdminSummary } from '@/lib/types/dto/fulfillment';
 import { canStartFulfillmentWork } from './fulfillment-work-policy';
 import type { OrderActionReadinessView } from './order-action-readiness.client';
 import { readinessReason } from './order-action-readiness-copy';
+import { OrderShortageNotice } from './order-shortage-notice';
 
 // 이력 창은 주문 이력 표 모듈에 있다 — 누를 때만 불러온다
 const BusinessTimelineModal = dynamic(
@@ -58,6 +61,7 @@ const BusinessTimelineModal = dynamic(
 );
 
 type SectionVariant = 'card' | 'list';
+export type FulfillmentDialogState = { labels: string[]; unsettled: boolean };
 export type FulfillmentWorkAction =
   | 'split'
   | 'consolidate'
@@ -136,6 +140,7 @@ function FulfillmentShipments({
   activeFulfillmentPendingKey,
   readiness,
   onReadinessChanged,
+  onDialogStateChange,
 }: {
   fo: { id: string };
   orderId: string;
@@ -151,6 +156,7 @@ function FulfillmentShipments({
   activeFulfillmentPendingKey?: string | null;
   readiness?: OrderActionReadinessView;
   onReadinessChanged?: () => void;
+  onDialogStateChange?: (state: FulfillmentDialogState) => void;
 }) {
   const gate = useReadGate(['fulfillment.shipment.read']);
   const query = useFulfillmentShipments(fo.id, { enabled: gate.enabled });
@@ -168,6 +174,7 @@ function FulfillmentShipments({
       activeFulfillmentPendingKey={activeFulfillmentPendingKey}
       readiness={readiness}
       onReadinessChanged={onReadinessChanged}
+      onDialogStateChange={onDialogStateChange}
       query={query}
     />
   );
@@ -392,6 +399,7 @@ function ShipmentLines({
   activeFulfillmentPendingKey,
   readiness,
   onReadinessChanged,
+  onDialogStateChange,
 }: {
   fo: { id: string };
   orderId: string;
@@ -408,12 +416,72 @@ function ShipmentLines({
   activeFulfillmentPendingKey?: string | null;
   readiness?: OrderActionReadinessView;
   onReadinessChanged?: () => void;
+  onDialogStateChange?: (state: FulfillmentDialogState) => void;
 }) {
   const look = LOOK[variant];
-  const [tiering, setTiering] = useState<AllocationTierDialogTarget | null>(
-    null
+  const queryClient = useQueryClient();
+  const [tiering, setTiering] = useState<{
+    target: AllocationTierDialogTarget;
+    orderId: string;
+    unsettled: boolean;
+    retained: boolean;
+    token: number;
+  } | null>(null);
+  const [holdTarget, setHoldTarget] = useState<{
+    shipmentId: string;
+    fulfillmentOrderId: string;
+    orderId: string;
+    orderNo: string;
+    unsettled: boolean;
+    retained: boolean;
+    token: number;
+  } | null>(null);
+  const lastOrderId = useRef(orderId);
+  const dialogToken = useRef(0);
+
+  useEffect(() => {
+    if (lastOrderId.current === orderId) return;
+
+    lastOrderId.current = orderId;
+    setTiering((current) =>
+      current && (current.unsettled || current.retained)
+        ? { ...current, retained: true }
+        : null
+    );
+    setHoldTarget((current) =>
+      current && (current.unsettled || current.retained)
+        ? { ...current, retained: true }
+        : null
+    );
+  }, [orderId]);
+
+  const visibleTiering =
+    tiering &&
+    (tiering.orderId === orderId || tiering.unsettled || tiering.retained)
+      ? tiering
+      : null;
+  const visibleHold =
+    holdTarget &&
+    (holdTarget.orderId === orderId ||
+      holdTarget.unsettled ||
+      holdTarget.retained)
+      ? holdTarget
+      : null;
+
+  useEffect(() => {
+    onDialogStateChange?.({
+      labels: [
+        visibleHold && '보류 사유',
+        visibleTiering && '할당 순위',
+      ].filter((label): label is string => Boolean(label)),
+      unsettled: Boolean(visibleHold?.unsettled || visibleTiering?.unsettled),
+    });
+  }, [onDialogStateChange, visibleHold, visibleTiering]);
+
+  useEffect(
+    () => () => onDialogStateChange?.({ labels: [], unsettled: false }),
+    [onDialogStateChange]
   );
-  const [holdTarget, setHoldTarget] = useState<string | null>(null);
   const access = usePermissions();
   const [copyMessage, setCopyMessage] = useState<{
     shipmentId: string;
@@ -576,9 +644,15 @@ function ShipmentLines({
                       label={`주문 ${orderNo} 순위 바꾸기`}
                       onPick={(tier) =>
                         setTiering({
-                          fulfillmentOrderId: fo.id,
-                          orderText: orderNo,
-                          tier,
+                          target: {
+                            fulfillmentOrderId: fo.id,
+                            orderText: orderNo,
+                            tier,
+                          },
+                          orderId,
+                          unsettled: false,
+                          retained: false,
+                          token: ++dialogToken.current,
                         })
                       }
                     />
@@ -613,7 +687,17 @@ function ShipmentLines({
                     ].includes(s.status)
                   }
                   className="text-xs text-primary underline disabled:text-gray-500 disabled:no-underline"
-                  onClick={() => setHoldTarget(s.id)}
+                  onClick={() =>
+                    setHoldTarget({
+                      shipmentId: s.id,
+                      fulfillmentOrderId: fo.id,
+                      orderId,
+                      orderNo,
+                      unsettled: false,
+                      retained: false,
+                      token: ++dialogToken.current,
+                    })
+                  }
                 >
                   보류하기·풀기
                 </button>
@@ -660,17 +744,66 @@ function ShipmentLines({
           ))}
         </ul>
       )}
-      <AllocationTierDialog target={tiering} onClose={() => setTiering(null)} />
-      {holdTarget && (
-        <CsShipHoldDialog
-          shipmentId={holdTarget}
+      {onSelectFulfillment && !isPending && !isError && (
+        <OrderShortageNotice
+          key={orderId}
           orderId={orderId}
+          fulfillmentOrderId={fo.id}
+          boxes={boxes}
+          onReloadBoxes={() => void refetch()}
+        />
+      )}
+      <AllocationTierDialog
+        target={visibleTiering?.target ?? null}
+        onClose={(reason) => {
+          setTiering((current) => {
+            if (!current || current.token !== visibleTiering?.token)
+              return current;
+            return reason === 'completed' && current.retained ? current : null;
+          });
+        }}
+        onUnsettledChange={(unsettled) =>
+          setTiering((current) =>
+            current &&
+            current.token === visibleTiering?.token &&
+            current.unsettled !== unsettled
+              ? { ...current, unsettled }
+              : current
+          )
+        }
+      />
+      {visibleHold && (
+        <CsShipHoldDialog
+          shipmentId={visibleHold.shipmentId}
+          orderId={visibleHold.orderId}
+          orderNo={visibleHold.orderNo}
           onClose={() => setHoldTarget(null)}
-          onStartIntake={onStartIntake}
+          onStartIntake={
+            visibleHold.orderId === orderId ? onStartIntake : undefined
+          }
+          onUnsettledChange={(unsettled) =>
+            setHoldTarget((current) =>
+              current &&
+              current.token === visibleHold.token &&
+              current.unsettled !== unsettled
+                ? { ...current, unsettled }
+                : current
+            )
+          }
           onDone={async () => {
-            await refetch({ throwOnError: true });
+            await queryClient.invalidateQueries(
+              {
+                queryKey: orderQueryKeys.fulfillmentShipments(
+                  visibleHold.fulfillmentOrderId
+                ),
+                exact: true,
+              },
+              { throwOnError: true }
+            );
           }}
-          onReadinessChanged={onReadinessChanged}
+          onReadinessChanged={
+            visibleHold.orderId === orderId ? onReadinessChanged : undefined
+          }
         />
       )}
     </>
@@ -722,6 +855,7 @@ export function OrderFulfillmentSection({
   activeFulfillmentPendingKey,
   readiness,
   onReadinessChanged,
+  onDialogStateChange,
 }: {
   orderId: string;
   orderNo: string;
@@ -740,6 +874,7 @@ export function OrderFulfillmentSection({
   activeFulfillmentPendingKey?: string | null;
   readiness?: OrderActionReadinessView;
   onReadinessChanged?: () => void;
+  onDialogStateChange?: (state: FulfillmentDialogState) => void;
 }) {
   const gate = useReadGate(['fulfillment.order.read']);
   const [timelineOpen, setTimelineOpen] = useState(false);
@@ -795,6 +930,7 @@ export function OrderFulfillmentSection({
               activeFulfillmentPendingKey={activeFulfillmentPendingKey}
               readiness={readiness}
               onReadinessChanged={onReadinessChanged}
+              onDialogStateChange={onDialogStateChange}
             />
           </tbody>
         </table>
@@ -821,6 +957,7 @@ export function OrderFulfillmentSection({
           activeFulfillmentPendingKey={activeFulfillmentPendingKey}
           readiness={readiness}
           onReadinessChanged={onReadinessChanged}
+          onDialogStateChange={onDialogStateChange}
         />
         {notes}
       </div>

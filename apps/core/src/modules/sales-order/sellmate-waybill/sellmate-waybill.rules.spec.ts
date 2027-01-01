@@ -41,6 +41,23 @@ describe('judgeSellmateWaybillRows', () => {
     expect(rows[0]).toMatchObject({ salesOrderId: 'so-8036', carrierCode: 'HANJIN' });
   });
 
+  it('같은 송장 줄은 상품을 합치고, 상품을 못 읽은 줄이 섞이면 비운다', () => {
+    const pen = { productName: '펜', option: '', quantity: 1 };
+    const ink = { productName: '색소', option: '블랙', quantity: 2 };
+    const row = { orderNo: '20261203-8036', carrier: '한진택배' };
+    const { rows } = judgeSellmateWaybillRows(
+      [
+        { ...row, line: 2, trackingNo: '1', items: [pen] },
+        { ...row, line: 3, trackingNo: '1', items: [ink] },
+        { ...row, line: 4, trackingNo: '2', items: [pen] },
+        { ...row, line: 5, trackingNo: '2' },
+      ],
+      facts(),
+    );
+
+    expect(rows.map((r) => r.items)).toEqual([[pen, ink], undefined]);
+  });
+
   it('합포장 — 같은 파일에서 한 번호가 두 주문에 걸리면 둘 다 붙인다', () => {
     const { rows, counts } = judgeSellmateWaybillRows(
       [

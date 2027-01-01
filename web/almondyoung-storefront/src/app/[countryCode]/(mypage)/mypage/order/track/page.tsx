@@ -67,7 +67,9 @@ export default async function OrderTrackPage({ searchParams }: OrderTrackPagePro
   const deliveredAt = shipments.find((s) => s.deliveredAt)?.deliveredAt
   const heroDate = (value: string) => formatDate(value, DATE_FORMATS.KO_MONTH_DAY_WEEKDAY)
 
-  const hero = unknown
+  const hero = tracking?.hasUnshippedItems
+    ? { title: t("partialTitle"), description: t("popup.partial") }
+    : unknown
     ? { title: t("unknownTitle"), description: t("unknownDescription") }
     : step === 5
       ? { title: deliveredAt ? t("deliveredTitle", { date: heroDate(deliveredAt) }) : t("deliveredTitleNoDate") }
@@ -167,6 +169,19 @@ export default async function OrderTrackPage({ searchParams }: OrderTrackPagePro
                       </div>
                     )}
                   </dl>
+
+                  {shipment.parcelItems && (
+                    <ul className="border-secondary mt-3 space-y-1 border-t pt-3">
+                      {shipment.parcelItems.map((item, index) => (
+                        <li key={index} className="flex justify-between gap-3">
+                          <span className="min-w-0 break-keep">{item.productName}</span>
+                          <span className="text-muted-foreground shrink-0">
+                            {t("popup.itemQuantity", { count: item.quantity })}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
 
                   {shipment.trackingEvents.length > 0 && (
                     <ol className="border-secondary mt-4 border-t pt-4">

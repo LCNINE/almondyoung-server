@@ -64,6 +64,7 @@ export const ORDER_EDIT_REFUSALS = [
   'LINE_COMPOSITION_NO_REMAINING', // 취소되어 바꿀 판매 수량이 없는 줄
   'ORDER_EDIT_BOX_IN_WORK', // 송장 살아 있음·배치 작업 중·집품 수량 있음
   'ORDER_EDIT_BLOCKED', // 셀메이트에 넘긴 주문·입점사 상자 등 커널이 막는 대상
+  'ORDER_EDIT_SELLMATE_SHIPPED', // 셀메이트 송장에 담긴 상품의 취소 — 회수는 셀메이트, 환불은 결제 상세
   'SEND_EXTRA_NO_REMAINING', // 처음 산 줄의 취소되지 않은 수량이 모두 0
   'SEND_EXTRA_RESEND_LIMIT',
   'SEND_EXTRA_SOURCE_CANCELLED',

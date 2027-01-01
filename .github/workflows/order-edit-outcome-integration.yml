@@ -46,10 +46,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
 
       - name: Install
-        run: npm ci
+        uses: ./.github/actions/npm-ci
 
       - name: Migrate isolated Core database
         run: npx drizzle-kit migrate --config apps/core/drizzle.config.ts

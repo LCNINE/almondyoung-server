@@ -19,3 +19,10 @@ describe('쿠팡 fulfillment', () => {
     expect(getChannelFulfillmentCapabilities('coupang')?.multipleTrackingNumbers).toBe(false);
   });
 });
+
+describe('재고 반영', () => {
+  it('네이버와 쿠팡은 어댑터가 보낸다 — 쿠팡 `inventory` 가 `adapter`', () => {
+    expect(CHANNEL_CAPABILITIES.naver).toMatchObject({ inventory: { kind: 'adapter', adapter: 'naver_smartstore' } });
+    expect(CHANNEL_CAPABILITIES.coupang).toMatchObject({ inventory: { kind: 'adapter', adapter: 'coupang' } });
+  });
+});

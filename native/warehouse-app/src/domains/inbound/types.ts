@@ -77,6 +77,9 @@ export interface InspectPurchaseOrderResult {
 
 export interface CancelPurchaseOrderReceiptInput {
   receiptLineId: string;
+  quantity: number;
+  /** 창을 연 때의 창고. 옛 서버는 받지 않고 버린다 */
+  expectedWarehouseId?: string;
   idempotencyKey: string;
 }
 
@@ -129,6 +132,14 @@ export interface PutawayBatchInput {
   lines: Array<{ lineId: string; quantity: number }>;
   toLocationId: string;
   rememberAsUsual?: boolean;
+  /** 그 선반에 있던 다른 상품들. 새 선반으로 옮긴 뒤 넣는다 */
+  displaced?: Array<{ skuId: string; toLocationId: string; quantity: number }>;
+  idempotencyKey: string;
+}
+
+export interface UndoPutawayInput {
+  /** 되돌릴 묶음 적치들의 멱등 키 */
+  putawayKeys: string[];
   idempotencyKey: string;
 }
 
@@ -164,6 +175,8 @@ export interface CancelPutawayInput {
 export interface CancelInboundInput {
   lineId: string;
   quantity: number;
+  /** 창을 연 때의 창고. 옛 서버는 받지 않고 버린다 */
+  expectedWarehouseId?: string;
   idempotencyKey: string;
 }
 

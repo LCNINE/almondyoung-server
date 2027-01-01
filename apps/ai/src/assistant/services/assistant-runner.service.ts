@@ -5,7 +5,9 @@ import type { SkillAttachment, SkillContext } from '../../skills/types';
 import { buildDateTimeContext } from '../lib/chat-datetime';
 import { closeDanglingToolCalls, type Message } from '../lib/conversation';
 import { getOpenAiClient, logUsage, model, toUserMessage } from '../lib/openai';
+import { toResponseInput } from '../lib/response-input';
 import type OpenAI from 'openai';
+import { toResponseInputItems } from 'openai/lib/responses/ResponseInputItems';
 import { urlEnv } from '../../platform/env';
 import { UploadedFileRepository } from '../../files/uploaded-file.repository';
 import type { RequestTenantId } from '../../tenancy/request-tenant';
@@ -50,14 +52,14 @@ export type RunInput = {
 };
 
 /** 스킬의 provider 중립 정의를 OpenAI function 형식으로 옮긴다. */
-function toOpenAiTools(grantedPermissions: readonly Permission[]): OpenAI.Chat.Completions.ChatCompletionTool[] {
+function toOpenAiTools(grantedPermissions: readonly Permission[]): OpenAI.Responses.FunctionTool[] {
   return buildToolDefinitions(grantedPermissions).map((t) => ({
     type: 'function',
-    function: {
-      name: t.name,
-      description: t.description,
-      parameters: t.input_schema as Record<string, unknown>,
-    },
+    name: t.name,
+    description: t.description,
+    parameters: t.input_schema as Record<string, unknown>,
+    // 도구 스키마에 선택 인자가 있다. strict 로 두면 모든 인자가 필수가 된다.
+    strict: false,
   }));
 }
 
@@ -71,9 +73,9 @@ export class AssistantRunnerService {
    * 권한 조합별 도구 정의. 조합은 몇 개뿐이고 프로세스 수명 동안 바뀌지 않으므로
    * 한 번 만들어 재사용한다 — 매 요청 다시 만들면 같은 JSON 을 반복해 직렬화할 뿐이다.
    */
-  private readonly toolsByPermissions = new Map<string, OpenAI.Chat.Completions.ChatCompletionTool[]>();
+  private readonly toolsByPermissions = new Map<string, OpenAI.Responses.FunctionTool[]>();
 
-  private toolsFor(grantedPermissions: readonly Permission[]): OpenAI.Chat.Completions.ChatCompletionTool[] {
+  private toolsFor(grantedPermissions: readonly Permission[]): OpenAI.Responses.FunctionTool[] {
     const key = [...grantedPermissions].sort().join('|');
     const cached = this.toolsByPermissions.get(key);
     if (cached) return cached;
@@ -104,11 +106,7 @@ export class AssistantRunnerService {
         this.uploadedFiles.record(fileId, contextId, input.sessionId ?? null, input.tenant),
     };
 
-    // system 은 매번 서버가 새로 붙인다 — 지시문을 고치면 진행 중인 대화에도 바로 반영된다.
-    const messages: Message[] = [
-      { role: 'system', content: buildSystemPrompt(grantedPermissions) },
-      ...history.filter((m) => m.role !== 'system'),
-    ];
+    const messages: Message[] = history.filter((m) => m.role !== 'system');
 
     // 지금이 언제인지는 마지막 사용자 턴 뒤에 붙인다. 시스템 프롬프트에 두면 캐시되는
     // 접두사의 맨 앞이 매 요청 바뀌어 캐시가 통째로 깨진다 (clip chat.constants.ts 의 교훈).
@@ -126,6 +124,18 @@ export class AssistantRunnerService {
 
     /** 이 턴에 새로 생긴 메시지만 따로 모은다 — 저장할 것은 이것뿐이다. */
     const turnStart = messages.length;
+
+    // 지시문은 매번 서버가 새로 붙인다 — 고치면 진행 중인 대화에도 바로 반영된다.
+    // instructions 인자는 입력 뒤에 붙어 캐시되는 접두사가 되지 못하므로 첫 항목으로 넣는다.
+    const modelInput: OpenAI.Responses.ResponseInputItem[] = [
+      { role: 'developer', content: buildSystemPrompt(grantedPermissions) },
+      ...toResponseInput(messages),
+    ];
+
+    const addToolResult = (callId: string, output: string) => {
+      messages.push({ role: 'tool', tool_call_id: callId, content: output });
+      modelInput.push({ type: 'function_call_output', call_id: callId, output });
+    };
 
     /**
      * 업로드 도구가 실제로 쓴 첨부의 키만 모은다. 도구가 ok:true 를 줘도 일부만 올라갈 수
@@ -162,45 +172,65 @@ export class AssistantRunnerService {
 
         // 스트리밍으로 받아 텍스트를 곧바로 흘려보낸다. 도구를 여러 번 도는
         // 작업은 20초 넘게 걸려서, 침묵이 길면 고장으로 읽힌다.
-        const streamed = await getOpenAiClient().chat.completions.create(
+        const streamed = await getOpenAiClient().responses.create(
           {
             model: model(),
-            messages,
+            input: modelInput,
             tools: this.toolsFor(grantedPermissions),
+            reasoning: { effort: 'medium' },
+            // 대화 원본은 우리 DB 에 있다. OpenAI 쪽에 응답을 남기지 않는다.
+            store: false,
             stream: true,
-            // 스트리밍은 기본적으로 usage 를 안 준다. 비용 추적이 끊기지 않게 켠다.
-            stream_options: { include_usage: true },
           },
           { signal },
         );
 
         let content = '';
-        const partials = new Map<number, { id: string; name: string; args: string }>();
+        let response: OpenAI.Responses.Response | null = null;
+        const output: OpenAI.Responses.ResponseOutputItem[] = [];
 
-        for await (const chunk of streamed) {
+        for await (const event of streamed) {
           if (aborted()) {
             yield { type: 'settled', event: 'aborted', payload: snapshot() };
             return;
           }
 
-          if (chunk.usage) logUsage(chunk.usage, { turn }, chunk.model);
-
-          const delta = chunk.choices[0]?.delta;
-          if (delta?.content) {
-            content += delta.content;
-            yield { type: 'delta', text: delta.content };
-          }
-
-          for (const part of delta?.tool_calls ?? []) {
-            const slot = partials.get(part.index) ?? { id: '', name: '', args: '' };
-            if (part.id) slot.id = part.id;
-            if (part.function?.name) slot.name += part.function.name;
-            if (part.function?.arguments) slot.args += part.function.arguments;
-            partials.set(part.index, slot);
+          if (event.type === 'response.output_text.delta' || event.type === 'response.refusal.delta') {
+            content += event.delta;
+            yield { type: 'delta', text: event.delta };
+          } else if (event.type === 'response.output_item.done') {
+            output.push(event.item);
+          } else if (event.type === 'response.completed' || event.type === 'response.incomplete') {
+            response = event.response;
+          } else if (event.type === 'response.failed') {
+            throw new Error(event.response.error?.message ?? 'OpenAI 응답 실패');
+          } else if (event.type === 'error') {
+            throw new Error(event.message);
           }
         }
 
-        const calls = [...partials.values()].filter((c) => c.name);
+        if (aborted()) {
+          yield { type: 'settled', event: 'aborted', payload: snapshot() };
+          return;
+        }
+        if (!response) throw new Error('OpenAI 응답이 끝나기 전에 연결이 끊겼다');
+
+        logUsage(response.usage, { turn }, response.model);
+
+        // 도중에 끊긴 응답의 도구 호출은 인자가 잘렸을 수 있어 실행하지 않는다.
+        if (response.status === 'incomplete') {
+          if (content) messages.push({ role: 'assistant', content });
+          const notice = '답변이 중간에 끊겼습니다. 이어서 진행하려면 "계속"이라고 말씀해 주세요.';
+          yield { type: 'settled', event: 'done', payload: snapshot(content ? `${content}\n\n${notice}` : notice) };
+          return;
+        }
+
+        // 추론 항목까지 그대로 돌려줘야 다음 라운드가 도구를 부른 이유를 이어받는다.
+        modelInput.push(...toResponseInputItems(output));
+
+        const calls = output
+          .filter((item) => item.type === 'function_call')
+          .map((item) => ({ id: item.call_id, name: item.name, args: item.arguments }));
 
         // content 를 null 로 둘 수 있는 것은 tool_calls 가 같이 있을 때뿐이다.
         // 도구를 부르지 않고 말도 없이 끝난 턴을 null 로 저장하면, 다음 턴에 그 기록을
@@ -236,14 +266,10 @@ export class AssistantRunnerService {
           try {
             toolInput = call.args ? JSON.parse(call.args) : {};
           } catch {
-            messages.push({
-              role: 'tool',
-              tool_call_id: call.id,
-              content: JSON.stringify({
-                ok: false,
-                error: '인자가 올바른 JSON 이 아니다. 다시 만들어 호출한다.',
-              }),
-            });
+            addToolResult(
+              call.id,
+              JSON.stringify({ ok: false, error: '인자가 올바른 JSON 이 아니다. 다시 만들어 호출한다.' }),
+            );
             continue;
           }
 
@@ -274,11 +300,7 @@ export class AssistantRunnerService {
           }
           yield { type: 'tool', name: call.name, status: 'done' };
 
-          messages.push({
-            role: 'tool',
-            tool_call_id: call.id,
-            content: JSON.stringify(result ?? null),
-          });
+          addToolResult(call.id, JSON.stringify(result ?? null));
         }
       }
 

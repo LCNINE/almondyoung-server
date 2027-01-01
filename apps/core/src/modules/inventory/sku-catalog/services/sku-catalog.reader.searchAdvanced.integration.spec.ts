@@ -242,6 +242,25 @@ describeIfDb('SkuCatalogReader.searchAdvanced (DB integration, rollback-only)', 
         expect(bySupplier.total).toBe(1);
       });
     });
+
+    it('unlinked 는 상품에 연결되지 않은 SKU 만 찾고 total 도 같이 센다', async () => {
+      await inRollbackTx(async (tx) => {
+        const token = randomUUID().slice(0, 8);
+        const [linked, unlinked] = await seedSkus(tx, token, 2);
+        const [matching] = await tx.insert(wmsTables.productMatchings).values({ variantId: randomUUID() }).returning();
+        await tx
+          .insert(wmsTables.productVariantSkuLinks)
+          .values({ productMatchingId: matching.id, skuId: linked, quantity: 1 });
+
+        const onlyUnlinked = await reader.searchAdvanced({ q: `it-${token}`, unlinked: true }, tx);
+        const all = await reader.searchAdvanced({ q: `it-${token}`, unlinked: false }, tx);
+
+        expect(onlyUnlinked.items.map((item) => item.id)).toEqual([unlinked]);
+        expect(onlyUnlinked.total).toBe(1);
+        expect(all.items.map((item) => item.id).sort()).toEqual([linked, unlinked].sort());
+        expect(all.total).toBe(2);
+      });
+    });
   });
   it('검색 결과마다 SKU 사진 파일 id 를 대표 사진부터 싣는다', async () => {
     await inRollbackTx(async (tx) => {

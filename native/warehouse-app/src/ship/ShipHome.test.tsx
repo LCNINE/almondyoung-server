@@ -41,13 +41,21 @@ const waiting = (lineId: string, skuId: string) => ({
   receivedAt: '2026-12-22T00:00:00.000Z',
 });
 
-function setup(items: unknown[] = []) {
-  const request = async () => ({
-    items,
-    total: items.length,
-    nextCursor: null,
-    truncated: false,
-  });
+function setup(
+  items: unknown[] = [],
+  returns = 0,
+  printRequests: () => unknown[] = () => [],
+  newBatches: () => unknown[] = () => []
+) {
+  const request = async ({ path }: { path: string }) => {
+    if (path.startsWith('/outbound-batches/v2?')) return newBatches();
+    if (path.startsWith('/waybill-print-requests/open?'))
+      return printRequests();
+
+    return path.startsWith('/admin/customer-return-receiving?')
+      ? { items: [], total: returns }
+      : { items, total: items.length, nextCursor: null, truncated: false };
+  };
   const client = { request: request as unknown as ApiClient['request'] };
   const root = createRootRoute();
   const router = createRouter({
@@ -66,6 +74,11 @@ function setup(items: unknown[] = []) {
         getParentRoute: () => root,
         path: '/stock/putaway',
         component: () => <p>적치 화면</p>,
+      }),
+      createRoute({
+        getParentRoute: () => root,
+        path: '/returns',
+        component: () => <p>반품 화면</p>,
       }),
     ]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
@@ -118,15 +131,85 @@ describe('첫 메뉴', () => {
     );
   });
 
-  it('남은 것이 없으면 그렇게 알리고, 반품은 아직 준비 중이라고 한다', async () => {
+  it('4. 반품은 받을 반품 수를 보이고 반품 화면으로 간다', async () => {
+    const router = setup([], 137);
+    const item = await screen.findByRole('button', { name: /반품/ });
+
+    await waitFor(() => expect(item).toHaveTextContent('137건'));
+    expect(item).toHaveTextContent('돌아온 상품을 찍어 입고해요');
+
+    fireEvent.click(item);
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/returns')
+    );
+  });
+
+  it('1. 발송은 CS 출력 요청이 있으면 몇 건인지 보인다', async () => {
+    setup([], 0, () => [{}, {}]);
+    const item = await screen.findByRole('button', { name: /발송/ });
+
+    await waitFor(() => expect(item).toHaveTextContent('CS 출력 요청 2건'));
+  });
+
+  it('CS 출력 요청을 읽지 못하면 없는 것처럼 두지 않는다', async () => {
+    setup([], 0, () => {
+      throw new Error('503');
+    });
+    const item = await screen.findByRole('button', { name: /발송/ });
+
+    await waitFor(() =>
+      expect(item).toHaveTextContent('CS 출력 요청을 확인하지 못했어요')
+    );
+  });
+
+  it('1. 발송은 시작하지 않은 배치가 있으면 몇 개인지 보인다', async () => {
+    const batch = { startedAt: null, totalItems: 2, totalBoxes: 2 };
+    setup(
+      [],
+      0,
+      () => [],
+      () => [
+        { ...batch, id: 'b-1' },
+        { ...batch, id: 'b-2' },
+        { ...batch, id: 'b-empty', totalItems: 0, totalBoxes: 0 },
+      ]
+    );
+    const item = await screen.findByRole('button', { name: /발송/ });
+
+    await waitFor(() => expect(item).toHaveTextContent('새 배치 2개'));
+  });
+
+  it('새 배치를 읽지 못하면 없는 것처럼 두지 않는다', async () => {
+    setup(
+      [],
+      0,
+      () => [],
+      () => {
+        throw new Error('503');
+      }
+    );
+    const item = await screen.findByRole('button', { name: /발송/ });
+
+    await waitFor(
+      () => expect(item).toHaveTextContent('새 배치를 확인하지 못했어요'),
+      { timeout: 10_000 }
+    );
+  }, 15_000);
+
+  it('남은 것이 없으면 그렇게 알린다', async () => {
     setup();
 
     expect(
       await screen.findByText('선반에 안 넣은 물건이 없어요')
     ).toBeInTheDocument();
+    expect(await screen.findByText('받을 반품이 없어요')).toBeInTheDocument();
+    expect(screen.queryByText(/CS 출력 요청/)).toBeNull();
+    expect(screen.queryByText(/새 배치/)).toBeNull();
     expect(screen.getByRole('button', { name: /적치/ })).toHaveTextContent(
       '0건'
     );
-    expect(screen.getByText('아직 준비 중이에요')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /반품/ })).toHaveTextContent(
+      '0건'
+    );
   });
 });

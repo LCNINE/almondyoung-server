@@ -76,6 +76,8 @@ export interface ProductDetailDto {
   brand: string | null
   thumbnail: string | null
   descriptionHtml?: string | null
+  /** 상세설명 모양. photo 면 사진 중심, 없으면 글을 그대로 그린다 */
+  descriptionLayout?: "photo" | null
   seoTitle?: string | null
   seoDescription?: string | null
   seoKeywords?: string[] | null

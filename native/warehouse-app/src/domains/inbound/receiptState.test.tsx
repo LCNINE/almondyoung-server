@@ -29,6 +29,15 @@ describe('receipt state contract', () => {
       validateReceiptLineState(receiptState, 'line', 'warehouse')
     ).not.toThrow();
   });
+  it('취소할 수 있는 수량은 새 서버만 보낸다', () => {
+    expect(() =>
+      validateReceiptLineState(
+        { ...receiptState, cancelableQty: 0 },
+        'line',
+        'warehouse'
+      )
+    ).not.toThrow();
+  });
   it('accepts an inbound_shipment line state', () => {
     expect(() =>
       validateReceiptLineState(
@@ -49,6 +58,9 @@ describe('receipt state contract', () => {
     { ...receiptState, pendingQty: NaN },
     { ...receiptState, quantity: Number.MAX_SAFE_INTEGER + 1 },
     { ...receiptState, canCancel: 'true' },
+    { ...receiptState, cancelableQty: '3' },
+    { ...receiptState, cancelableQty: -1 },
+    { ...receiptState, cancelableQty: null },
     { ...receiptState, putawayBlockReason: 'UNKNOWN' },
     { ...receiptState, canPutaway: true, putawayBlockReason: 'CANCELED' },
     { ...receiptState, canCancel: false, cancelBlockReason: null },

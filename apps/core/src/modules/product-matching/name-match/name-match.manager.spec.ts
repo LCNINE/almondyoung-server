@@ -43,7 +43,6 @@ describe('NameMatchManager', () => {
     expect(resolveMatchingPending).toHaveBeenCalledWith('matching-1', {
       ignore: false,
       strategy: 'variant',
-      stockPolicy: { preStockSellable: true, alwaysSellableZeroStock: false },
       links: [{ skuId: 'sku-1', quantity: 1 }],
       skuMappings: [{ skuId: 'sku-1', quantity: 1 }],
       isGift: false,

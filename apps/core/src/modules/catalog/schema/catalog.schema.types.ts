@@ -38,6 +38,7 @@ import {
   interiorTourCategories,
   interiorTours,
   topNotices,
+  seasonThemes,
 } from './catalog.schema';
 
 // ===== Category Types =====
@@ -133,6 +134,11 @@ export type InteriorTourCategoryInsert = typeof interiorTourCategories.$inferIns
 
 // ===== Top Notice Types =====
 export type TopNoticeEntity = typeof topNotices.$inferSelect;
+
+// ===== Season Theme Types =====
+export type SeasonThemeEntity = typeof seasonThemes.$inferSelect;
+export type SeasonThemeKind = SeasonThemeEntity['kind'];
+export type SeasonThemeIntensity = SeasonThemeEntity['intensity'];
 
 // ===== Other Types =====
 export type ProductImageEntity = typeof productImages.$inferSelect;

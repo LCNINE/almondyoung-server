@@ -1,22 +1,64 @@
 import { lockProductVariants } from '../../inventory/product-sellable-quantity/services/product-variant-lock';
 import { Injectable, BadRequestException, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestError, NotFoundError } from '@app/shared';
 import { AnyTx, DbService, InjectTypedDb, TxFor } from '@app/db';
+import { LockWait } from '../../../platform/database/lock-wait';
 import { MergedSchema } from '../../../platform/database/merged-schema';
+import { skuNameKey } from '../../inventory/sku-catalog/sku-name-key';
+import { newSkuCreationWait } from '../../inventory/sku-catalog/services/sku-catalog.manager';
 import { wmsTables, DbTx } from '../../inventory/schema/inventory.schema';
-import { eq, inArray, sql, and, desc } from 'drizzle-orm';
+import { eq, inArray, isNull, sql, and, desc } from 'drizzle-orm';
 import { UpsertMatchingDto } from '../dto/upsert-matching.dto';
+import { BulkUpsertMatchingDto, BulkUpsertMatchingItemDto, NewStockItemDto } from '../dto/bulk-upsert-matching.dto';
+import { CreateSkuDto } from '../../inventory/sku-catalog/dto/create-sku.dto';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { ProductSellableQuantityResult } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.calculator';
 import { FulfillmentOrderCreationBacklogService } from '../../fulfillment/backlog/fulfillment-order-creation-backlog.service';
+import {
+  HeldStockChangedError,
+  StoredVariantMatching,
+  VariantAlreadyLiveError,
+  VariantLinksChangedError,
+} from '../product-matching.errors';
+import { HeldStockChangeDto } from '../dto/held-stock-change.dto';
+import {
+  assertHeldStockChange,
+  hasHeldStockChanged,
+  isHeldStockApplied,
+  linksKey,
+  StoredStock,
+} from './held-stock-check';
 import { MatchingLinkResolver } from './matching-link-resolver';
-import { productVariants } from '../../catalog/schema/catalog.schema';
+import { toSalePolicyPatch } from './sale-policy-patch';
+import { isStockOnlyUpsert, keepSaleFlags } from './stock-only-save';
+import { productMasterVariants, productMasterVersions, productVariants } from '../../catalog/schema/catalog.schema';
 import { DbTransaction } from '../../catalog/catalog.types';
+import { assertDraftOnlyVariantsEditor } from '../../catalog/core/products/services/draft-owner';
 import { ProductModel3dProjection } from '../../catalog/core/products/services/product-model3d-projection';
 import {
   UpdateVariantStockPolicyDto,
   VariantMatchingBatchItemDto,
   VariantMatchingBatchResponseDto,
 } from '../dto/variant-matching-batch.dto';
+
+function readStoredLinks(links: unknown): StoredVariantMatching['links'] {
+  if (!Array.isArray(links)) {
+    return [];
+  }
+
+  return links.flatMap((link: unknown): StoredVariantMatching['links'] => {
+    if (!link || typeof link !== 'object' || !('skuId' in link) || !('quantity' in link)) {
+      return [];
+    }
+
+    const { skuId, quantity } = link;
+
+    const skuName = 'skuName' in link && typeof link.skuName === 'string' ? link.skuName : undefined;
+    const skuCode = 'skuCode' in link && typeof link.skuCode === 'string' ? link.skuCode : undefined;
+
+    return typeof skuId === 'string' && typeof quantity === 'number' ? [{ skuId, skuName, skuCode, quantity }] : [];
+  });
+}
 
 type StockPolicyPatch = UpsertMatchingDto['policy'] | UpdateVariantStockPolicyDto | undefined;
 
@@ -39,10 +81,6 @@ export class ProductSkuMappingService {
     private readonly modelProjection: ProductModel3dProjection,
   ) {}
 
-  private hasAvailabilityOverride(policy: StockPolicyPatch): boolean {
-    return !!policy && Object.prototype.hasOwnProperty.call(policy, 'availabilityOverride');
-  }
-
   private async upsertSalesVariantPolicy(
     trx: DbTx,
     variantId: string,
@@ -52,27 +90,11 @@ export class ProductSkuMappingService {
     options: { preserveExistingUnspecified?: boolean } = {},
   ) {
     const preserveExistingUnspecified = options.preserveExistingUnspecified ?? true;
-    const existingPolicy = preserveExistingUnspecified
-      ? await trx.query.salesVariantPolicies.findFirst({
-          where: (p, { eq }) => eq(p.variantId, variantId),
-        })
-      : null;
-    const availabilityOverridePatch = this.hasAvailabilityOverride(policy)
-      ? { availabilityOverride: policy?.availabilityOverride ?? null }
-      : {};
-    // 출시예정을 끄면 날짜도 같이 비운다 — 남겨두면 다시 켤 때 옛 날짜가 되살아난다.
-    const comingSoonDatePatch = this.hasAvailabilityOverride(policy)
-      ? {
-          comingSoonDate: policy?.availabilityOverride === 'coming_soon' ? (policy?.comingSoonDate ?? null) : null,
-        }
-      : {};
-    const restockPatch = {
-      ...(Object.prototype.hasOwnProperty.call(policy ?? {}, 'restockDate')
-        ? { restockDate: policy?.restockDate ?? null }
-        : {}),
-      ...(policy?.restockApproximate !== undefined ? { restockApproximate: policy.restockApproximate } : {}),
-      ...(policy?.discontinuing !== undefined ? { discontinuing: policy.discontinuing } : {}),
-    };
+    const storedPolicy = await trx.query.salesVariantPolicies.findFirst({
+      where: (p, { eq }) => eq(p.variantId, variantId),
+    });
+    const existingPolicy = preserveExistingUnspecified ? storedPolicy : null;
+    const salePolicyPatch = toSalePolicyPatch(policy, storedPolicy?.availabilityOverride);
 
     const variantPolicyValues = {
       variantId,
@@ -80,9 +102,7 @@ export class ProductSkuMappingService {
       preStockSellable: policy?.preStockSellable ?? existingPolicy?.preStockSellable ?? fallback.preStockSellable,
       alwaysSellableZeroStock:
         policy?.alwaysSellableZeroStock ?? existingPolicy?.alwaysSellableZeroStock ?? fallback.alwaysSellableZeroStock,
-      ...availabilityOverridePatch,
-      ...comingSoonDatePatch,
-      ...restockPatch,
+      ...salePolicyPatch,
       updatedAt: now,
     };
 
@@ -95,12 +115,12 @@ export class ProductSkuMappingService {
           inventoryManagement: true,
           preStockSellable: variantPolicyValues.preStockSellable,
           alwaysSellableZeroStock: variantPolicyValues.alwaysSellableZeroStock,
-          ...availabilityOverridePatch,
-          ...comingSoonDatePatch,
-          ...restockPatch,
+          ...salePolicyPatch,
           updatedAt: now,
         },
       });
+
+    return variantPolicyValues;
   }
 
   private toProjectionView(projection: ProductSellableQuantityResult | undefined | null) {
@@ -143,6 +163,7 @@ export class ProductSkuMappingService {
               variantId,
               exists: false,
               matching: null,
+              hasPolicy: false,
               stockPolicy: {
                 preStockSellable: true,
                 alwaysSellableZeroStock: false,
@@ -242,6 +263,7 @@ export class ProductSkuMappingService {
               variantId,
               exists: false,
               matching: null,
+              hasPolicy: policy !== undefined,
               stockPolicy,
               projection: null,
             };
@@ -264,6 +286,7 @@ export class ProductSkuMappingService {
                   })),
                 }
               : null,
+            hasPolicy: policy !== undefined,
             stockPolicy,
             projection: this.toProjectionView(projectionByVariantId.get(variantId)),
           };
@@ -317,159 +340,371 @@ export class ProductSkuMappingService {
     );
   }
 
+  private async lockLinkedSkus(trx: DbTx, links: UpsertMatchingDto['links'], wait?: LockWait) {
+    const catalogTx = trx as unknown as DbTransaction;
+    const linkedSkuIds = [...new Set(links.flatMap((link) => (link.skuId ? [link.skuId] : [])))].sort();
+
+    if (linkedSkuIds.length > 0) {
+      const lock = () => this.modelProjection.lockSkus(catalogTx, linkedSkuIds);
+
+      await (wait ? wait.take(lock) : lock());
+    }
+
+    return catalogTx;
+  }
+
+  private async lockForMatching(trx: DbTx, links: UpsertMatchingDto['links'], variantIds: string[], wait?: LockWait) {
+    const catalogTx = await this.lockLinkedSkus(trx, links, wait);
+    const lockMasters = () => this.modelProjection.lockVariantTargets(catalogTx, variantIds);
+    const modelTargets = variantIds.length === 0 ? [] : await (wait ? wait.take(lockMasters) : lockMasters());
+
+    await lockProductVariants(trx, variantIds, wait);
+    await wait?.release();
+
+    return { catalogTx, modelTargets };
+  }
+
+  private waitForCreation(trx: DbTx, links: UpsertMatchingDto['links']): LockWait | undefined {
+    return links.some((link) => link.newSku) ? newSkuCreationWait(trx) : undefined;
+  }
+
+  async upsertMany(
+    dto: BulkUpsertMatchingDto,
+    tx?: AnyTx,
+    editorId?: string,
+  ): Promise<VariantMatchingBatchResponseDto> {
+    return this.dbService.run(
+      async (trx) => {
+        const items = dto.items.map((item) => this.canonicaliseIds(item));
+        const newStocks = (dto.newStocks ?? []).map((entry) => this.canonicaliseNewStock(entry));
+
+        items.forEach((item) => this.assertSavable(item.variantId, item));
+
+        const variantIds = items.map((item) => item.variantId);
+        const links = items.flatMap((item) => item.links);
+
+        this.assertNewNamesApart(links, newStocks);
+
+        const wait = this.waitForCreation(trx, links);
+        const { catalogTx, modelTargets } = await this.lockForMatching(trx, links, variantIds, wait);
+
+        await this.assertVariantsExist(trx, variantIds);
+        await this.assertVariantsOfMaster(trx, items);
+        await assertDraftOnlyVariantsEditor(trx, variantIds, editorId);
+        await this.assertNotLive(
+          trx,
+          items.filter((item) => item.expectNotLive).map((item) => item.variantId),
+        );
+        await this.assertAsExpected(trx, items);
+
+        const previousModels = await this.modelProjection.capture(catalogTx, modelTargets);
+        const wakingVariantIds: string[] = [];
+        const save = async (item: BulkUpsertMatchingItemDto) => {
+          const { wakesBacklog } = await this.saveMatching(trx, item.variantId, item, {
+            namesReserved: true,
+            keepUnlinked: item.keepUnlinked,
+          });
+
+          if (wakesBacklog) {
+            wakingVariantIds.push(item.variantId);
+          }
+        };
+        const createsStock = (item: BulkUpsertMatchingItemDto) => item.links.some((link) => link.newSku);
+
+        for (const item of items.filter((item) => !createsStock(item))) {
+          await save(item);
+        }
+
+        await this.linkResolver.reserveNewSkuNames(links, trx, wait);
+
+        for (const item of items.filter(createsStock)) {
+          await save(item);
+        }
+
+        const createdStocks = newStocks.length > 0 ? await this.linkResolver.createStocks(newStocks, trx) : [];
+
+        await this.productSellableQuantity.recalculateAndPublishForVariants(variantIds, trx);
+
+        for (const variantId of wakingVariantIds) {
+          await this.fulfillmentBacklog.wakeBacklogsWaitingForVariant(variantId, trx);
+        }
+
+        await this.modelProjection.refresh(catalogTx, modelTargets, previousModels);
+
+        const { data } = await this.getVariantMatchingBatch(variantIds, trx);
+
+        return dto.newStocks === undefined ? { data } : { data, createdStocks };
+      },
+      tx as MergedTx | undefined,
+    );
+  }
+
+  async lockHeldStockSkus(changes: HeldStockChangeDto[], tx: DbTransaction): Promise<void> {
+    const skuIds = [
+      ...new Set(changes.flatMap((change) => (change.links ?? []).map((link) => link.skuId.toLowerCase()))),
+    ].sort();
+
+    if (skuIds.length > 0) {
+      await this.modelProjection.lockSkus(tx, skuIds);
+    }
+  }
+
+  async applyHeldStock(masterId: string, changes: HeldStockChangeDto[], tx: AnyTx): Promise<void> {
+    await this.dbService.run(
+      async (trx) => {
+        const { items, read } = await this.readHeldStock(trx, changes);
+        const changed = items.filter((item) => hasHeldStockChanged(item, read(item.variantId)));
+
+        if (changed.length > 0) {
+          throw new HeldStockChangedError(changed.map((item) => item.variantId));
+        }
+
+        for (const item of items) {
+          const wakesBacklog = await this.saveHeldStock(trx, masterId, item, read(item.variantId));
+
+          if (wakesBacklog) {
+            await this.fulfillmentBacklog.wakeBacklogsWaitingForVariant(item.variantId, trx);
+          }
+        }
+      },
+      tx as MergedTx | undefined,
+    );
+  }
+
+  async findUnappliedHeldStock(changes: HeldStockChangeDto[], tx: AnyTx): Promise<string[]> {
+    const { items, read } = await this.readHeldStock(tx, changes);
+
+    return items.filter((item) => !isHeldStockApplied(item, read(item.variantId))).map((item) => item.variantId);
+  }
+
+  private async readHeldStock(tx: AnyTx, changes: HeldStockChangeDto[]) {
+    const items = changes.map((change) => this.canonicaliseHeld(change));
+
+    items.forEach(assertHeldStockChange);
+
+    const { data } = await this.getVariantMatchingBatch(
+      items.map((item) => item.variantId),
+      tx,
+    );
+    const storedByVariantId = new Map(data.map((item) => [item.variantId, this.toStoredStock(item)]));
+    const read = (variantId: string): StoredStock => {
+      const stored = storedByVariantId.get(variantId);
+
+      if (!stored) {
+        throw new NotFoundError(`Variant not found: ${variantId}`);
+      }
+
+      return stored;
+    };
+
+    return { items, read };
+  }
+
+  private canonicaliseHeld(change: HeldStockChangeDto): HeldStockChangeDto {
+    return {
+      ...change,
+      variantId: change.variantId.toLowerCase(),
+      links: change.links?.map((link) => ({ ...link, skuId: link.skuId.toLowerCase() })),
+    };
+  }
+
+  private toStoredStock(item: VariantMatchingBatchItemDto): StoredStock {
+    return {
+      links: item.matching?.status === 'ignored' ? [] : readStoredLinks(item.matching?.links),
+      policy: item.stockPolicy,
+    };
+  }
+
+  private async saveHeldStock(
+    trx: DbTx,
+    masterId: string,
+    item: HeldStockChangeDto,
+    stored: StoredStock,
+  ): Promise<boolean> {
+    const { variantId, links, policy } = item;
+
+    if (links === undefined || (links.length === 0 && stored.links.length === 0)) {
+      if (policy) {
+        await this.savePolicy(trx, variantId, policy);
+      }
+
+      return false;
+    }
+
+    const { wakesBacklog } = await this.saveMatching(trx, variantId, { masterId, links, policy });
+
+    return wakesBacklog;
+  }
+
+  private canonicaliseIds(item: BulkUpsertMatchingItemDto): BulkUpsertMatchingItemDto {
+    return {
+      ...item,
+      variantId: item.variantId.toLowerCase(),
+      masterId: item.masterId?.toLowerCase(),
+      links: item.links.map((link) => ({
+        ...link,
+        skuId: link.skuId?.toLowerCase(),
+        newSku: link.newSku && this.canonicaliseSkuIds(link.newSku),
+      })),
+    };
+  }
+
+  private canonicaliseNewStock(entry: NewStockItemDto): NewStockItemDto {
+    return {
+      variantId: entry.variantId.toLowerCase(),
+      newSku: { ...this.canonicaliseSkuIds(entry.newSku), id: entry.newSku.id?.toLowerCase() },
+    };
+  }
+
+  private canonicaliseSkuIds(newSku: CreateSkuDto): CreateSkuDto {
+    const lower = (id: string | undefined) => id && id.toLowerCase();
+
+    return {
+      ...newSku,
+      skuGroupId: lower(newSku.skuGroupId),
+      holderId: lower(newSku.holderId),
+      deliveryProfileId: lower(newSku.deliveryProfileId),
+      logisticsPartnerId: lower(newSku.logisticsPartnerId),
+      primaryLocationId: lower(newSku.primaryLocationId),
+      secondaryLocationId: lower(newSku.secondaryLocationId),
+      supplierIds: newSku.supplierIds?.map((id) => id.toLowerCase()),
+      categoryIds: newSku.categoryIds?.map((id) => id.toLowerCase()),
+      imageUploadIds: newSku.imageUploadIds?.map((id) => id.toLowerCase()),
+    };
+  }
+
+  private async assertVariantsExist(trx: DbTx, variantIds: string[]): Promise<void> {
+    if (variantIds.length === 0) {
+      return;
+    }
+
+    const variants = await trx
+      .select({ id: productVariants.id })
+      .from(productVariants)
+      .where(inArray(productVariants.id, variantIds));
+    const existingIds = new Set(variants.map((variant) => variant.id));
+    const missing = variantIds.filter((variantId) => !existingIds.has(variantId));
+
+    if (missing.length > 0) {
+      throw new NotFoundError(`Variant not found: ${missing.join(', ')}`);
+    }
+  }
+
+  private async assertVariantsOfMaster(trx: DbTx, items: BulkUpsertMatchingItemDto[]): Promise<void> {
+    const claimed = items.flatMap(({ variantId, masterId }) => (masterId ? [{ variantId, masterId }] : []));
+
+    if (claimed.length === 0) {
+      return;
+    }
+
+    const rows = await trx
+      .selectDistinct({ variantId: productMasterVariants.variantId, masterId: productMasterVariants.masterId })
+      .from(productMasterVariants)
+      .where(
+        inArray(
+          productMasterVariants.variantId,
+          claimed.map(({ variantId }) => variantId),
+        ),
+      );
+    const owned = new Set(rows.map((row) => `${row.variantId}:${row.masterId}`));
+    const foreign = claimed.filter(({ variantId, masterId }) => !owned.has(`${variantId}:${masterId}`));
+
+    if (foreign.length > 0) {
+      throw new BadRequestError(`상품에 없는 옵션입니다: ${foreign.map(({ variantId }) => variantId).join(', ')}`);
+    }
+  }
+
+  private async assertNotLive(trx: DbTx, variantIds: string[]): Promise<void> {
+    if (variantIds.length === 0) {
+      return;
+    }
+
+    const [live] = await trx
+      .select({ variantId: productMasterVariants.variantId })
+      .from(productMasterVariants)
+      .innerJoin(productMasterVersions, eq(productMasterVersions.id, productMasterVariants.versionId))
+      .where(
+        and(
+          inArray(productMasterVariants.variantId, variantIds),
+          eq(productMasterVersions.status, 'active'),
+          isNull(productMasterVersions.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (live) {
+      throw new VariantAlreadyLiveError();
+    }
+  }
+
+  private assertNewNamesApart(links: UpsertMatchingDto['links'], newStocks: NewStockItemDto[]): void {
+    const linkedNames = new Set(links.flatMap((link) => (link.newSku ? [skuNameKey(link.newSku.name)] : [])));
+    const shared = newStocks.find(({ newSku }) => linkedNames.has(skuNameKey(newSku.name)));
+
+    if (shared) {
+      throw new BadRequestError(`한 요청에 같은 이름의 새 재고가 두 번 있습니다: ${shared.newSku.name}`);
+    }
+  }
+
+  private async assertAsExpected(trx: DbTx, items: BulkUpsertMatchingItemDto[]): Promise<void> {
+    const checked = items.filter(({ expectedLinks, expectedPolicy }) => expectedLinks || expectedPolicy);
+
+    if (checked.length === 0) {
+      return;
+    }
+
+    const { data } = await this.getVariantMatchingBatch(
+      checked.map(({ variantId }) => variantId),
+      trx,
+    );
+
+    const changed = checked.flatMap((item, index): StoredVariantMatching[] => {
+      const stored = this.toStoredStock(data[index]);
+
+      return this.isAsExpected(item, stored) ? [] : [{ variantId: item.variantId, ...stored }];
+    });
+
+    if (changed.length > 0) {
+      throw new VariantLinksChangedError(changed);
+    }
+  }
+
+  private isAsExpected(
+    { variantId, links, policy, expectedLinks, expectedPolicy }: BulkUpsertMatchingItemDto,
+    stored: StoredStock,
+  ): boolean {
+    const storedKey = linksKey(stored.links);
+    const wanted = links.flatMap(({ skuId, quantity }) => (skuId ? [{ skuId, quantity: quantity ?? 1 }] : []));
+    const areLinksSaved = wanted.length === links.length && linksKey(wanted) === storedKey;
+    const areLinksKept = !expectedLinks || areLinksSaved || linksKey(expectedLinks) === storedKey;
+    const isPolicyKept =
+      !expectedPolicy ||
+      isHeldStockApplied({ variantId, policy, expected: {} }, stored) ||
+      !hasHeldStockChanged({ variantId, expected: { policy: expectedPolicy } }, stored);
+
+    return areLinksKept && isPolicyKept;
+  }
+
   async upsert(variantId: string, dto: UpsertMatchingDto, tx?: AnyTx) {
     return this.dbService.run(
       async (trx) => {
-        if (!variantId) throw new BadRequestException('variantId required');
-        const hasLinks = Array.isArray(dto.links) && dto.links.length > 0;
+        this.assertSavable(variantId, dto);
 
-        if (!hasLinks && dto.policy === undefined) {
-          throw new BadRequestException('variant strategy requires at least one SKU link');
-        }
-
-        const catalogTx = trx as unknown as DbTransaction;
-        const linkedSkuIds = [...new Set((dto.links ?? []).flatMap((link) => (link.skuId ? [link.skuId] : [])))].sort();
-
-        if (linkedSkuIds.length > 0) {
-          await this.modelProjection.lockSkus(catalogTx, linkedSkuIds);
-        }
-
-        const modelTargets = await this.modelProjection.lockVariantTargets(catalogTx, [variantId]);
+        const wait = this.waitForCreation(trx, dto.links ?? []);
+        const { catalogTx, modelTargets } = await this.lockForMatching(trx, dto.links ?? [], [variantId], wait);
         const previousModels = await this.modelProjection.capture(catalogTx, modelTargets);
-
-        await lockProductVariants(trx, [variantId]);
-
-        const existing = await trx.query.productMatchings.findFirst({
-          where: (m, { eq }) => eq(m.variantId, variantId),
-        });
-        const hasExplicitEmptyLinks = Array.isArray(dto.links) && dto.links.length === 0;
-        const existingLinksForEmptyUpdate =
-          existing && hasExplicitEmptyLinks
-            ? await trx.query.productVariantSkuLinks.findMany({
-                where: (l, { eq }) => eq(l.productMatchingId, existing.id),
-              })
-            : [];
-        const isClearingExistingLinks = hasExplicitEmptyLinks && !!existing && existingLinksForEmptyUpdate.length > 0;
-        const isPolicyOnlySave = !hasLinks && !isClearingExistingLinks && dto.policy !== undefined;
-
-        if (isPolicyOnlySave) {
-          const now = new Date();
-          const matchingPolicyPatch = {
-            ...(dto.policy?.preStockSellable !== undefined ? { preStockSellable: dto.policy.preStockSellable } : {}),
-            ...(dto.policy?.alwaysSellableZeroStock !== undefined
-              ? { alwaysSellableZeroStock: dto.policy.alwaysSellableZeroStock }
-              : {}),
-            updatedAt: now,
-          };
-
-          if (existing && Object.keys(matchingPolicyPatch).length > 1) {
-            await trx
-              .update(wmsTables.productMatchings)
-              .set(matchingPolicyPatch)
-              .where(eq(wmsTables.productMatchings.variantId, variantId));
-          }
-
-          await this.upsertSalesVariantPolicy(
-            trx,
-            variantId,
-            dto.policy,
-            {
-              preStockSellable: existing?.preStockSellable ?? true,
-              alwaysSellableZeroStock: existing?.alwaysSellableZeroStock ?? false,
-            },
-            now,
-          );
-
-          await this.productSellableQuantity.recalculateAndPublishForVariant(variantId, trx);
-          await this.modelProjection.refresh(catalogTx, modelTargets, previousModels);
-
-          return this.getByVariant(variantId, trx);
-        }
-
-        if (isClearingExistingLinks && existing) {
-          // 연결을 전부 지우면 «더는 매칭되지 않음»이다. matched+variant+링크 0개는 판매·출고에서 미매칭처럼 동작하면서
-          // 화면엔 매칭됨으로 보여 운영자가 고칠 기회가 없다 — pending 으로 내려 매칭 작업 목록에 다시 띄운다(#1016 12번, 스펙 §5.5).
-          const now = new Date();
-          await trx
-            .delete(wmsTables.productVariantSkuLinks)
-            .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, existing.id));
-          await trx
-            .update(wmsTables.productMatchings)
-            .set({ status: 'pending', strategy: null, isResolved: false, updatedAt: now })
-            .where(eq(wmsTables.productMatchings.id, existing.id));
-          if (dto.policy !== undefined) {
-            await this.upsertSalesVariantPolicy(
-              trx,
-              variantId,
-              dto.policy,
-              {
-                preStockSellable: existing.preStockSellable,
-                alwaysSellableZeroStock: existing.alwaysSellableZeroStock,
-              },
-              now,
-            );
-          }
-          await this.productSellableQuantity.recalculateAndPublishForVariant(variantId, trx);
-          await this.modelProjection.refresh(catalogTx, modelTargets, previousModels);
-
-          return this.getByVariant(variantId, trx);
-        }
-
-        const base = {
-          variantId: variantId,
-          masterId: dto.masterId ?? existing?.masterId ?? null,
-          status: 'matched' as const,
-          priority: 'normal' as const,
-          strategy: 'variant' as const,
-          isResolved: true,
-          preStockSellable: dto.policy?.preStockSellable ?? true,
-          alwaysSellableZeroStock: dto.policy?.alwaysSellableZeroStock ?? false,
-        };
-
-        let matchingId: string;
-        if (existing) {
-          const [row] = await trx
-            .update(wmsTables.productMatchings)
-            .set(base)
-            .where(eq(wmsTables.productMatchings.variantId, variantId))
-            .returning();
-          matchingId = row.id;
-          await trx
-            .delete(wmsTables.productVariantSkuLinks)
-            .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, matchingId));
-        } else {
-          const [row] = await trx.insert(wmsTables.productMatchings).values(base).returning();
-          matchingId = row.id;
-        }
-
-        if (Array.isArray(dto.links) && dto.links.length > 0) {
-          // newSku 가 있으면 여기서 이 트랜잭션 위에 SKU 가 만들어진다.
-          const mappings = await this.linkResolver.resolve(dto.links, trx);
-          await trx.insert(wmsTables.productVariantSkuLinks).values(
-            mappings.map((mapping) => ({
-              productMatchingId: matchingId,
-              skuId: mapping.skuId,
-              quantity: mapping.quantity,
-            })),
-          );
-        }
-
-        await this.upsertSalesVariantPolicy(
+        const { wakesBacklog } = await this.saveMatching(
           trx,
           variantId,
-          dto.policy,
-          {
-            preStockSellable: base.preStockSellable,
-            alwaysSellableZeroStock: base.alwaysSellableZeroStock,
-          },
-          undefined,
-          { preserveExistingUnspecified: false },
+          isStockOnlyUpsert(dto) ? { ...dto, policy: {} } : dto,
+          { wait },
         );
 
-        // 라인에는 쓰지 않는다 — 라인 구성은 FO 생성이 굳히고(#1063), 이미 굳힌 라인을 바꾸는 건 «기존 출고에도 적용»(PR 2)이다
-
         await this.productSellableQuantity.recalculateAndPublishForVariant(variantId, trx);
-        await this.fulfillmentBacklog.wakeBacklogsWaitingForVariant(variantId, trx);
+
+        if (wakesBacklog) {
+          await this.fulfillmentBacklog.wakeBacklogsWaitingForVariant(variantId, trx);
+        }
 
         await this.modelProjection.refresh(catalogTx, modelTargets, previousModels);
 
@@ -477,6 +712,172 @@ export class ProductSkuMappingService {
       },
       tx as MergedTx | undefined,
     );
+  }
+
+  private assertSavable(variantId: string, dto: UpsertMatchingDto): void {
+    if (!variantId) {
+      throw new BadRequestException('variantId required');
+    }
+
+    const hasLinks = Array.isArray(dto.links) && dto.links.length > 0;
+
+    if (!hasLinks && dto.policy === undefined) {
+      throw new BadRequestException('variant strategy requires at least one SKU link');
+    }
+  }
+
+  private async saveMatching(
+    trx: DbTx,
+    variantId: string,
+    dto: UpsertMatchingDto,
+    options: { namesReserved?: boolean; keepUnlinked?: boolean; wait?: LockWait } = {},
+  ) {
+    const hasLinks = Array.isArray(dto.links) && dto.links.length > 0;
+
+    const existing = await trx.query.productMatchings.findFirst({
+      where: (m, { eq }) => eq(m.variantId, variantId),
+    });
+    const hasExplicitEmptyLinks = Array.isArray(dto.links) && dto.links.length === 0;
+    const existingLinksForEmptyUpdate =
+      existing && hasExplicitEmptyLinks
+        ? await trx.query.productVariantSkuLinks.findMany({
+            where: (l, { eq }) => eq(l.productMatchingId, existing.id),
+          })
+        : [];
+    const isClearingExistingLinks = hasExplicitEmptyLinks && !!existing && existingLinksForEmptyUpdate.length > 0;
+    const isPolicyOnlySave = !hasLinks && !isClearingExistingLinks && dto.policy !== undefined;
+
+    if (isPolicyOnlySave) {
+      const now = new Date();
+      const matchingPolicyPatch = {
+        ...(dto.policy?.preStockSellable !== undefined ? { preStockSellable: dto.policy.preStockSellable } : {}),
+        ...(dto.policy?.alwaysSellableZeroStock !== undefined
+          ? { alwaysSellableZeroStock: dto.policy.alwaysSellableZeroStock }
+          : {}),
+        updatedAt: now,
+      };
+
+      if (existing && Object.keys(matchingPolicyPatch).length > 1) {
+        await trx
+          .update(wmsTables.productMatchings)
+          .set(matchingPolicyPatch)
+          .where(eq(wmsTables.productMatchings.variantId, variantId));
+      }
+
+      const flags = await this.upsertSalesVariantPolicy(
+        trx,
+        variantId,
+        dto.policy,
+        {
+          preStockSellable: existing?.preStockSellable ?? true,
+          alwaysSellableZeroStock: existing?.alwaysSellableZeroStock ?? false,
+        },
+        now,
+      );
+
+      if (!existing && options.keepUnlinked) {
+        await trx.insert(wmsTables.productMatchings).values({
+          variantId,
+          masterId: dto.masterId ?? null,
+          status: 'pending',
+          strategy: null,
+          isResolved: false,
+          preStockSellable: flags.preStockSellable,
+          alwaysSellableZeroStock: flags.alwaysSellableZeroStock,
+        });
+      }
+
+      return { wakesBacklog: false };
+    }
+
+    if (isClearingExistingLinks && existing) {
+      // 연결을 전부 지우면 «더는 매칭되지 않음»이다. matched+variant+링크 0개는 판매·출고에서 미매칭처럼 동작하면서
+      // 화면엔 매칭됨으로 보여 운영자가 고칠 기회가 없다 — pending 으로 내려 매칭 작업 목록에 다시 띄운다(#1016 12번, 스펙 §5.5).
+      const now = new Date();
+
+      await trx
+        .delete(wmsTables.productVariantSkuLinks)
+        .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, existing.id));
+
+      const flags = keepSaleFlags(dto.policy, existing);
+
+      await trx
+        .update(wmsTables.productMatchings)
+        .set({ status: 'pending', strategy: null, isResolved: false, ...flags, updatedAt: now })
+        .where(eq(wmsTables.productMatchings.id, existing.id));
+
+      if (dto.policy !== undefined) {
+        await this.upsertSalesVariantPolicy(trx, variantId, { ...dto.policy, ...flags }, flags, now);
+      }
+
+      return { wakesBacklog: false };
+    }
+
+    const [storedPolicy] = existing
+      ? []
+      : await trx
+          .select({
+            preStockSellable: wmsTables.salesVariantPolicies.preStockSellable,
+            alwaysSellableZeroStock: wmsTables.salesVariantPolicies.alwaysSellableZeroStock,
+          })
+          .from(wmsTables.salesVariantPolicies)
+          .where(eq(wmsTables.salesVariantPolicies.variantId, variantId))
+          .limit(1);
+    const base = {
+      variantId: variantId,
+      masterId: dto.masterId ?? existing?.masterId ?? null,
+      status: 'matched' as const,
+      priority: 'normal' as const,
+      strategy: 'variant' as const,
+      isResolved: true,
+      ...keepSaleFlags(dto.policy, existing, storedPolicy),
+    };
+
+    let matchingId: string;
+    if (existing) {
+      const [row] = await trx
+        .update(wmsTables.productMatchings)
+        .set(base)
+        .where(eq(wmsTables.productMatchings.variantId, variantId))
+        .returning();
+      matchingId = row.id;
+
+      await trx
+        .delete(wmsTables.productVariantSkuLinks)
+        .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, matchingId));
+    } else {
+      const [row] = await trx.insert(wmsTables.productMatchings).values(base).returning();
+      matchingId = row.id;
+    }
+
+    if (Array.isArray(dto.links) && dto.links.length > 0) {
+      // newSku 가 있으면 여기서 이 트랜잭션 위에 SKU 가 만들어진다.
+      const mappings = await this.linkResolver.resolve(dto.links, trx, options);
+
+      await trx.insert(wmsTables.productVariantSkuLinks).values(
+        mappings.map((mapping) => ({
+          productMatchingId: matchingId,
+          skuId: mapping.skuId,
+          quantity: mapping.quantity,
+        })),
+      );
+    }
+
+    await this.upsertSalesVariantPolicy(
+      trx,
+      variantId,
+      dto.policy,
+      {
+        preStockSellable: base.preStockSellable,
+        alwaysSellableZeroStock: base.alwaysSellableZeroStock,
+      },
+      undefined,
+      { preserveExistingUnspecified: false },
+    );
+
+    // 라인에는 쓰지 않는다 — 라인 구성은 FO 생성이 굳히고(#1063), 이미 굳힌 라인을 바꾸는 건 «기존 출고에도 적용»(PR 2)이다
+
+    return { wakesBacklog: true };
   }
 
   async updateVariantStockPolicy(variantId: string, dto: UpdateVariantStockPolicyDto, tx?: AnyTx) {
@@ -496,42 +897,45 @@ export class ProductSkuMappingService {
         }
 
         await lockProductVariants(trx, [variantId]);
-
-        const existing = await trx.query.productMatchings.findFirst({
-          where: (m, { eq }) => eq(m.variantId, variantId),
-        });
-        const now = new Date();
-        const matchingPolicyPatch = {
-          ...(policy.preStockSellable !== undefined ? { preStockSellable: policy.preStockSellable } : {}),
-          ...(policy.alwaysSellableZeroStock !== undefined
-            ? { alwaysSellableZeroStock: policy.alwaysSellableZeroStock }
-            : {}),
-          updatedAt: now,
-        };
-
-        if (existing && Object.keys(matchingPolicyPatch).length > 1) {
-          await trx
-            .update(wmsTables.productMatchings)
-            .set(matchingPolicyPatch)
-            .where(eq(wmsTables.productMatchings.variantId, variantId));
-        }
-
-        await this.upsertSalesVariantPolicy(
-          trx,
-          variantId,
-          policy,
-          {
-            preStockSellable: existing?.preStockSellable ?? true,
-            alwaysSellableZeroStock: existing?.alwaysSellableZeroStock ?? false,
-          },
-          now,
-        );
+        await this.savePolicy(trx, variantId, policy);
 
         await this.productSellableQuantity.recalculateAndPublishForVariant(variantId, trx);
         const response = await this.getVariantMatchingBatch([variantId], trx);
         return response.data[0];
       },
       tx as MergedTx | undefined,
+    );
+  }
+
+  private async savePolicy(trx: DbTx, variantId: string, policy: StockPolicyPatch): Promise<void> {
+    const existing = await trx.query.productMatchings.findFirst({
+      where: (m, { eq }) => eq(m.variantId, variantId),
+    });
+    const now = new Date();
+    const matchingPolicyPatch = {
+      ...(policy?.preStockSellable !== undefined ? { preStockSellable: policy.preStockSellable } : {}),
+      ...(policy?.alwaysSellableZeroStock !== undefined
+        ? { alwaysSellableZeroStock: policy.alwaysSellableZeroStock }
+        : {}),
+      updatedAt: now,
+    };
+
+    if (existing && Object.keys(matchingPolicyPatch).length > 1) {
+      await trx
+        .update(wmsTables.productMatchings)
+        .set(matchingPolicyPatch)
+        .where(eq(wmsTables.productMatchings.variantId, variantId));
+    }
+
+    await this.upsertSalesVariantPolicy(
+      trx,
+      variantId,
+      policy,
+      {
+        preStockSellable: existing?.preStockSellable ?? true,
+        alwaysSellableZeroStock: existing?.alwaysSellableZeroStock ?? false,
+      },
+      now,
     );
   }
 

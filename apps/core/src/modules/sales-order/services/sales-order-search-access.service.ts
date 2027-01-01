@@ -10,6 +10,7 @@ import { PermissionCache } from '@app/authorization';
 import { DbService, InjectTypedDb } from '@app/db';
 import { OutboundTenant } from '@app/tenancy';
 import { ApplicationException } from '@app/shared';
+import { requireTenantDatabase } from '../../../platform/tenancy/require-tenant-database';
 import { wmsSchema } from '../../inventory/schema/inventory.schema';
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import { SalesOrderFilterDto } from '../dto/sales-order-filter.dto';
@@ -55,10 +56,7 @@ export class SalesOrderSearchAccessService {
       transport !== 'get' && includesPersonal && grants.has('customer.pii.read') ? 'include' : 'exclude';
 
     if (personalKeywords === 'include') {
-      const tenantId = this.tenant.tenantId();
-      if (!tenantId || this.db.currentDatabaseKey() !== tenantId) {
-        throw new ForbiddenException('Tenant database is required');
-      }
+      const tenantId = requireTenantDatabase(this.db, this.tenant.tenantId());
 
       await this.db.run(async (tx) => {
         await this.audit.logUserActionRequired(

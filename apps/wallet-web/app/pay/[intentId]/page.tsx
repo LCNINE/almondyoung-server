@@ -13,6 +13,8 @@ import {
   getTossWidgetConfig,
 } from '@/lib/wallet-api';
 import { buildReturnUrl } from '@/lib/return-url';
+import { orderRejectionText } from '@/lib/order-rejection';
+import { buildStorefrontUrl } from '@/components/payment/utils';
 import { isWalletSessionExpiredError } from '@/lib/auth-expired';
 import { PayForm } from './pay-form';
 import { Card, CardContent } from '@/components/ui/card';
@@ -134,6 +136,8 @@ export default async function PayPage({ params, searchParams }: Props) {
   const businessInfo = await getMyBusinessLicense(accessToken);
 
   if (intent.status === 'CANCELED') {
+    const rejection = orderRejectionText(intent.metadata);
+    const cartUrl = buildStorefrontUrl(intent.returnUrl, region, '/cart');
     return (
       <div className="min-h-screen bg-muted/40 flex items-center justify-center p-4">
         <Card className="w-full max-w-sm shadow-sm border border-border/60">
@@ -142,11 +146,22 @@ export default async function PayPage({ params, searchParams }: Props) {
               <XCircle className="h-9 w-9 text-destructive" strokeWidth={1.5} />
             </div>
             <div className="space-y-1">
-              <h1 className="text-xl font-semibold">결제가 취소되었어요</h1>
-              <p className="text-sm text-muted-foreground">결제 요청이 취소되었습니다.</p>
+              <h1 className="text-xl font-semibold">
+                {rejection ? '주문이 접수되지 않았습니다' : '결제가 취소되었어요'}
+              </h1>
+              <p className="text-sm text-muted-foreground break-keep">{rejection ?? '결제 요청이 취소되었습니다.'}</p>
+              {rejection && (
+                <p className="text-sm font-medium break-keep">발급된 계좌는 닫혔으니 입금하지 말아 주세요.</p>
+              )}
             </div>
             <Separator />
-            <p className="text-xs text-muted-foreground">이 창을 닫아도 됩니다.</p>
+            {rejection && cartUrl ? (
+              <Button asChild className="w-full h-10">
+                <a href={cartUrl}>장바구니로 돌아가기</a>
+              </Button>
+            ) : (
+              <p className="text-xs text-muted-foreground">이 창을 닫아도 됩니다.</p>
+            )}
           </CardContent>
         </Card>
       </div>

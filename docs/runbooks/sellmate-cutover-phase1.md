@@ -211,6 +211,7 @@ DRY_RUN=1 bash scripts/sellmate/run.sh live sync-stock <재고 CSV>        # �
 bash scripts/sellmate/run.sh live sync-stock <재고 CSV>                  # ⛔ 마지막 sync-stock
 ```
 
+- `import-products` 가 `이미 있는 이름` 을 찍으면 그 품목은 들어가지 않았다. 이름을 바꾸거나 이미 있는 SKU 를 정리하고 다시 돌린 뒤 `sync-stock` 으로 간다(그대로 가면 core 에 없는 품목으로 멈춘다).
 - `sync-stock` 이 **exit 2**(매칭된 SKU 재고 바뀜)로 끝나면 짝으로 `bash scripts/sellmate/run.sh live recalc-sellable .`(🔍 `DRY_RUN=1` 먼저).
 - 음수 재고 오류면 `CLAMP_NEGATIVE=1` 로 다시(`scripts/sellmate/LAUNCH.md` §4).
 - 실패 시: import·sync 는 단일 트랜잭션이라 중간 실패는 전부 롤백이다. 원인을 고쳐 **같은 파일로** 다시 돈다. core 에 없는 품목으로 멈추면 import 를 먼저 돌렸는지 본다(`ALLOW_MISSING=1` 은 쓰지 않는다 — 그 품목은 저녁 맞추기의 짝 못 지음이 된다).
@@ -420,7 +421,7 @@ bash scripts/sellmate/run.sh live evening-reconcile close apps/core/tmp/<날짜>
 |---|---|
 | `apply` 가 짝 못 지은·사라진·SKU 바뀐 품목으로 1 | 쓰지 않았다. 같은 CSV 로 `pair --apply` → 고친 뒤 **새로 받은 CSV** 로 다시 |
 | 같은 CSV 로 `apply` 를 또 돌림 | «이미 반영했다 — 원장을 다시 쓰지 않는다» 와 업로드 파일 경로를 다시 찍고 0 으로 끝난다(멱등, 정상). 그 업로드 파일을 올리면 된다 |
-| `apply --apply` 뒤 sellable 재계산 실패 | 원장은 이미 커밋됐다. `apply` 를 다시 돌리지 말고 24시간 안에 `bash scripts/sellmate/run.sh live recalc-sellable .` |
+| `apply --apply` 뒤 sellable 재계산 실패 | 원장은 이미 커밋됐다. `apply` 를 다시 돌리지 말고 24시간 안에 `bash scripts/sellmate/run.sh live recalc-sellable .` 손으로 돌린 재계산은 출시 예정과 재입고 예정일을 그대로 둔다 — 이번에 처음 재고가 들어온 옵션이면 어드민에서 직접 푼다 |
 | `close` 가 `shipped_before_upload` | 업로드 전 출고 또는 마켓 취소다. 셀메이트 주문 목록에서 본다. 출고면 `--apply` 가 쓴 `…-fix.csv` 를 올리고 다시 받아 `close`. 취소면 fix 를 올리지 말고 새로 받은 CSV 로 `close --accept-landed=<품목>` |
 | `close` 가 다른 ✗ | **자동으로 다시 올리지 않는다.** 어긋난 품목·양쪽 숫자를 보고 사람이 정한다. 실패한 `close` 에 쓴 CSV 는 다시 못 쓴다 — 새로 받는다 |
 | fix 를 만든 품목이 «현재만 늘었다» | 그 회차가 닫힐 때까지 반품으로 안 받는다. 진짜 반품이면 `--accept-landed`, 아니면 `--accept-not-landed`(둘 다는 거절) |

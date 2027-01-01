@@ -6,6 +6,7 @@
     "apps/admin-web",
     "apps/medusa",
     "packages/time-sale-ui",
+    "packages/season-snow",
     "web",
     "native",
     "deployments",

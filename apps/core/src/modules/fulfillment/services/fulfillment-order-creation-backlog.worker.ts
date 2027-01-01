@@ -154,6 +154,10 @@ export class FulfillmentOrderCreationBacklogWorker {
           await this.backlog.markNotRequiredForWalletRefund(backlog.id, tx);
           return;
         }
+        if (await this.backlog.isWaitingForFullRefund(backlog.salesOrderId, tx)) {
+          await this.backlog.markWalletPending(backlog.id, backlog.attempts, tx);
+          return;
+        }
         if (currentRefundState === 'unknown') {
           const previous = walletUnknownAttempts(backlog);
           await this.backlog.markWalletUnknown(backlog.id, previous + 1, tx);

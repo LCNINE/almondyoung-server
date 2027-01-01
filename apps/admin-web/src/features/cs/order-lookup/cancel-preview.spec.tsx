@@ -18,7 +18,7 @@ const orderId = '11111111-1111-4111-8111-111111111111';
 const lineId = '22222222-2222-4222-8222-222222222222';
 const key = '33333333-3333-4333-8333-333333333333';
 
-function renderPreview(closed = false) {
+function renderPreview(closed = false, paymentHref?: string) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -30,6 +30,7 @@ function renderPreview(closed = false) {
         lines={[{ id: lineId, productName: '상품 A', quantity: 2 }]}
         targetLineId={lineId}
         closed={closed}
+        paymentHref={paymentHref}
       />
     </QueryClientProvider>
   );
@@ -59,7 +60,7 @@ it('이미 닫힌 주문은 상품을 고를 수 없고 새 미리보기를 보�
   expect(post).not.toHaveBeenCalled();
 });
 
-it('Core 미리보기가 거절하면 서버 이유와 다음 길을 함께 보인다', async () => {
+it('미리보기가 거절하면 서버 이유와 다음 길을 함께 보인다', async () => {
   post.mockResolvedValue({
     data: {
       kind: 'cancel',
@@ -92,6 +93,7 @@ it.each([
   'ORDER_EDIT_NOTHING_TO_CHANGE',
   'ORDER_EDIT_BOX_IN_WORK',
   'ORDER_EDIT_BLOCKED',
+  'ORDER_EDIT_SELLMATE_SHIPPED',
   'ORDER_EDIT_NOT_PERMITTED',
 ])('Core 거절 코드 %s 에 기본 다음 길을 쓰지 않는다', async (code) => {
   post.mockResolvedValue({
@@ -118,6 +120,30 @@ it.each([
   ).toBe(true);
 });
 
+it.each([
+  ['ORDER_EDIT_SELLMATE_SHIPPED', '/payments/intent-1', 1],
+  ['ORDER_EDIT_SELLMATE_SHIPPED', undefined, 0],
+  ['ORDER_EDIT_BLOCKED', '/payments/intent-1', 0],
+])('거절 %s, 결제 경로 %s 이면 결제 상세 링크가 %i개다', async (code, href, count) => {
+  post.mockResolvedValue({
+    data: {
+      kind: 'cancel',
+      allowed: false,
+      refusal: { code, message: '서버 거절 사유' },
+      effects: [],
+      token: null,
+    },
+  });
+
+  renderPreview(false, href);
+  fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
+
+  await screen.findByText('서버 거절 사유');
+  const links = screen.queryAllByRole('link', { name: '결제 상세 열기' });
+  expect(links).toHaveLength(count);
+  if (count) expect(links[0].getAttribute('href')).toBe(href);
+});
+
 it('선택 상품만 Core 취소 미리보기에 보내고 입력 변경 시 미리보기를 무효화한다', async () => {
   post.mockResolvedValue({
     data: {
@@ -138,7 +164,7 @@ it('선택 상품만 Core 취소 미리보기에 보내고 입력 변경 시 미
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
 
   await waitFor(() =>
-    expect(screen.getByText('Core 미리보기: 현재 조건에서 가능')).toBeTruthy()
+    expect(screen.getByText('미리보기: 지금 할 수 있습니다')).toBeTruthy()
   );
   expect(post).toHaveBeenCalledTimes(1);
   expect(post).toHaveBeenCalledWith(
@@ -160,7 +186,7 @@ it('선택 상품만 Core 취소 미리보기에 보내고 입력 변경 시 미
   ).toBe(true);
 
   fireEvent.change(screen.getByLabelText('수량'), { target: { value: '2' } });
-  expect(screen.queryByText('Core 미리보기: 현재 조건에서 가능')).toBeNull();
+  expect(screen.queryByText('미리보기: 지금 할 수 있습니다')).toBeNull();
 });
 
 it('적용 응답 유실 뒤 같은 키로 unknown과 applied를 조회하며 새 취소를 보내지 않는다', async () => {
@@ -195,7 +221,7 @@ it('적용 응답 유실 뒤 같은 키로 unknown과 applied를 조회하며 �
     screen.getByText(/다른 탭·기기에서 같은 주문을 조작하면 중복 요청/)
   ).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
-  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  await screen.findByText('미리보기: 지금 할 수 있습니다');
   fireEvent.change(screen.getByLabelText('작업 사유'), {
     target: { value: '고객 요청 확인' },
   });
@@ -255,7 +281,7 @@ it('unknown이면 같은 키의 결과만 다시 조회하고 새 적용을 잠�
 
   renderPreview();
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
-  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  await screen.findByText('미리보기: 지금 할 수 있습니다');
   fireEvent.change(screen.getByLabelText('작업 사유'), {
     target: { value: '취소 확인' },
   });
@@ -401,7 +427,7 @@ it('본문이 없는 구형 저장 키와 다른 담당자의 거절에서는 �
   ).toHaveLength(0);
 });
 
-async function applyWithError(error: Error) {
+async function applyWithError(error: Error, paymentHref?: string) {
   post.mockImplementation((url: string) =>
     url.endsWith('/preview')
       ? Promise.resolve({
@@ -416,9 +442,9 @@ async function applyWithError(error: Error) {
       : Promise.reject(error)
   );
 
-  renderPreview();
+  renderPreview(false, paymentHref);
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
-  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  await screen.findByText('미리보기: 지금 할 수 있습니다');
   fireEvent.change(screen.getByLabelText('작업 사유'), {
     target: { value: '상태 재확인 필요' },
   });
@@ -475,6 +501,29 @@ it.each([
     ).toBe(false);
   }
 );
+
+it('적용이 셀메이트 출고로 거절되면 미리보기 거절과 같은 다음 길을 보이고, 입력을 바꾸면 지운다', async () => {
+  await applyWithError(
+    new CustomError({
+      message: '셀메이트로 이미 나간 상품은 취소할 수 없습니다',
+      statusCode: 409,
+      response: { code: 'ORDER_EDIT_SELLMATE_SHIPPED' },
+    }),
+    '/payments/intent-1'
+  );
+
+  await screen.findByText('셀메이트로 이미 나간 상품은 취소할 수 없습니다');
+  expect(screen.getByText(/^다음: 물건 회수는 셀메이트에서/)).toBeTruthy();
+  expect(
+    screen.getByRole('link', { name: '결제 상세 열기' }).getAttribute('href')
+  ).toBe('/payments/intent-1');
+
+  fireEvent.change(screen.getByLabelText('수량'), {
+    target: { value: '2' },
+  });
+  expect(screen.queryByText(/^다음: /)).toBeNull();
+  expect(screen.queryByRole('link', { name: '결제 상세 열기' })).toBeNull();
+});
 
 it.each([
   [
@@ -580,7 +629,7 @@ it('apply의 settling은 주문 편집 기록으로만 보여 주고 환불 완�
 
   renderPreview();
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
-  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  await screen.findByText('미리보기: 지금 할 수 있습니다');
   fireEvent.change(screen.getByLabelText('작업 사유'), {
     target: { value: '고객 요청 확인' },
   });

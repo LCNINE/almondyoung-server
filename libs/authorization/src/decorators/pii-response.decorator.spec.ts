@@ -11,7 +11,7 @@ describe('PiiResponse', () => {
       })
       list() {}
     }
-    const spec = piiResponseOf(new Reflector(), Controller.prototype.list);
+    const spec = piiResponseOf(new Reflector(), Reflect.get(Controller.prototype, 'list'));
     expect(spec?.fields).toEqual({ 'data[].customerName': 'name' });
     expect(spec?.subjects).toEqual([{ path: 'data[].id', type: 'sales_order' }]);
   });
@@ -20,7 +20,7 @@ describe('PiiResponse', () => {
     class Controller {
       plain() {}
     }
-    expect(piiResponseOf(new Reflector(), Controller.prototype.plain)).toBeUndefined();
+    expect(piiResponseOf(new Reflector(), Reflect.get(Controller.prototype, 'plain'))).toBeUndefined();
   });
 
   it('rejects a malformed path when the decorator is applied', () => {
@@ -33,7 +33,9 @@ describe('PiiResponse', () => {
   });
 
   it('accepts a route parameter as the subject', () => {
-    expect(() => PiiResponse({ fields: { email: 'email' }, subjects: [{ param: 'userId', type: 'user' }] })).not.toThrow();
+    expect(() =>
+      PiiResponse({ fields: { email: 'email' }, subjects: [{ param: 'userId', type: 'user' }] }),
+    ).not.toThrow();
   });
 
   it('rejects a subject with neither a path nor a parameter', () => {
@@ -57,6 +59,16 @@ describe('PiiResponse', () => {
       }),
     ).toThrow('rawWithByField');
   });
+
+  it('keeps an opaque response indivisible', () => {
+    const base = { fields: { data: 'text' as const }, subjects: [{ param: 'shipmentId', type: 'shipment' as const }] };
+
+    expect(() =>
+      PiiResponse({ ...base, opaque: true, rawWithByField: { data: ['fulfillment.recipient.read'] } }),
+    ).toThrow('unmaskable');
+    expect(() => PiiResponse({ ...base, opaque: true, reveal: true })).toThrow('unmaskable');
+    expect(() => PiiResponse({ ...base, opaque: true, binary: true })).toThrow('both binary and opaque');
+  });
 });
 
 describe('PiiExport', () => {
@@ -66,8 +78,8 @@ describe('PiiExport', () => {
       download() {}
       plain() {}
     }
-    expect(isPiiExport(new Reflector(), Controller.prototype.download)).toBe(true);
-    expect(isPiiExport(new Reflector(), Controller.prototype.plain)).toBe(false);
+    expect(isPiiExport(new Reflector(), Reflect.get(Controller.prototype, 'download'))).toBe(true);
+    expect(isPiiExport(new Reflector(), Reflect.get(Controller.prototype, 'plain'))).toBe(false);
   });
 
   it('accepts only plain dotted body paths for a write declaration', () => {
@@ -77,4 +89,3 @@ describe('PiiExport', () => {
     expect(() => PiiWrite({ fields: ['customer.phone'] })).not.toThrow();
   });
 });
-

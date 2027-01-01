@@ -47,6 +47,7 @@ import type {
   ConsignmentHandoverKind,
   ConsignmentHandoverMethod,
 } from '../../fulfillment/carrier-tracking/consignment-handover.judge';
+import { ownPhoneSql } from '../../sales-order/related-orders/own-phone.sql';
 
 /*───────────────────────────
  * ENUM DECLARATIONS
@@ -1537,6 +1538,7 @@ export const stockEvents = pgTable(
     eventStatus: eventStatusEnum('event_status').notNull().default('POSTED'),
     reversalOfEventId: uuid('reversal_of_event_id'),
     voidedByEventId: uuid('voided_by_event_id'),
+    correctsEventId: uuid('corrects_event_id'),
     reason: varchar('reason', { length: 255 }),
   },
   (t) => ({
@@ -1548,6 +1550,11 @@ export const stockEvents = pgTable(
     uqReversalOfEvent: uniqueIndex('uq_stock_events_reversal_of_event')
       .on(t.reversalOfEventId)
       .where(sql`${t.reversalOfEventId} IS NOT NULL`),
+    ixCorrects: index('ix_stock_events_corrects')
+      .on(t.correctsEventId)
+      .where(sql`${t.correctsEventId} IS NOT NULL`),
+    ixOccurred: index('ix_stock_events_occurred').on(t.occurredAt),
+    ixRecorded: index('ix_stock_events_recorded').on(t.recordedAt),
     ckQtyPositive: check('ck_events_qty_positive', sql`${t.quantity} > 0`),
     ckStatesDifferent: check(
       'ck_events_states_diff',
@@ -1564,6 +1571,63 @@ export const stockEvents = pgTable(
       'ck_events_toloc_has_wh',
       sql`(${t.toLocationId} is null) or (${t.toWarehouseId} is not null)`,
     ),
+  }),
+);
+
+export const stockEventDetails = pgTable('stock_event_details', {
+  eventId: uuid('event_id')
+    .primaryKey()
+    .references(() => stockEvents.id, { onDelete: 'cascade' }),
+  unitCost: bigint('unit_cost', { mode: 'number' }),
+  supplierId: uuid('supplier_id').references(() => suppliers.id, { onDelete: 'set null' }),
+  memo: varchar('memo', { length: 255 }),
+  inProgress: boolean('in_progress').notNull().default(false),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const stockEventNotes = pgTable(
+  'stock_event_notes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => stockEvents.id, { onDelete: 'cascade' }),
+    memo: varchar('memo', { length: 255 }).notNull(),
+    actorId: uuid('actor_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    ixEvent: index('ix_stock_event_notes_event').on(t.eventId),
+  }),
+);
+
+export const stockEventEdits = pgTable(
+  'stock_event_edits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => stockEvents.id, { onDelete: 'cascade' }),
+    kind: varchar('kind', { length: 8 }).$type<'edit' | 'delete'>().notNull(),
+    work: varchar('work', { length: 32 }).notNull(),
+    actorId: uuid('actor_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+
+    warehouseIdBefore: uuid('warehouse_id_before').references(() => warehouses.id),
+    warehouseIdAfter: uuid('warehouse_id_after').references(() => warehouses.id),
+    supplierIdBefore: uuid('supplier_id_before').references(() => suppliers.id, { onDelete: 'set null' }),
+    supplierIdAfter: uuid('supplier_id_after').references(() => suppliers.id, { onDelete: 'set null' }),
+    quantityBefore: integer('quantity_before').notNull(),
+    quantityAfter: integer('quantity_after').notNull(),
+    unitCostBefore: bigint('unit_cost_before', { mode: 'number' }),
+    unitCostAfter: bigint('unit_cost_after', { mode: 'number' }),
+    stockQtyBefore: integer('stock_qty_before'),
+    stockQtyAfter: integer('stock_qty_after'),
+  },
+  (t) => ({
+    ixKindTime: index('ix_stock_event_edits_kind_time').on(t.kind, t.createdAt),
+    ixEvent: index('ix_stock_event_edits_event').on(t.eventId, t.createdAt),
+    ckKind: check('ck_stock_event_edits_kind', sql`${t.kind} in ('edit','delete')`),
   }),
 );
 
@@ -1941,6 +2005,10 @@ export const salesOrders = pgTable(
     idxCreatedAt: index('idx_sales_orders_created_at').on(t.createdAt),
     idxManualVendor: index('idx_sales_orders_manual_vendor').on(t.manualVendorId),
     idxManualInputBatch: index('idx_sales_orders_manual_input_batch').on(t.manualInputBatchId),
+    idxCustomerRelated: index('idx_sales_orders_related_customer')
+      .on(t.customerId)
+      .where(sql`${t.customerId} IS NOT NULL`),
+    idxPhoneRelated: index('idx_sales_orders_related_phone').on(ownPhoneSql(sql`${t.customerPhone}`)),
   }),
 );
 
@@ -2688,6 +2756,55 @@ export const orderReconcileState = pgTable(
     idxGaveUp: index('idx_order_reconcile_state_gave_up')
       .on(t.salesOrderId)
       .where(sql`${t.gaveUpAt} IS NOT NULL`),
+  }),
+);
+
+/** 환불을 기다리며 우리가 건 발송 보류. 사람이 풀거나 다시 건 보류와 가리려고 건 시각까지 적는다. */
+export interface RefundWaitHold {
+  fulfillmentOrderId: string;
+  setAt: string;
+}
+
+/**
+ * 결제 전액을 돌려주는 동안 출고를 멈추고, 환불이 끝나면 주문을 취소하려고 남기는 기록.
+ * 환불의 끝은 Wallet 만 안다. outcome 이 비어 있으면 아직 기다리는 중이다.
+ */
+export const salesOrderRefundWaits = pgTable(
+  'sales_order_refund_waits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    salesOrderId: uuid('sales_order_id')
+      .notNull()
+      .references(() => salesOrders.id, { onDelete: 'cascade' }),
+    walletIntentId: varchar('wallet_intent_id', { length: 255 }).notNull(),
+    requestedBy: varchar('requested_by', { length: 255 }).notNull(),
+    requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+    // 실패한 뒤 다시 환불하면 이 시각만 바뀐다
+    lastRequestedAt: timestamp('last_requested_at', { withTimezone: true }).notNull().defaultNow(),
+    refundState: varchar('refund_state', { length: 16 })
+      .$type<'pending' | 'failed' | 'not_sent' | 'unknown' | 'completed'>()
+      .notNull()
+      .default('unknown'),
+    holds: jsonb('holds').$type<RefundWaitHold[]>().notNull().default([]),
+    lastError: text('last_error'),
+    // 비어 있으면 더 확인하지 않는다. 보류를 푼 기록은 늦게 나간 환불을 잡으려고 하루 더 본다
+    nextCheckAt: timestamp('next_check_at', { withTimezone: true }).defaultNow(),
+    outcome: varchar('outcome', { length: 16 }).$type<'cancelled' | 'shipped' | 'released' | 'not_sent'>(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+  },
+  (t) => ({
+    uqOpenPerOrder: uniqueIndex('uq_sales_order_refund_waits_open')
+      .on(t.salesOrderId)
+      .where(sql`${t.outcome} IS NULL`),
+    idxDue: index('idx_sales_order_refund_waits_due')
+      .on(t.nextCheckAt)
+      .where(sql`${t.nextCheckAt} IS NOT NULL`),
+    idxIntent: index('idx_sales_order_refund_waits_intent').on(t.walletIntentId, t.requestedAt),
+    ckOutcome: check(
+      'ck_sales_order_refund_waits_outcome',
+      sql`${t.outcome} IS NULL OR ${t.outcome} IN ('cancelled', 'shipped', 'released', 'not_sent')`,
+    ),
+    ckClosed: check('ck_sales_order_refund_waits_closed', sql`(${t.outcome} IS NULL) = (${t.closedAt} IS NULL)`),
   }),
 );
 
@@ -3537,6 +3654,7 @@ export const inboundReceiptLines = pgTable(
   (t) => ({
     idxInboundLinesReceipt: index('idx_inbound_lines_receipt').on(t.receiptId),
     idxInboundLinesSku: index('idx_inbound_lines_sku').on(t.skuId),
+    idxInboundLinesEvent: index('idx_inbound_lines_event').on(t.eventId),
   }),
 );
 
@@ -4353,6 +4471,45 @@ export const waybillLabelPrints = pgTable(
   }),
 );
 
+// CS 가 창고에 «같은 번호로 송장을 다시 뽑아 달라»고 남긴 요청. 번호를 새로 내지 않고, 라벨 내용도 담지 않는다.
+export const waybillPrintRequests = pgTable(
+  'waybill_print_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    shipmentId: uuid('shipment_id')
+      .references(() => shipments.id, { onDelete: 'restrict' })
+      .notNull(),
+    // 화면이 누를 때마다 만든다. 응답을 잃고 같은 키로 다시 보내면, 그사이 닫혔어도 처음 요청을 돌려준다.
+    requestKey: uuid('request_key').notNull(),
+    requestedBy: uuid('requested_by').notNull(),
+    requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+    // 창고에서 출력을 누른 횟수. 두 사람이 같은 값을 보고 누르면 한쪽만 이긴다.
+    attempts: integer('attempts').notNull().default(0),
+    lastAttemptBy: uuid('last_attempt_by'),
+    lastAttemptAt: timestamp('last_attempt_at', { withTimezone: true }),
+    // NULL 이면 아직 열린 요청이다.
+    outcome: varchar('outcome', { length: 16 }).$type<'printed' | 'not_printed' | 'canceled'>(),
+    closedBy: uuid('closed_by'),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+  },
+  (t) => ({
+    uqRequestKey: unique('uq_waybill_print_requests_key').on(t.requestKey),
+    uqOpenPerShipment: uniqueIndex('uq_waybill_print_requests_open')
+      .on(t.shipmentId)
+      .where(sql`${t.outcome} IS NULL`),
+    idxShipmentRequested: index('idx_waybill_print_requests_shipment').on(t.shipmentId, t.requestedAt),
+    ckAttempts: check('ck_waybill_print_requests_attempts', sql`${t.attempts} >= 0`),
+    ckOutcome: check(
+      'ck_waybill_print_requests_outcome',
+      sql`${t.outcome} IS NULL OR ${t.outcome} IN ('printed', 'not_printed', 'canceled')`,
+    ),
+    ckClosed: check(
+      'ck_waybill_print_requests_closed',
+      sql`(${t.outcome} IS NULL) = (${t.closedAt} IS NULL) AND (${t.outcome} IS NULL) = (${t.closedBy} IS NULL)`,
+    ),
+  }),
+);
+
 // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드). 셀메이트로 나간 주문의 송장을 주문 단위로 담는다 —
 // WMS 송장(waybills)은 상자당 활성 1개라 한 주문에 송장 둘인 셀메이트 출고를 담지 못한다.
 export const sellmateWaybillUploads = pgTable('sellmate_waybill_uploads', {
@@ -4389,6 +4546,25 @@ export const sellmateWaybills = pgTable(
     // 옛 Core 는 ON CONFLICT (tracking_no) 라 이 인덱스로 바뀐 뒤엔 업로드가 깨진다 — deploy → migrate
     uqTrackingOrder: uniqueIndex('uq_sellmate_waybills_tracking_order').on(t.trackingNo, t.salesOrderId),
     ckVoided: check('ck_sellmate_waybills_voided', sql`(${t.voidedAt} IS NULL) = (${t.voidedBy} IS NULL)`),
+  }),
+);
+
+// 임시: WMS 출고가 시작되면 지운다. 업로드 송장에 담긴 상품 — 행이 없는 송장은 담긴 상품을 모르는 송장이다
+export const sellmateWaybillItems = pgTable(
+  'sellmate_waybill_items',
+  {
+    waybillId: uuid('waybill_id')
+      .references(() => sellmateWaybills.id, { onDelete: 'cascade' })
+      .notNull(),
+    salesOrderLineId: uuid('sales_order_line_id')
+      .references(() => salesOrderLines.id, { onDelete: 'cascade' })
+      .notNull(),
+    quantity: integer('quantity').notNull(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.waybillId, t.salesOrderLineId] }),
+    idxLine: index('idx_sellmate_waybill_items_line').on(t.salesOrderLineId),
+    ckQuantity: check('ck_sellmate_waybill_items_quantity', sql`${t.quantity} > 0`),
   }),
 );
 
@@ -5138,6 +5314,9 @@ export const wmsTables = {
   locations,
   stockJournals,
   stockEvents,
+  stockEventDetails,
+  stockEventNotes,
+  stockEventEdits,
   stockLedgers,
   productMatchings,
   productVariantSkuLinks,
@@ -5159,6 +5338,7 @@ export const wmsTables = {
   salesOrderAmendments,
   orderProgress,
   orderReconcileState,
+  salesOrderRefundWaits,
   shipmentReconcileState,
   salesOrderCancellations,
   salesOrderCancellationLines,
@@ -5215,8 +5395,10 @@ export const wmsTables = {
   outboundBatches,
   waybills,
   waybillLabelPrints,
+  waybillPrintRequests,
   sellmateWaybillUploads,
   sellmateWaybills,
+  sellmateWaybillItems,
   sellmateWaybillCorrections,
   demoCarrierShipments,
 
@@ -6297,6 +6479,11 @@ export type NewStockJournal = InferInsertModel<typeof stockJournals>;
 export type StockEvent = InferSelectModel<typeof stockEvents>;
 export type NewStockEvent = InferInsertModel<typeof stockEvents>;
 
+export type StockEventDetail = InferSelectModel<typeof stockEventDetails>;
+export type StockEventNote = InferSelectModel<typeof stockEventNotes>;
+export type StockEventEdit = InferSelectModel<typeof stockEventEdits>;
+export type NewStockEventEdit = InferInsertModel<typeof stockEventEdits>;
+
 export type StockLedger = InferSelectModel<typeof stockLedgers>;
 export type NewStockLedger = InferInsertModel<typeof stockLedgers>;
 
@@ -6331,6 +6518,7 @@ export type NewSalesOrderAmendment = InferInsertModel<typeof salesOrderAmendment
 
 export type OrderProgressRow = InferSelectModel<typeof orderProgress>;
 export type OrderReconcileStateRow = InferSelectModel<typeof orderReconcileState>;
+export type SalesOrderRefundWait = InferSelectModel<typeof salesOrderRefundWaits>;
 export type ShipmentReconcileStateRow = InferSelectModel<typeof shipmentReconcileState>;
 
 export type SalesOrderCancellation = InferSelectModel<typeof salesOrderCancellations>;
@@ -6440,6 +6628,7 @@ export type NewProductSkuMappingItem = InferInsertModel<typeof productSkuMapping
 export type Waybill = InferSelectModel<typeof waybills>;
 export type NewWaybill = InferInsertModel<typeof waybills>;
 export type WaybillLabelPrint = InferSelectModel<typeof waybillLabelPrints>;
+export type WaybillPrintRequest = InferSelectModel<typeof waybillPrintRequests>;
 export type DemoCarrierShipment = InferSelectModel<typeof demoCarrierShipments>;
 
 // Outbound V2 expand model types

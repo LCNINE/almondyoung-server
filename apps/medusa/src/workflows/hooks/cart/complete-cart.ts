@@ -3,6 +3,11 @@ import { completeCartWorkflow } from '@medusajs/medusa/core-flows';
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { ICartModuleService } from '@medusajs/framework/types';
 import { PROMOTION_META_MODULE } from '../../../modules/promotion-meta';
+import {
+  CUSTOMS_CODE_MESSAGE,
+  MEMBERS_ONLY_MESSAGE,
+  WELCOME_LIMIT_MESSAGE,
+} from '../../../modules/almond-payment/order-rejection';
 import PromotionMetaModuleService from '../../../modules/promotion-meta/service';
 import { requiresIssuance, resolveVisibility } from '../../../api/admin/promotions/helpers';
 import { isUsable, hasPolicyStarted } from '../../../modules/promotion-meta/validity';
@@ -158,7 +163,7 @@ completeCartWorkflow.hooks.validate(async ({ cart }, { container, runId }) => {
     }
 
     if (!isMember) {
-      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, '멤버십 회원만 구매할 수 있는 상품입니다.');
+      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, MEMBERS_ONLY_MESSAGE);
     }
   }
 
@@ -175,14 +180,14 @@ completeCartWorkflow.hooks.validate(async ({ cart }, { container, runId }) => {
     if (!code) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
-        '해외직구 상품이 포함되어 있어 개인통관고유부호가 필요합니다.',
+        CUSTOMS_CODE_MESSAGE,
       );
     }
 
     if (!PERSONAL_CUSTOMS_CODE_PATTERN.test(code)) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
-        '해외직구 상품이 포함되어 있어 개인통관고유부호가 필요합니다.',
+        CUSTOMS_CODE_MESSAGE,
       );
     }
   }
@@ -223,7 +228,7 @@ completeCartWorkflow.hooks.validate(async ({ cart }, { container, runId }) => {
     if (hasOpenWelcomeOrder) {
       throw new MedusaError(
         MedusaError.Types.NOT_ALLOWED,
-        '이미 웰컴 멤버십 상품을 주문하셨습니다. 웰컴 상품은 1인당 1개만 구매 가능합니다.',
+        WELCOME_LIMIT_MESSAGE,
       );
     }
   }

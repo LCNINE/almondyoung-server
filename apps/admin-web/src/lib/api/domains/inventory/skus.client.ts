@@ -36,7 +36,12 @@ export const skusClient = {
 
   getSkus: async (
     query: SkuQuery = {}
-  ): Promise<{ items: SkuResponseDto[]; total: number; limit: number; offset: number }> => {
+  ): Promise<{
+    items: SkuResponseDto[];
+    total: number;
+    limit: number;
+    offset: number;
+  }> => {
     const response = await client.get(
       `${ALMONDYOUNG_API_BASE_URL}/inventory/skus?${buildQueryString(query as Record<string, unknown>)}`
     );
@@ -68,9 +73,19 @@ export const skusClient = {
     barcode?: string;
     supplierName?: string;
     groupId?: string;
+    /** true 면 상품에 연결되지 않은 SKU 만 찾는다. */
+    unlinked?: boolean;
+    sortBy?: 'name' | 'code' | 'createdAt' | 'updatedAt';
+    sortOrder?: 'asc' | 'desc';
     limit?: number;
     offset?: number;
-  }): Promise<{ items: SkuResponseDto[]; total: number; limit: number; offset: number; q?: string }> => {
+  }): Promise<{
+    items: SkuResponseDto[];
+    total: number;
+    limit: number;
+    offset: number;
+    q?: string;
+  }> => {
     const response = await client.get(
       `${ALMONDYOUNG_API_BASE_URL}/inventory/skus/search/advanced?${buildQueryString(query)}`
     );
@@ -84,7 +99,10 @@ export const skusClient = {
     return response.data;
   },
 
-  updateSku: async (id: string, data: UpdateSkuDto): Promise<SkuResponseDto> => {
+  updateSku: async (
+    id: string,
+    data: UpdateSkuDto
+  ): Promise<SkuResponseDto> => {
     const response = await client.put(
       `${ALMONDYOUNG_API_BASE_URL}/inventory/skus/${encodeURIComponent(id)}`,
       data

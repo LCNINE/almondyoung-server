@@ -1,7 +1,7 @@
 jest.mock('../../fetch-with-refresh', () => ({ fetchWithRefresh: jest.fn() }));
 
 import { fetchWithRefresh } from '../../fetch-with-refresh';
-import { uploadFileToFileService } from './upload.client';
+import { isUploadRejection, uploadFileToFileService } from './upload.client';
 
 const mockedFetchWithRefresh = fetchWithRefresh as jest.Mock;
 
@@ -45,6 +45,33 @@ describe('uploadFileToFileService', () => {
     jest.clearAllMocks();
     mockedFetch = jest.fn();
     (globalThis as { fetch: unknown }).fetch = mockedFetch;
+  });
+
+  it('보내도 되는지는 압축이 끝난 뒤에 묻고, 안 되면 아무것도 보내지 않는다', async () => {
+    const order: string[] = [];
+    const file = smallFile();
+    Object.defineProperty(file, 'type', {
+      get: () => {
+        order.push('compress');
+
+        return 'image/webp';
+      },
+    });
+
+    await expect(
+      uploadFileToFileService(file, {
+        contextId: 'product-image',
+        send: async () => {
+          order.push('send');
+          throw new Error('다른 탭에서 고치고 있어요.');
+        },
+      })
+    ).rejects.toThrow('다른 탭에서 고치고 있어요.');
+
+    expect(order.at(-1)).toBe('send');
+    expect(order).toContain('compress');
+    expect(mockedFetchWithRefresh).not.toHaveBeenCalled();
+    expect(mockedFetch).not.toHaveBeenCalled();
   });
 
   it('presign → 직접 PUT → confirm 순서로 올리고 confirm 응답을 돌려준다', async () => {
@@ -113,6 +140,29 @@ describe('uploadFileToFileService', () => {
     expect(mockedFetch).not.toHaveBeenCalled();
   });
 
+  it('올리다 멈추면 프록시로 다시 올리지 않는다', async () => {
+    const controller = new AbortController();
+    mockedFetchWithRefresh.mockResolvedValue(jsonResponse(200, presignBody));
+    mockedFetch.mockImplementation(() => {
+      controller.abort();
+
+      return Promise.reject(new Error('aborted'));
+    });
+
+    await expect(
+      uploadFileToFileService(smallFile(), {
+        contextId: 'banner-image',
+        signal: controller.signal,
+      })
+    ).rejects.toThrow('aborted');
+
+    expect(mockedFetchWithRefresh).toHaveBeenCalledTimes(1);
+    expect(mockedFetch).toHaveBeenCalledWith(
+      presignBody.uploadUrl,
+      expect.objectContaining({ signal: controller.signal })
+    );
+  });
+
   it('직접 PUT 이 실패해도 프록시 상한 이내면 프록시 업로드로 폴백한다', async () => {
     mockedFetchWithRefresh.mockImplementation(async (url: string) =>
       url.endsWith('/files/upload/presign')
@@ -145,6 +195,47 @@ describe('uploadFileToFileService', () => {
       ([url]) => url === '/api/proxy/file/files/upload'
     );
     expect(proxyCall).toBeUndefined();
+  });
+
+  it.each([
+    [400, true],
+    [403, true],
+    [413, true],
+    [415, true],
+    [401, false],
+    [429, false],
+    [502, false],
+  ])('프록시 업로드가 %i 로 실패하면 거절 여부는 %s 이고, 오류 이름과 문구는 그대로다', async (status, expected) => {
+    mockedFetchWithRefresh.mockImplementation(async (url: string) =>
+      url.endsWith('/files/upload/presign')
+        ? jsonResponse(404, { message: 'Not Found' })
+        : jsonResponse(status, { message: 'no' })
+    );
+
+    const error: unknown = await uploadFileToFileService(smallFile(), {
+      contextId: 'product-image',
+    }).catch((e: unknown) => e);
+
+    expect(isUploadRejection(error)).toBe(expected);
+    expect(error).toMatchObject({
+      name: 'Error',
+      message: `파일 업로드에 실패했습니다. (status: ${status})`,
+    });
+  });
+
+  it('presign 의 거부도 거절이고, 일시 장애 뒤의 크기 안내는 거절이 아니다', async () => {
+    mockedFetchWithRefresh.mockResolvedValue(jsonResponse(400, { message: 'type' }));
+    const rejected: unknown = await uploadFileToFileService(smallFile(), {
+      contextId: 'product-image',
+    }).catch((e: unknown) => e);
+
+    mockedFetchWithRefresh.mockResolvedValue(jsonResponse(503, {}));
+    const tooLarge: unknown = await uploadFileToFileService(largeFile(), {
+      contextId: 'product-image',
+    }).catch((e: unknown) => e);
+
+    expect(isUploadRejection(rejected)).toBe(true);
+    expect(isUploadRejection(tooLarge)).toBe(false);
   });
 
   it('confirm 이 400 으로 거부하면 서버 메시지를 실어 던진다', async () => {

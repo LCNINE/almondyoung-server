@@ -367,6 +367,7 @@ describeIfDb('InboundService.listInboundReceipts 회차별 이력 (PostgreSQL in
               canPutaway: true,
               putawayBlockReason: null,
               originLocationCode: 'zone-inbound-default',
+              isStagingOrigin: true,
               canCancel: true,
               cancelBlockReason: null,
             }),
@@ -379,6 +380,7 @@ describeIfDb('InboundService.listInboundReceipts 회차별 이력 (PostgreSQL in
               canPutaway: true,
               putawayBlockReason: null,
               originLocationCode: 'zone-inbound-default',
+              isStagingOrigin: true,
               canCancel: true,
               cancelBlockReason: null,
             }),
@@ -438,13 +440,26 @@ describeIfDb('InboundService.listInboundReceipts 회차별 이력 (PostgreSQL in
           .set({ putawayFromOriginQty: 1 })
           .where(eq(wmsTables.inboundReceiptLines.id, direct.lines[0].id));
         await expect(readDirectHint()).resolves.toMatchObject({
-          canCancel: false,
-          cancelBlockReason: 'PUTAWAY_EXISTS',
+          canCancel: true,
+          cancelBlockReason: null,
+          cancelableQty: 3,
+          returnableQty: 3,
         });
 
         await tx
           .update(wmsTables.inboundReceiptLines)
-          .set({ putawayFromOriginQty: 0, returnedQty: 1 })
+          .set({ putawayFromOriginQty: 4 })
+          .where(eq(wmsTables.inboundReceiptLines.id, direct.lines[0].id));
+        await expect(readDirectHint()).resolves.toMatchObject({
+          canCancel: false,
+          cancelBlockReason: 'PUTAWAY_EXISTS',
+          cancelableQty: 0,
+          returnableQty: 0,
+        });
+
+        await tx
+          .update(wmsTables.inboundReceiptLines)
+          .set({ putawayFromOriginQty: 0, returnedQty: 4 })
           .where(eq(wmsTables.inboundReceiptLines.id, direct.lines[0].id));
         await expect(readDirectHint()).resolves.toMatchObject({
           canCancel: false,
@@ -476,6 +491,91 @@ describeIfDb('InboundService.listInboundReceipts 회차별 이력 (PostgreSQL in
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('작업 로그를 receiptId 로 부르면 그 회차 로그만 자리 이름과 함께 온다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const fixture = await seedHistory(tx);
+      const service = makeInboundService(db);
+      const inbound = (quantity: number) =>
+        service.simpleInbound(
+          {
+            warehouseId: fixture.warehouse.id,
+            items: [{ skuId: fixture.skuA.id, quantity }],
+            idempotencyKey: randomUUID(),
+          },
+          tx,
+        );
+
+      const first = await inbound(4);
+      await inbound(7);
+
+      const result = await service.listInboundWorkLogs({ receiptId: first.receipt.id }, tx);
+
+      expect(result.items).toEqual([
+        expect.objectContaining({
+          type: 'INBOUND',
+          receiptId: first.receipt.id,
+          quantity: 4,
+          skuName: null,
+          fromLocationName: null,
+          toLocationName: '입고존',
+          canceledAt: null,
+        }),
+      ]);
+    });
+  });
+
+  it('적치 후 취소한 로그는 상품 이름, 자리 이름, 취소 시각을 싣는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const fixture = await seedHistory(tx);
+      const service = makeInboundService(db);
+      // seedHistory 의 SKU 는 원위치 없는 확정 라인이 있어 재고 가드가 적치를 막는다.
+      const [sku] = await tx
+        .insert(wmsTables.skus)
+        .values({ name: 'history putaway sku', code: `HISTORY-P-${randomUUID()}`, holderId: fixture.skuA.holderId })
+        .returning();
+      const [shelf] = await tx
+        .insert(wmsTables.locations)
+        .values({
+          warehouseId: fixture.warehouse.id,
+          code: `S-${randomUUID().slice(0, 6)}`,
+          locationType: 'zone',
+          isActive: true,
+        })
+        .returning();
+
+      const { receipt, lines } = await service.simpleInbound(
+        {
+          warehouseId: fixture.warehouse.id,
+          items: [{ skuId: sku.id, quantity: 4 }],
+          idempotencyKey: randomUUID(),
+        },
+        tx,
+      );
+
+      await service.putawayFromOrigin(
+        { lineId: lines[0].id, toLocationId: shelf.id, quantity: 4, idempotencyKey: randomUUID() },
+        tx,
+      );
+
+      const putawayLogs = () => service.listInboundWorkLogs({ receiptId: receipt.id, type: 'PUTAWAY' }, tx);
+      const [putaway] = (await putawayLogs()).items;
+
+      await service.cancelPutaway({ workLogId: putaway.id, idempotencyKey: randomUUID() }, tx, randomUUID());
+
+      const { items } = await putawayLogs();
+
+      expect(items).toEqual([
+        expect.objectContaining({
+          type: 'PUTAWAY',
+          skuName: sku.name,
+          fromLocationName: '입고존',
+          toLocationName: shelf.code,
+          canceledAt: expect.any(Date),
+        }),
+      ]);
+    });
   });
 
   it('history line of a shipment box receipt links the box', async () => {

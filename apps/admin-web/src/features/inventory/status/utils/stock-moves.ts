@@ -1,3 +1,4 @@
+import { stockReasonText } from '@packages/domain-types/stock-event-reason';
 import type { StockHistoryDto } from '@/lib/types/dto/inventory';
 
 export type StockMove = {
@@ -74,13 +75,18 @@ export function moveMemo({
   reason,
   reversalOfEventId,
 }: Pick<StockHistoryDto, 'reason' | 'reversalOfEventId'>): string {
-  if (!reversalOfEventId) return reason || '-';
+  const text = stockReasonText(reason ?? '');
+
+  if (!reversalOfEventId) return text || '-';
+  if (reason?.startsWith('Recall ')) return text;
 
   return reversalMemo(reason);
 }
 
 export function reversalMemo(reason: string | null | undefined): string {
-  const why = (reason ?? '').replace(/^REVERSAL of [0-9a-f-]+:?\s*/i, '');
+  const why = stockReasonText(
+    (reason ?? '').replace(/^REVERSAL of [0-9a-f-]+:?\s*/i, '')
+  );
 
   return why ? `취소 기록 · ${why}` : '취소 기록';
 }

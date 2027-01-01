@@ -94,6 +94,9 @@ export function setup(infra: SharedInfra) {
   const coupangAccessKey = new sst.Secret('CoupangAccessKey', '1');
   const coupangSecretKey = new sst.Secret('CoupangSecretKey', '1');
   const coupangVendorId = new sst.Secret('CoupangVendorId', '1');
+  // 네이버 커머스API «내 스토어 애플리케이션» 자격증명(#1244). user-service 의 네이버 로그인 키와 다르다. 자리표시 '1' 은 쿠팡과 같은 뜻이다.
+  const naverCommerceClientId = new sst.Secret('NaverCommerceClientId', '1');
+  const naverCommerceClientSecret = new sst.Secret('NaverCommerceClientSecret', '1');
 
   // Membership — 서버 간(internal) 라우트 인증 키 (channel-adapter/medusa → membership)
   const membershipInternalKey = new sst.Secret('MembershipInternalKey');
@@ -446,14 +449,18 @@ export function setup(infra: SharedInfra) {
     // 역할별 권한 사본을 user-service 에서 받는다(@app/authorization PermissionModule).
     USER_SERVICE_INTERNAL_KEY: idpUserServiceInternalKey,
     PIM_API_URL: url('core'),
-    NAVER_API_ENDPOINT: 'https://dummy.com',
-    NAVER_CLIENT_ID: '1',
-    NAVER_CLIENT_SECRET: '1',
+    NAVER_API_ENDPOINT: 'https://api.commerce.naver.com/external/v1',
+    NAVER_CLIENT_ID: naverCommerceClientId.value,
+    NAVER_CLIENT_SECRET: naverCommerceClientSecret.value,
     COUPANG_ACCESS_KEY: coupangAccessKey.value,
     COUPANG_SECRET_KEY: coupangSecretKey.value,
     COUPANG_VENDOR_ID: coupangVendorId.value,
-    // 고객 취소요청 자동 승인을 켜는 채널(쉼표 목록). 네이버는 #1244 가 정한다.
+    // 고객 취소요청 자동 승인을 켜는 채널(쉼표 목록). 네이버는 실주문으로 확인한 뒤 켠다(#1244).
     CHANNEL_CANCEL_APPROVAL_ACT_CHANNELS: 'coupang',
+    // 마켓에 보낼 재고를 계산해 남기기만 하는 채널(쉼표 목록). 비면 꺼짐(#1246).
+    MARKET_STOCK_OBSERVE_CHANNELS: '',
+    // 마켓에 재고를 실제로 보내는 채널(쉼표 목록). 비면 보내지 않는다(#1246).
+    MARKET_STOCK_ACT_CHANNELS: '',
     SKIP_VARIANTS_WITHOUT_PRICE: 'true',
     INBOX_MAX_CONCURRENT_HANDLERS: '2',
     INBOX_HANDLER_START_INTERVAL_MS: '3000',

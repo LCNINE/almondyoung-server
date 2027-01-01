@@ -55,6 +55,8 @@ const SHOWN: Readonly<Record<string, PiiScreen>> = {
 
   // 미발송 내역 패널이 주문자 이름을 받는다(가린 채)
   '/inventory/status': CUSTOMER,
+  // 고친 사람 이름을 직원 목록으로 받는다
+  '/stock-event-edits-window': CUSTOMER,
   '/account/customer': CUSTOMER,
   '/account/customer-purchases': CUSTOMER,
   '/account/sales-channel/medusa-customers': CUSTOMER,
@@ -147,6 +149,7 @@ export const PII_SCREEN_NOT_SHOWN: Readonly<Record<string, string>> = {
   '/mall/almond-templates/[id]/publish':
     '템플릿 하나와 와우프레스 견적·배송비 그룹만 다루고 개인정보 API 를 부르지 않는다',
   '/mall/products-list/[masterId]': '상품 상세 — 등록자 고르기가 없다',
+  '/mall/season-themes': '테마 기간과 눈의 양만 다루고 개인정보 API 를 부르지 않는다',
   '/mall/shop-listings/new': '새로 입력하는 만들기 폼이다',
   '/mall/top-notices': '띠 문구와 링크만 다루고 개인정보 API 를 부르지 않는다',
   '/order/consignment-waybills':

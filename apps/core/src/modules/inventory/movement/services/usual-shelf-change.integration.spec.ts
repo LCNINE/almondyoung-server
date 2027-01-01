@@ -497,7 +497,7 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
         { receiptLineId: lines[0].id, toLocationId: f.target.id, quantity: 3, eventKey: randomUUID() },
         tx,
       );
-      const projection = new StockProjectionManager(ambientDbService(tx), f.wiring.eventStore);
+      const projection = new StockProjectionManager(ambientDbService(tx), f.wiring.eventStore, f.wiring.command);
       const refuseGeneralCancel = async () => {
         const [log] = await tx
           .select()
@@ -506,7 +506,9 @@ describeIfDb('정해진 선반 바꾸기와 선반 내역 (PostgreSQL)', () => {
 
         for (const eventId of [log.eventId, log.cancelEventId]) {
           if (eventId) {
-            await expect(projection.cancelEvent(eventId, 'test', tx)).rejects.toThrow(PUTAWAY_EVENT_CANCEL_MESSAGE);
+            await expect(projection.cancelEvent(eventId, { reason: 'test' }, undefined, tx)).rejects.toThrow(
+              PUTAWAY_EVENT_CANCEL_MESSAGE,
+            );
           }
         }
       };

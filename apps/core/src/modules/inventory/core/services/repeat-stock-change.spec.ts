@@ -87,6 +87,7 @@ describe('assertNoRecentSameStockChange', () => {
     expect(sql).toContain('"stock_events"."occurred_at" >= ');
     expect(sql).toContain('"stock_events"."voided_by_event_id" is null');
     expect(sql).toContain('"stock_events"."reversal_of_event_id" is null');
+    expect(sql).toContain('"stock_events"."corrects_event_id" is null');
     expect(sql).toContain('not exists');
     expect(sql).not.toContain('not in');
     expect(sql).not.toContain('"reason"');

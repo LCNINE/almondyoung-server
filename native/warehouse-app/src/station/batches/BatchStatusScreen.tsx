@@ -1,5 +1,5 @@
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Package, Printer } from 'lucide-react';
 import { useWarehouse } from '../../app/warehouse-context';
@@ -14,6 +14,7 @@ import { Button } from '../../core/design/Button';
 import { LoadFailure } from '../../core/design/LoadFailure';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
 import { cn } from '../../core/design/cn';
+import { ShellChromeContext } from '../../core/design/shellChrome';
 import {
   printRaw,
   readLabelPrinter,
@@ -96,20 +97,38 @@ export function BatchStatusScreen({
 
 function Frame({
   today,
+  locked = false,
   children,
 }: {
   today: number | null;
+  /** 인쇄 중 — 떠나면 남은 송장이 안 나온다 */
+  locked?: boolean;
   children: ReactNode;
 }) {
+  const navigate = useNavigate();
+  const { mobile } = useContext(ShellChromeContext);
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-5">
       <ScreenHeader
         title="배치 현황"
         description={DESCRIPTION}
         right={
-          today !== null ? (
-            <span className={cn(PILL, PILL_BLUE)}>오늘 {today}개 배치</span>
-          ) : undefined
+          <div className="flex items-center gap-3">
+            {today !== null ? (
+              <span className={cn(PILL, PILL_BLUE)}>오늘 {today}개 배치</span>
+            ) : null}
+            {mobile ? null : (
+              <Button
+                type="button"
+                className={OUTLINE}
+                disabled={locked}
+                onClick={() => void navigate({ to: '/ship' })}
+              >
+                발송 화면으로
+              </Button>
+            )}
+          </div>
         }
       />
       {children}
@@ -127,6 +146,7 @@ function BatchStatus({
   print: PrintRaw;
 }) {
   const navigate = useNavigate();
+  const { mobile } = useContext(ShellChromeContext);
   const picking = useOutboundBatches(warehouseId, 'picking');
   const created = useOutboundBatches(warehouseId, 'created');
   const now = new Date();
@@ -306,7 +326,11 @@ function BatchStatus({
           outline
           className=""
           disabled={printing && printingBy !== BATCH_PRINT}
-          afterPrinted="이제 F1 출고 검수에서 송장을 찍으세요."
+          afterPrinted={
+            mobile
+              ? '이제 출고 검수에서 송장을 찍으세요.'
+              : '이제 «발송 화면으로»를 눌러 송장을 찍으세요.'
+          }
           autoPrint={autoPrintFor === selected.id}
           onAutoPrintStarted={() => setAutoPrintFor(null)}
           lock={{
@@ -367,7 +391,7 @@ function BatchStatus({
   ] as const;
 
   return (
-    <Frame today={today}>
+    <Frame today={today} locked={printing}>
       {failure}
       <div className="grid shrink-0 grid-cols-4 gap-3 max-[700px]:grid-cols-2">
         {stats.map(([label, value]) => (

@@ -449,8 +449,8 @@ export function RecipientPreview({
     >
       <p className="mt-2 text-xs text-amber-900">
         이 주문의 수정 가능한 상자 전체에 적용됩니다. 묶어 보내는 다른 주문에도
-        영향을 줄 수 있습니다. 기존 출력물은 옛 주소일 수 있으니 Core 영향
-        미리보기를 확인하세요.
+        영향을 줄 수 있습니다. 기존 출력물은 옛 주소일 수 있으니 영향 미리보기를
+        확인하세요.
       </p>
       {pending && (
         <p className="mt-2 text-xs text-gray-600">
@@ -586,8 +586,8 @@ export function RecipientPreview({
         >
           <p className="font-medium">
             {preview.allowed
-              ? 'Core 미리보기: 현재 조건에서 가능'
-              : 'Core 미리보기: 거절'}
+              ? '미리보기: 지금 할 수 있습니다'
+              : '미리보기: 지금은 할 수 없습니다'}
           </p>
           {preview.refusal && (
             <>

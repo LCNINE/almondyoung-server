@@ -19,7 +19,11 @@ import {
   cartHasOverseasItem,
   isValidPersonalCustomsCode,
 } from "@/domains/checkout/utils/customs"
-import { initiatePaymentSession, updateCart } from "@/lib/api/medusa/cart"
+import {
+  initiatePaymentSession,
+  isCartOrdered,
+  updateCart,
+} from "@/lib/api/medusa/cart"
 import { cartRequiresShipping } from "@/lib/api/medusa/shipping-method-policy"
 import { CartResponseDto } from "@/lib/types/dto/medusa"
 import type { CartTotals, ShippingInfo } from "@/lib/types/ui/cart"
@@ -343,6 +347,11 @@ export default function CheckoutTemplate({
       goToWalletWeb(`/pay/${intentId}?region=${countryCode}`)
     } catch (err) {
       console.error("결제 처리 실패:", err)
+      if (await isCartOrdered(checkoutCartId).catch(() => false)) {
+        toast.info(tProcess("toasts.alreadyOrdered"))
+        router.replace(`/${countryCode}/mypage/order/list`)
+        return
+      }
       // 서버 액션 오류 문구는 배포 환경에서 영어 안내로 바뀌어 오므로 화면에 그대로 쓰지 않는다
       setError(tProcess("toasts.paymentInitFailed"))
       setLoading(false)
@@ -390,6 +399,9 @@ export default function CheckoutTemplate({
               membershipDiscount={cartTotals.membershipDiscount}
               quantityDiscount={cartTotals.quantityDiscount}
               itemSubtotal={cartTotals.item_subtotal}
+              orderSubtotal={
+                cart.subtotal ?? cartTotals.item_subtotal + cartTotals.shipping
+              }
               cartDiscountTotal={cartTotals.discount_subtotal}
               shipping={shipping}
               promotions={promotions}

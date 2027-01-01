@@ -7,7 +7,6 @@ import type {
   SimpleInboundResponseDto,
   IndividualInboundDto,
   IndividualInboundResponseDto,
-  PutawayRequestDto,
   ReturnInboundDto,
   CancelInboundDto,
   UpdateInboundLineMemoDto,
@@ -20,6 +19,9 @@ import type {
   InboundStatusQuery,
   InboundActionResponse,
   InboundLineMemoResponse,
+  InboundLineStateDto,
+  PutawayPendingQuery,
+  PutawayPendingResponse,
   WithIdempotencyKey,
 } from '../../../types/dto/inventory';
 
@@ -56,26 +58,30 @@ export const inboundClient = {
     return response.data;
   },
 
-  receipts: async (query?: InboundReceiptsQuery): Promise<InboundReceiptsResponse> => {
+  receipts: async (query?: InboundReceiptsQuery, signal?: AbortSignal): Promise<InboundReceiptsResponse> => {
     const qs = buildQueryString((query ?? {}) as Record<string, unknown>);
-    const response = await client.get(`${BASE}/receipts${qs ? `?${qs}` : ''}`);
+    const response = await client.get(`${BASE}/receipts${qs ? `?${qs}` : ''}`, { signal });
     return response.data;
   },
 
-  workLogs: async (query?: InboundWorkLogsQuery): Promise<InboundWorkLogsResponse> => {
+  workLogs: async (query?: InboundWorkLogsQuery, signal?: AbortSignal): Promise<InboundWorkLogsResponse> => {
     const qs = buildQueryString((query ?? {}) as Record<string, unknown>);
-    const response = await client.get(`${BASE}/work-logs${qs ? `?${qs}` : ''}`);
+    const response = await client.get(`${BASE}/work-logs${qs ? `?${qs}` : ''}`, { signal });
+    return response.data;
+  },
+
+  putawayPending: async ({
+    warehouseId,
+    cursor,
+  }: PutawayPendingQuery): Promise<PutawayPendingResponse> => {
+    const qs = buildQueryString({ warehouseId, cursor });
+    const response = await client.get(`${BASE}/putaway/pending?${qs}`);
     return response.data;
   },
 
   status: async (query?: InboundStatusQuery) => {
     const qs = buildQueryString((query ?? {}) as Record<string, unknown>);
     const response = await client.get(`${BASE}/status${qs ? `?${qs}` : ''}`);
-    return response.data;
-  },
-
-  putaway: async (data: WithIdempotencyKey<PutawayRequestDto>): Promise<InboundActionResponse> => {
-    const response = await client.post(`${BASE}/putaway`, data);
     return response.data;
   },
 
@@ -90,6 +96,16 @@ export const inboundClient = {
   },
 
   lines: {
+    state: async (
+      lineId: string,
+      warehouseId: string
+    ): Promise<InboundLineStateDto> => {
+      const response = await client.get(
+        `${BASE}/lines/${encodeURIComponent(lineId)}/state?${buildQueryString({ warehouseId })}`
+      );
+      return response.data;
+    },
+
     memo: async (
       lineId: string,
       data: UpdateInboundLineMemoDto

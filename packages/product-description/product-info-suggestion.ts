@@ -52,7 +52,7 @@ export function toProductInfoSuggestion(result: ExtractResult): ProductInfoSugge
     expirationDate: cleaned(facts.expiry),
     manufacturer: cleaned(facts.manufacturer),
     material: cleaned(facts.material),
-    usage: numberedSteps(result.usageSteps),
+    usage: numberedSteps(result.usageSteps.map(({ text }) => text)),
   };
   const productInfo = Object.fromEntries(
     Object.entries(candidates).filter((entry): entry is [SuggestedInfoKey, string] => Boolean(entry[1])),

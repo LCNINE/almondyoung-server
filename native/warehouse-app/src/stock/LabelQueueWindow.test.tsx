@@ -148,6 +148,8 @@ function server(over: Partial<State> = {}) {
   const reply = async (call: Call) => {
     const body = call.body as Record<string, unknown>;
 
+    if (call.path.startsWith('/inventory/stocks/shelf-occupants'))
+      return { items: [] };
     if (call.path.startsWith('/inventory/stocks/summary/by-group'))
       return page([group()]);
     if (call.path.startsWith('/inventory/label-queue?')) {
@@ -1643,7 +1645,7 @@ describe('바코드 인쇄대기 창', () => {
     });
     fireEvent.change(input, { target: { value: 'A-01-03' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    await within(put).findByText(/펜슬 그린 2개 → A-01-03/);
+    await within(put).findByText(/펜슬 그린 2개를 A-01-03에 넣었어요/);
     fireEvent.click(
       within(put).getByRole('button', { name: /인쇄대기 목록으로/ })
     );

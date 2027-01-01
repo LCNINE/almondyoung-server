@@ -4,6 +4,7 @@ const open: SelfCancelFacts = {
   orderStatus: 'confirmed',
   salesChannel: 'medusa',
   anyShipped: false,
+  hasLiveUploadedWaybill: false,
   hasForwarded: false,
   pickingStarted: false,
   hasRecoveryBox: false,
@@ -13,6 +14,7 @@ const blocked: SelfCancelFacts = {
   orderStatus: 'cancelled',
   salesChannel: 'naver',
   anyShipped: true,
+  hasLiveUploadedWaybill: true,
   hasForwarded: false,
   pickingStarted: true,
   hasRecoveryBox: true,
@@ -36,6 +38,8 @@ describe('selfCancelBlock', () => {
     blocks.push(await selfCancelBlock(facts, downloaded));
     facts.anyShipped = false;
     blocks.push(await selfCancelBlock(facts, downloaded));
+    facts.hasLiveUploadedWaybill = false;
+    blocks.push(await selfCancelBlock(facts, downloaded));
     facts.salesChannel = 'medusa';
     blocks.push(await selfCancelBlock(facts, downloaded));
     facts.pickingStarted = false;
@@ -47,19 +51,21 @@ describe('selfCancelBlock', () => {
     expect(blocks.map((block) => block?.reason ?? null)).toEqual([
       'already_cancelled',
       'already_shipped',
+      'already_shipped',
       'channel_order',
       'already_processing',
       'already_processing',
       'digital_downloaded',
       null,
     ]);
-    expect(blocks[3]?.message).toBe('피킹이 시작된 주문은 직접 취소할 수 없습니다. 고객센터로 문의해 주세요.');
-    expect(blocks[4]?.message).toBe('처리 중인 주문이라 직접 취소할 수 없습니다. 고객센터로 문의해 주세요.');
+    expect(blocks[4]?.message).toBe('피킹이 시작된 주문은 직접 취소할 수 없습니다. 고객센터로 문의해 주세요.');
+    expect(blocks[5]?.message).toBe('처리 중인 주문이라 직접 취소할 수 없습니다. 고객센터로 문의해 주세요.');
   });
 
   it.each<[string, Partial<SelfCancelFacts>, string]>([
     ['취소된 주문', { orderStatus: 'cancelled' }, 'already_cancelled'],
     ['출고 증거', { anyShipped: true }, 'already_shipped'],
+    ['유효한 업로드 송장', { hasLiveUploadedWaybill: true }, 'already_shipped'],
     ['채널 주문', { salesChannel: 'naver' }, 'channel_order'],
     ['피킹 시작', { pickingStarted: true }, 'already_processing'],
     ['복구 중 상자', { hasRecoveryBox: true }, 'already_processing'],

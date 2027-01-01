@@ -1,6 +1,8 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { lineLabel } from './line-label';
 import { useReportOrderWorkStatus } from './order-work-status';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -19,7 +21,12 @@ import {
   type PendingCancel,
 } from './cancel-recovery';
 
-type Line = { id?: string; productName?: string; quantity: number };
+type Line = {
+  id?: string;
+  productName?: string;
+  optionText?: string;
+  quantity: number;
+};
 type Effect = { text: string; tone: 'neutral' | 'gain' | 'loss' };
 type Preview = {
   kind: 'cancel';
@@ -85,6 +92,8 @@ function isOutcome(value: unknown): value is OrderActionOutcome {
   );
 }
 
+const SELLMATE_SHIPPED = 'ORDER_EDIT_SELLMATE_SHIPPED';
+
 function refusalNextStep(code: string): string {
   switch (code) {
     case 'ORDER_EDIT_ORDER_CLOSED':
@@ -96,6 +105,8 @@ function refusalNextStep(code: string): string {
       return '상자와 출고 상태를 확인한 뒤 출고 담당자에게 넘기세요.';
     case 'ORDER_EDIT_BLOCKED':
       return '서버 거절 사유에 맞게 상품·수량과 출고 상태를 다시 확인하세요. 해결할 수 없으면 출고 담당자에게 넘기세요.';
+    case SELLMATE_SHIPPED:
+      return '물건 회수는 셀메이트에서 하고, 환불은 환불 권한이 있는 관리자에게 넘기세요.';
     case 'ORDER_EDIT_NOTHING_TO_CHANGE':
       return '바뀌는 것이 없습니다. 대상과 수량을 다시 골라 주세요.';
     case 'ORDER_EDIT_NOT_PERMITTED':
@@ -103,6 +114,29 @@ function refusalNextStep(code: string): string {
     default:
       return '주문 상태와 작업 기록을 다시 확인한 뒤 주문 담당자에게 넘기세요.';
   }
+}
+
+function RefusalNextStep({
+  code,
+  paymentHref,
+}: {
+  code: string;
+  paymentHref?: string;
+}) {
+  return (
+    <>
+      <p className="mt-1 text-gray-600">다음: {refusalNextStep(code)}</p>
+      {code === SELLMATE_SHIPPED && paymentHref && (
+        <Link
+          href={paymentHref}
+          target="_blank"
+          className="mt-1 inline-block text-blue-700 underline"
+        >
+          결제 상세 열기
+        </Link>
+      )}
+    </>
+  );
 }
 
 function applyErrorKind(
@@ -141,11 +175,14 @@ export function CancelPreview({
   lines,
   targetLineId,
   closed = false,
+  paymentHref,
 }: {
   orderId: string;
   lines: Line[];
   targetLineId?: string;
   closed?: boolean;
+  /** 결제를 볼 수 있는 사람에게만 준다 */
+  paymentHref?: string;
 }) {
   const queryClient = useQueryClient();
   const selectableLines = (closed ? [] : lines).filter(
@@ -166,6 +203,7 @@ export function CancelPreview({
   const [outcome, setOutcome] = useState<OrderActionOutcome | null>(null);
   const [appliedStatus, setAppliedStatus] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [applyShipped, setApplyShipped] = useState(false);
   const [loading, setLoading] = useState(false);
   const [working, setWorking] = useState(false);
   const [recoveryReady, setRecoveryReady] = useState(false);
@@ -219,6 +257,7 @@ export function CancelPreview({
   function invalidate() {
     requestVersion.current += 1;
     setPreview(null);
+    setApplyShipped(false);
     if (!recoveryBlocked) setError('');
     setLoading(false);
   }
@@ -240,6 +279,7 @@ export function CancelPreview({
     const version = ++requestVersion.current;
     setLoading(true);
     setPreview(null);
+    setApplyShipped(false);
     setError('');
 
     try {
@@ -364,6 +404,10 @@ export function CancelPreview({
               ? error.message
               : '취소 요청이 거절됐습니다.'
         );
+        setApplyShipped(
+          error instanceof CustomError &&
+            error.response?.code === SELLMATE_SHIPPED
+        );
         void queryClient.invalidateQueries({ queryKey: ['cs'] });
       } else if (errorKind === 'auth') {
         setError(
@@ -482,8 +526,8 @@ export function CancelPreview({
             <option value="">상품 선택</option>
             {selectableLines.map((line) => (
               <option key={line.id} value={line.id}>
-                {line.productName ?? '상품'} · 주문 수량 {line.quantity}개 (남은
-                취소 가능 수량은 미리보기에서 확인)
+                {lineLabel(line)} · 주문 수량 {line.quantity}개 (남은 취소 가능
+                수량은 미리보기에서 확인)
               </option>
             ))}
           </select>
@@ -581,6 +625,11 @@ export function CancelPreview({
           {error}
         </p>
       )}
+      {applyShipped && (
+        <div className="text-sm">
+          <RefusalNextStep code={SELLMATE_SHIPPED} paymentHref={paymentHref} />
+        </div>
+      )}
       {preview && (
         <div
           role="status"
@@ -588,15 +637,16 @@ export function CancelPreview({
         >
           <p className="font-medium">
             {preview.allowed
-              ? 'Core 미리보기: 현재 조건에서 가능'
-              : 'Core 미리보기: 거절'}
+              ? '미리보기: 지금 할 수 있습니다'
+              : '미리보기: 지금은 할 수 없습니다'}
           </p>
           {preview.refusal && (
             <>
               <p className="mt-1">{preview.refusal.message}</p>
-              <p className="mt-1 text-gray-600">
-                다음: {refusalNextStep(preview.refusal.code)}
-              </p>
+              <RefusalNextStep
+                code={preview.refusal.code}
+                paymentHref={paymentHref}
+              />
             </>
           )}
           <ul className="mt-2 list-disc space-y-1 pl-5">

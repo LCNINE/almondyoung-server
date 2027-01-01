@@ -11,17 +11,21 @@ from getpass import getpass
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vault as vault_mod  # noqa: E402
 
+# 고객 코드가 든 열의 이름. 둘째는 화면이 내려 주는 명단의 머리글이다(admin-web ledger-csv.ts).
+CODE_COLUMNS = ('customer_code', '고객 키')
+
 
 def attach(src, vault, out) -> int:
-    """`customer_code` 열 옆에 name·phone 을 붙인다. 대응표에 없는 코드의 수를 돌려준다."""
+    """고객 코드 열이 있는 명단 끝에 name·phone 을 붙인다. 대응표에 없는 코드의 수를 돌려준다."""
     reader = csv.DictReader(src)
-    if 'customer_code' not in (reader.fieldnames or []):
-        raise ValueError('명단에 customer_code 열이 없다')
+    column = next((name for name in CODE_COLUMNS if name in (reader.fieldnames or [])), None)
+    if column is None:
+        raise ValueError('명단에 고객 코드 열이 없다 — 머리글이 다음 중 하나여야 한다: ' + ', '.join(CODE_COLUMNS))
     writer = csv.DictWriter(out, fieldnames=[*reader.fieldnames, 'name', 'phone'], lineterminator='\n')
     writer.writeheader()
     missing = 0
     for row in reader:
-        entry = vault.get(row['customer_code'])
+        entry = vault.get(row[column])
         if entry is None:
             missing += 1
         writer.writerow({**row, 'name': entry['name'] if entry else '', 'phone': entry['phone'] if entry else ''})

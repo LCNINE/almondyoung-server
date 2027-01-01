@@ -39,6 +39,12 @@ export class OrderProgressService {
     };
   }
 
+  /** 주문 하나의 부족 — 목록의 예약 단계와 같은 읽기라 두 화면의 값이 갈리지 않는다 */
+  async reserveShortage(salesOrderId: string, tx?: DbTx): Promise<{ shortage: ReserveShortage | null }> {
+    const shortages = await this.shortageReader.forOrders([salesOrderId], tx);
+    return { shortage: shortages.get(salesOrderId) ?? null };
+  }
+
   csContext(salesOrderId: string): Promise<OrderCsContext> {
     return this.csReader.context(salesOrderId);
   }

@@ -24,6 +24,7 @@ import {
 
 export const PUT_NOW = '지금 선반에 넣기';
 export const PUTAWAY_BATCH_PATH = '/inbound/putaway/batch';
+export const PUTAWAY_UNDO_PATH = '/inbound/putaway/undo';
 const SIMPLE_INBOUND_PATH = '/inbound/simple';
 /** 서버가 한 번에 받는 입고 줄 수 */
 export const PUTAWAY_MAX_LINES = 200;
@@ -51,7 +52,13 @@ export interface PutawayRow {
   lines: Array<{ lineId: string; quantity: number }>;
 }
 
-function nameOf({ productName, skuName }: PutawayPendingItem) {
+export function nameOf({
+  productName,
+  skuName,
+}: {
+  productName?: string | null;
+  skuName: string;
+}) {
   if (!productName || skuName.includes(productName)) return skuName;
 
   return `${productName} ${skuName}`;
@@ -268,6 +275,7 @@ export function useReceipts() {
         .filter((op) =>
           [
             PUTAWAY_BATCH_PATH,
+            PUTAWAY_UNDO_PATH,
             USUAL_SHELF_PATH,
             LABEL_QUEUE_RECEIVE_PATH,
             SIMPLE_INBOUND_PATH,

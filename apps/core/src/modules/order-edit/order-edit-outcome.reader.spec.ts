@@ -14,7 +14,7 @@ function setup(command: unknown, amendment?: unknown) {
     select: jest.fn(() => ({ from: () => ({ where: () => ({ limit }) }) })),
   };
   const dbService = {
-    currentDatabaseKey: jest.fn(() => 'tenant-test'),
+    currentDatabaseKey: jest.fn((): string | undefined => 'tenant-test'),
     run: (callback: (transaction: typeof tx) => unknown) => callback(tx),
   };
   const tenant = { tenantId: jest.fn(() => 'tenant-test') };
@@ -98,6 +98,13 @@ describe('OrderEditOutcomeReader', () => {
     noPermission.checkpoints.check.mockReturnValue(false);
     await expect(noPermission.reader.read(input, actor)).rejects.toBeInstanceOf(ForbiddenException);
     expect(noPermission.tx.select).not.toHaveBeenCalled();
+  });
+
+  it('DB 라우터가 없는 단일 DB 에서도 요청 테넌트를 알면 결과를 읽는다', async () => {
+    const { reader, dbService } = setup(null);
+    dbService.currentDatabaseKey.mockReturnValue(undefined);
+
+    await expect(reader.read(input, actor)).resolves.toEqual({ state: 'unknown', amendmentId: null });
   });
 
   it('필수 감사 실패 시 상태를 반환하지 않는다', async () => {

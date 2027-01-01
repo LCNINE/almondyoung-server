@@ -8,9 +8,12 @@ import {
   IsIn,
   IsInt,
   IsISO8601,
+  IsNotEmpty,
   IsOptional,
+  IsString,
   IsUUID,
   Matches,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { PREPARATION_BUCKETS, PreparationBucket } from '../outbound-preparation/outbound-preparation-classify';
@@ -18,6 +21,7 @@ import { ShipmentSplitShareDto } from './consolidation.dto';
 import { StockHoldViewDto } from './stock-hold-view.dto';
 import { salesChannelEnum } from '../../inventory/schema/inventory.schema';
 import { PREPARATION_KINDS, PreparationKind } from '../outbound-preparation/preparation-filter';
+import type { PreparationKeywordSearch } from '../outbound-preparation/preparation-keyword';
 import type { ApartReason } from '../outbound-preparation/apart-shipments';
 
 type SalesChannel = (typeof salesChannelEnum.enumValues)[number];
@@ -76,10 +80,20 @@ export class OutboundPreparationQueryDto {
   kind?: PreparationKind;
 }
 
+// 받는 분 이름이 주소에 남지 않게 검색어는 본문으로만 받는다
+export class OutboundPreparationSearchDto extends OutboundPreparationQueryDto {
+  // 받는 분 이름 일부 또는 주문번호. 모든 분류에 걸린다
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  keyword: string;
+}
+
 export type OutboundPreparationPage = Pick<
   OutboundPreparationQueryDto,
   'bucket' | 'offset' | 'holders' | 'orderedFrom' | 'orderedTo' | 'channels' | 'kind'
->;
+> & { search?: PreparationKeywordSearch };
 
 export class BulkShipmentIdsDto {
   @IsArray()
@@ -324,6 +338,8 @@ export class OutboundPreparationSummaryDto {
   channelCounts: PreparationChannelCountDto[];
   // 보이는 상자의 주문일(한국 날짜)별 장수, 날짜순
   dateCounts: PreparationDateCountDto[];
+  // 검색어를 어디까지 찾았나. order_no: 받는 분을 볼 권한이 없어 주문번호로만. 검색어가 없으면 싣지 않는다
+  keywordScope?: 'full' | 'order_no';
 }
 
 export class PreparationKindCountsDto {

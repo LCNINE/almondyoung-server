@@ -88,7 +88,7 @@ export function TopMenu({ activeMenu }: TopMenuProps) {
 
     guardedNavigate(() => {
       startNavigation(() => navigateTo(router, path));
-    });
+    }, path);
   };
 
   const hoverProps = (id: string) => ({

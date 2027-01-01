@@ -117,7 +117,10 @@ export function IoDialog({
 }) {
   const io = ioName(mode);
   const { canRun } = usePermissionCheck();
-  const inbound = useSimpleInbound({ networkMode: 'always' });
+  const inbound = useSimpleInbound({
+    networkMode: 'always',
+    refreshStocks: false,
+  });
   const adjust = useAdjustStock({
     networkMode: 'always',
     refreshStocks: false,

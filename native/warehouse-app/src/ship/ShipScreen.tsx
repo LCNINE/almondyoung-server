@@ -10,18 +10,26 @@ import { useWarehouse } from '../app/warehouse-context';
 import { useApiClient } from '../core/data/ApiClientProvider';
 import { localStoragePrefs, type DevicePrefs } from '../core/data/devicePrefs';
 import { errorMessage } from '../core/data/errorMessage';
+import { loadFailed } from '../core/data/loadFailed';
+import { printRaw, type PrintRaw } from '../core/hardware/print/labelPrinter';
 import { useScanEmit, useScanner } from '../core/hardware/scan/useScanner';
 import {
   classifyInspectScan,
   inspectionGateOf,
   isNotFound,
 } from '../domains/outbound/inspection';
-import { fetchShipmentByWaybill } from '../domains/outbound/queries';
+import { newBatchSummary } from '../domains/outbound/batchStatus';
+import { usePrintRequests } from '../domains/outbound/printRequests';
+import {
+  fetchShipmentByWaybill,
+  useOutboundBatches,
+} from '../domains/outbound/queries';
 import type { ShipmentByWaybill } from '../domains/outbound/types';
 import { WarehousePicker } from '../domains/warehouse/WarehousePicker';
 import { useWarehouses } from '../domains/warehouse/useWarehouses';
 import { useFeedback } from '../station/feedback/FeedbackProvider';
 import { TONES, type FeedbackKind } from '../station/feedback/tones';
+import { PrintRequestPanel } from '../station/outbound/PrintRequestPanel';
 import type { InspectionBoxEvents } from '../station/outbound/useInspectionBox';
 import {
   ShipBox,
@@ -30,6 +38,8 @@ import {
   type ShipStatus,
 } from './ShipBox';
 import { ShipTables } from './ShipTables';
+import { AccountMenu } from '../station/account/AccountMenu';
+import { barPanelOpen } from '../station/useStationKeys';
 import { WarehouseMenu } from './WarehouseMenu';
 import { WaybillCommandPanel } from './WaybillCommandPanel';
 import { Select, selectOpen } from '../core/design/Select';
@@ -54,7 +64,7 @@ const LOOKING_UP = '송장을 확인하고 있어요. 다시 찍어 주세요.';
 const NOT_FOUND = '등록되지 않은 송장이에요';
 const WITHDRAWING = '배치에서 빠지는 상자예요. 관리자에게 문의해 주세요.';
 const NOT_STARTED =
-  '아직 작업을 시작하지 않은 출고 배치예요. 관리자에게 문의해 주세요.';
+  '아직 시작하지 않은 배치예요. 위쪽 «배치 현황»에서 «배치 시작»을 눌러 주세요.';
 const WITHDRAWN = '배치에서 빠진 상자예요. 관리자에게 문의해 주세요.';
 const EXCESS = '출고가 끝난 상자에 찍은 상품은 반영되지 않았어요.';
 
@@ -73,21 +83,32 @@ interface Opened {
 
 export function ShipScreen({
   prefs = localStoragePrefs,
+  print = printRaw,
 }: {
   prefs?: DevicePrefs;
+  print?: PrintRaw;
 }) {
   const { warehouseId } = useWarehouse();
   if (!warehouseId) return <WarehousePicker />;
 
-  return <Ship key={warehouseId} warehouseId={warehouseId} prefs={prefs} />;
+  return (
+    <Ship
+      key={warehouseId}
+      warehouseId={warehouseId}
+      prefs={prefs}
+      print={print}
+    />
+  );
 }
 
 function Ship({
   warehouseId,
   prefs,
+  print,
 }: {
   warehouseId: string;
   prefs: DevicePrefs;
+  print: PrintRaw;
 }) {
   const api = useApiClient();
   const navigate = useNavigate();
@@ -107,6 +128,12 @@ function Ship({
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
   const [input, setInput] = useState('');
+  const prints = usePrintRequests(warehouseId);
+  const printsFailed = loadFailed(prints);
+  const printCount = prints.data?.length ?? 0;
+  const [printsOpen, setPrintsOpen] = useState(false);
+  const created = useOutboundBatches(warehouseId, 'created', 30_000);
+  const newBatches = newBatchSummary(created.data).batches;
   const [scanned, setScanned] = useState(0);
   const [mode, setMode] = useState<ShipMode>('ship');
   const modeRef = useRef(mode);
@@ -341,7 +368,7 @@ function Ship({
   useEffect(() => {
     const refocus = () => {
       const active = document.activeElement;
-      if (active === inputRef.current || selectOpen()) return;
+      if (active === inputRef.current || selectOpen() || barPanelOpen()) return;
 
       if (!(window.getSelection()?.isCollapsed ?? true)) return;
 
@@ -398,6 +425,42 @@ function Ship({
           >
             송장삭제
           </ModeTab>
+          <span className="flex-1" />
+          <button
+            type="button"
+            // 스캐너 끝의 Enter 가 이 단추를 누르지 않게 포커스를 받지 않는다.
+            tabIndex={-1}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => void navigate({ to: '/outbound/batches' })}
+            className="ship-btn"
+          >
+            배치 현황{' '}
+            {newBatches > 0 ? (
+              <span className="font-semibold text-[#d70015]">
+                새 배치 {newBatches.toLocaleString('ko-KR')}개
+              </span>
+            ) : null}
+          </button>
+          {printCount > 0 || printsFailed ? (
+            <button
+              type="button"
+              // 스캐너 끝의 Enter 가 이 단추를 누르지 않게 포커스를 받지 않는다.
+              tabIndex={-1}
+              aria-expanded={printsOpen}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setPrintsOpen((now) => !now)}
+              className="ship-btn font-semibold text-[#d70015]"
+            >
+              {printsFailed
+                ? 'CS 출력 요청 확인 못 함'
+                : `CS 출력 요청 ${printCount.toLocaleString('ko-KR')}건`}
+            </button>
+          ) : null}
+          <AccountMenu
+            className="top-[52px] right-0"
+            hasWarehouses={false}
+            lockedText={inspecting ? '검수를 마치면 바꿀 수 있어요' : undefined}
+          />
         </div>
         {mode === 'ship' ? (
           <>
@@ -491,6 +554,15 @@ function Ship({
           />
         )}
       </section>
+
+      {/* 닫아도 없애지 않는다 — 보내는 중인 요청의 잠금이 풀리면 같은 송장이 두 장 나온다. */}
+      <div hidden={!printsOpen} className={printsOpen ? 'contents' : undefined}>
+        <PrintRequestPanel
+          warehouseId={warehouseId}
+          prefs={prefs}
+          print={print}
+        />
+      </div>
 
       {alert ? (
         <p

@@ -11,3 +11,13 @@ export function raiseBodyLimitForInboundShipmentUpload(app: Pick<FastifyInstance
     }
   });
 }
+
+export const BULK_MATCHING_BODY_LIMIT = 2 * 1024 * 1024;
+
+export function raiseBodyLimitForBulkMatching(app: Pick<FastifyInstance, 'addHook'>): void {
+  app.addHook('onRoute', (route) => {
+    if (route.url === '/matchings/variants/bulk' && route.method === 'PUT') {
+      route.bodyLimit = BULK_MATCHING_BODY_LIMIT;
+    }
+  });
+}

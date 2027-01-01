@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import Cropper, { type Area } from 'react-easy-crop';
 import { Check, Loader2, ZoomIn } from 'lucide-react';
 import { toast } from 'sonner';
+import { BlockedNote } from '@/components/auth/blocked-note';
+import { usePermissionReadOnly } from '@/components/auth/permission-read-only-context';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -14,9 +16,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
-import { uploadFileToFileService } from '@/lib/api/domains/files/upload.client';
+import { useUploadFile } from '@/lib/api/domains/files/use-upload-file';
 import { fetchWithRefresh } from '@/lib/api/fetch-with-refresh';
-import { cropImageToArea, type CropArea } from '@/lib/utils/image-crop';
+import {
+  cropImageToArea,
+  type CropArea,
+  type CropOptions,
+} from '@/lib/utils/image-crop';
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 3;
@@ -36,7 +42,8 @@ type Props = {
   aspect?: number;
   description?: string;
   confirmLabel?: string;
-  maxSide?: number;
+  cropOptions?: CropOptions;
+  onPickOther?: () => void;
 };
 
 export function CropDialog({
@@ -48,8 +55,11 @@ export function CropDialog({
   aspect = DEFAULT_ASPECT,
   description = DEFAULT_DESCRIPTION,
   confirmLabel = '이대로 자르기',
-  maxSide,
+  cropOptions,
+  onPickOther,
 }: Props) {
+  const uploadFile = useUploadFile();
+  const blockedReason = usePermissionReadOnly();
   const [source, setSource] = useState<{ url: string; file: File } | null>(null);
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
@@ -124,8 +134,8 @@ export function CropDialog({
 
     setBusy(true);
     try {
-      const cropped = await cropImageToArea(source.file, area, { maxSide });
-      const { id } = await uploadFileToFileService(cropped, {
+      const cropped = await cropImageToArea(source.file, area, cropOptions);
+      const { id } = await uploadFile(cropped, {
         contextId,
         isPublic: true,
       });
@@ -189,11 +199,23 @@ export function CropDialog({
           </span>
         </div>
 
+        <BlockedNote reason={blockedReason} />
+
         <DialogFooter>
+          {onPickOther && (
+            <Button
+              variant="outline"
+              className="sm:mr-auto"
+              onClick={onPickOther}
+              disabled={busy}
+            >
+              다른 사진
+            </Button>
+          )}
           <Button variant="outline" onClick={onClose} disabled={busy}>
             취소
           </Button>
-          <Button onClick={() => void apply()} disabled={!source || !area || busy}>
+          <Button onClick={() => void apply()} disabled={!source || !area || busy || blockedReason !== null}>
             {busy ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (

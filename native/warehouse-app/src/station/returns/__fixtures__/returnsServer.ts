@@ -52,6 +52,7 @@ export interface FakeReturn {
   /** 원문 — 목록은 가려서 싣고 검색은 원문 부분 일치로 된다(N4) */
   customerName: string;
   channelOrderId?: string;
+  pickupWaybill?: string;
   status: FakeReturnStatus;
   /** 기본 return */
   kind?: ReturnKind;
@@ -92,8 +93,13 @@ interface LiveReturn extends Omit<FakeReturn, 'lines'> {
 
 export interface ArrivalBody {
   warehouseId: string;
-  items: Array<{ customerReturnItemId: string; quantity: number }>;
+  items: Array<{
+    customerReturnItemId: string;
+    quantity: number;
+    knownArrivedQty?: number;
+  }>;
   idempotencyKey: string;
+  inspection?: InspectionBody['items'];
 }
 
 export interface InspectionBody {
@@ -179,9 +185,14 @@ function live(init: FakeReturn): LiveReturn {
 
 export function createReturnsServer(init: { returns: FakeReturn[] }) {
   const returns: LiveReturn[] = init.returns.map(live);
+  /** 반품 자리에 있는 양품 수량들 */
+  const returnGoods: number[] = [];
   const config = {
     /** core 목록 limit(기본 100) — «외 N건» 을 보려면 줄인다 */
     limit: 100,
+    /** 도착에 실은 검수·알던 수량을 버리는 배포 전 core */
+    isOldCore: false,
+    returnGoods,
     warehouses: [{ id: WAREHOUSE_ID, name: '부천 창고' }],
   };
   const requests: Req[] = [];
@@ -297,7 +308,9 @@ export function createReturnsServer(init: { returns: FakeReturn[] }) {
       )
       .filter(
         (r) =>
-          !barcode || itemsOf(r).some((item) => item.barcodes.includes(barcode))
+          !barcode ||
+          r.pickupWaybill === barcode ||
+          itemsOf(r).some((item) => item.barcodes.includes(barcode))
       )
       .map(listItem)
       .sort(
@@ -318,13 +331,45 @@ export function createReturnsServer(init: { returns: FakeReturn[] }) {
       throw badRequest(path, 'Item does not belong to customer return');
   }
 
+  /** 도착과 검수는 한 트랜잭션 — 검수가 거절되면 도착도 남지 않는다 */
+  function receive(path: string, r: LiveReturn, sent: ArrivalBody): ReturnView {
+    const body: ArrivalBody = config.isOldCore
+      ? {
+          ...sent,
+          items: sent.items.map(({ customerReturnItemId, quantity }) => ({
+            customerReturnItemId,
+            quantity,
+          })),
+          inspection: undefined,
+        }
+      : sent;
+    const before = structuredClone(r);
+    const keys = new Map(arrivalKeys);
+    const count = arrivals.length;
+
+    try {
+      const arrived = recordArrival(path, r, body);
+
+      return body.inspection
+        ? recordInspection(path, r, { items: body.inspection })
+        : arrived;
+    } catch (error) {
+      Object.assign(r, before);
+      arrivalKeys.clear();
+      keys.forEach((value, key) => arrivalKeys.set(key, value));
+      arrivals.length = count;
+      throw error;
+    }
+  }
+
   /** customer-return-receiving.manager.ts recordArrival */
   function recordArrival(
     path: string,
     r: LiveReturn,
     body: ArrivalBody
   ): ReturnView {
-    if (r.status !== 'expected' && r.status !== 'arrived')
+    const isReceivable = r.status === 'expected' || r.status === 'arrived';
+    if (!isReceivable && !(body.inspection && INSPECTED.includes(r.status)))
       throw conflict(`cannot receive arrivals: status is ${r.status}`);
     if (!body.idempotencyKey.trim())
       throw badRequest(path, 'idempotencyKey is required');
@@ -339,9 +384,9 @@ export function createReturnsServer(init: { returns: FakeReturn[] }) {
       )
     )
       throw badRequest(path, 'Arrival quantity must be a positive integer');
-    if (r.warehouseId && r.warehouseId !== body.warehouseId)
+    if (isReceivable && r.warehouseId && r.warehouseId !== body.warehouseId)
       throw badRequest(path, 'received at another warehouse');
-    if (!r.deliveredBy.includes(body.warehouseId))
+    if (isReceivable && !r.deliveredBy.includes(body.warehouseId))
       throw badRequest(path, 'Warehouse did not deliver sales order');
     const fresh: ArrivalBody['items'] = [];
     for (const item of body.items) {
@@ -353,8 +398,16 @@ export function createReturnsServer(init: { returns: FakeReturn[] }) {
           throw conflict('idempotencyKey already recorded a different arrival');
         continue;
       }
+      if (!isReceivable)
+        throw conflict(`cannot receive arrivals: status is ${r.status}`);
       if (r.missingClosed) throw conflict('미도착으로 닫은 반품입니다');
       const target = itemsOf(r).find((x) => x.id === item.customerReturnItemId);
+      if (
+        target &&
+        item.knownArrivedQty !== undefined &&
+        item.knownArrivedQty !== target.arrivedQty
+      )
+        throw conflict('그사이 도착 수량이 바뀌었습니다. 다시 확인해 주세요.');
       if (target && target.arrivedQty + item.quantity > target.expectedQty)
         throw badRequest(path, 'Arrival exceeds expected quantity');
       fresh.push(item);
@@ -461,6 +514,8 @@ export function createReturnsServer(init: { returns: FakeReturn[] }) {
     const [path, query = ''] = o.path.split('?');
     if (method === 'GET' && path === '/inventory/warehouses')
       return config.warehouses;
+    if (method === 'GET' && path === '/inventory/stocks/return-zone')
+      return { items: config.returnGoods.map((quantity) => ({ quantity })) };
     if (method === 'GET' && path === '/admin/customer-return-receiving')
       return list(new URLSearchParams(query));
     const detail = /^\/admin\/customer-return-receiving\/([^/]+)$/.exec(path);
@@ -477,7 +532,7 @@ export function createReturnsServer(init: { returns: FakeReturn[] }) {
       if (write[2] === 'arrivals') {
         const body = o.body as ArrivalBody;
         arrivalCalls.push({ returnId: r.id, body });
-        return recordArrival(path, r, body);
+        return receive(path, r, body);
       }
       const body = o.body as InspectionBody;
       inspectionCalls.push({ returnId: r.id, body });

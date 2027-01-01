@@ -18,10 +18,12 @@ export function LinkedCsCasePanel({
   orderId,
   timeline,
   requestedCaseId,
+  showPicker = true,
 }: {
   orderId: string;
   timeline: SalesOrderBusinessTimelineItemDto[] | undefined;
   requestedCaseId?: string | null;
+  showPicker?: boolean;
 }) {
   const caseIds = linkedCsCaseIds(orderId, timeline);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -43,45 +45,47 @@ export function LinkedCsCasePanel({
       aria-label="연결된 CS 건"
       className="mt-4 border-t border-gray-100 pt-4"
     >
-      <h3 className="text-sm font-semibold">연결된 CS 건</h3>
-      {timeline === undefined ? (
-        <p className="mt-1 text-sm text-gray-500">
-          연결된 CS 건 정보를 확인할 수 없습니다.
-        </p>
-      ) : caseIds.length === 0 ? (
-        <p className="mt-1 text-sm text-gray-500">연결된 CS 건이 없습니다.</p>
-      ) : (
-        <div className="mt-2 flex flex-wrap gap-2">
-          {caseIds.map((id, index) => {
-            const subject = detail.data?.id === id ? detail.data.subject : null;
-            const visibleSubject =
-              subject && !isMaskedFreeText(subject) ? subject : null;
+      {showPicker && <h3 className="text-sm font-semibold">연결된 CS 건</h3>}
+      {showPicker &&
+        (timeline === undefined ? (
+          <p className="mt-1 text-sm text-gray-500">
+            연결된 CS 건 정보를 확인할 수 없습니다.
+          </p>
+        ) : caseIds.length === 0 ? (
+          <p className="mt-1 text-sm text-gray-500">연결된 CS 건이 없습니다.</p>
+        ) : (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {caseIds.map((id, index) => {
+              const subject =
+                detail.data?.id === id ? detail.data.subject : null;
+              const visibleSubject =
+                subject && !isMaskedFreeText(subject) ? subject : null;
 
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={activeId === id}
-                className="inline-flex max-w-full items-center rounded-md border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 aria-pressed:border-primary"
-                onClick={() => setSelectedId(id)}
-              >
-                <span
-                  className="min-w-0 max-w-64 truncate"
-                  title={visibleSubject ?? undefined}
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={activeId === id}
+                  className="inline-flex max-w-full items-center rounded-md border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 aria-pressed:border-primary"
+                  onClick={() => setSelectedId(id)}
                 >
-                  {visibleSubject ?? `CS 건 ${index + 1}`}
-                </span>
-                {detail.data?.id === id &&
-                  ['high', 'urgent'].includes(detail.data.priority) && (
-                    <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900">
-                      중요
-                    </span>
-                  )}
-              </button>
-            );
-          })}
-        </div>
-      )}
+                  <span
+                    className="min-w-0 max-w-64 truncate"
+                    title={visibleSubject ?? undefined}
+                  >
+                    {visibleSubject ?? `CS 건 ${index + 1}`}
+                  </span>
+                  {detail.data?.id === id &&
+                    ['high', 'urgent'].includes(detail.data.priority) && (
+                      <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900">
+                        중요
+                      </span>
+                    )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
 
       {activeId && detail.isPending && (
         <p className="mt-2 text-sm text-gray-500">CS 건을 불러오는 중…</p>
@@ -101,6 +105,11 @@ export function LinkedCsCasePanel({
       {activeId && detail.data && detail.data.id === activeId && (
         <div className="mt-3 rounded-md bg-gray-50 p-3 text-sm">
           <p className="break-words font-medium">{detail.data.subject}</p>
+          {!showPicker && ['high', 'urgent'].includes(detail.data.priority) && (
+            <span className="mt-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900">
+              중요
+            </span>
+          )}
           <p className="mt-1 text-gray-600">
             상태: {statusLabel[detail.data.status]}
           </p>

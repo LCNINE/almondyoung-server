@@ -19,16 +19,17 @@ import { useState, useTransition } from "react"
 
 type Parcel = Pick<
   StoreShipment,
-  "carrierName" | "trackingNumber" | "trackingUrl"
+  "carrierName" | "trackingNumber" | "trackingUrl" | "parcelItems"
 >
 
 /**
  * 송장이 하나면 택배사 조회 화면을 새 탭으로 바로 연다.
- * 송장이 여럿이거나 조회 주소가 없으면 송장 목록 창을 띄운다.
+ * 송장이 여럿이거나 조회 주소가 없거나 아직 안 보낸 상품이 있으면 송장 목록 창을 띄운다.
  */
 export function useTracking(orderId: string) {
   const [open, setOpen] = useState(false)
   const [parcels, setParcels] = useState<Parcel[] | null>(null)
+  const [hasUnshipped, setHasUnshipped] = useState(false)
   const [failed, setFailed] = useState(false)
   const [copied, setCopied] = useState<string | null>(null)
   const [, startTransition] = useTransition()
@@ -53,7 +54,9 @@ export function useTracking(orderId: string) {
           seen.add(s.trackingNumber)
           return true
         })
-        const url = unique.length === 1 ? unique[0].trackingUrl : null
+        const unshipped = tracking.hasUnshippedItems ?? false
+        const url =
+          unique.length === 1 && !unshipped ? unique[0].trackingUrl : null
 
         if (url && tab) {
           tab.location.href = url
@@ -62,6 +65,7 @@ export function useTracking(orderId: string) {
 
         tab?.close()
         setParcels(unique)
+        setHasUnshipped(unshipped)
         setOpen(true)
       } catch (error: unknown) {
         tab?.close()
@@ -89,9 +93,11 @@ export function useTracking(orderId: string) {
       ? t("loading")
       : parcels.length === 0
         ? t("empty")
-        : parcels.length > 1
-          ? t("split", { count: parcels.length })
-          : t("single")
+        : hasUnshipped
+          ? t("partial")
+          : parcels.length > 1
+            ? t("split", { count: parcels.length })
+            : t("single")
 
   const dialog = (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -128,6 +134,20 @@ export function useTracking(orderId: string) {
                     </dd>
                   </div>
                 </dl>
+                {p.parcelItems && (
+                  <ul className="border-secondary mt-3 space-y-1 border-t pt-3">
+                    {p.parcelItems.map((item, index) => (
+                      <li key={index} className="flex justify-between gap-3">
+                        <span className="min-w-0 break-keep">
+                          {item.productName}
+                        </span>
+                        <span className="text-muted-foreground shrink-0">
+                          {t("itemQuantity", { count: item.quantity })}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {p.trackingUrl && (
                   <a
                     href={p.trackingUrl}

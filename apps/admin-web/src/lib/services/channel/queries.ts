@@ -11,6 +11,7 @@ import {
   type FailureListFilter,
 } from '@/lib/api/domains/channel/order-collection-failures.client';
 import { orderCollectionClient } from '@/lib/api/domains/channel/order-collection.client';
+import { marketStockIssuesClient } from '@/lib/api/domains/channel/market-stock-issues.client';
 import { orderReconcileFindingsClient } from '@/lib/api/domains/channel/order-reconcile-findings.client';
 import { reservationReconcileRunsClient } from '@/lib/api/domains/channel/reservation-reconcile-runs.client';
 import { reservationRunsRefetchInterval } from '@/features/order/channel-mismatches/display';
@@ -92,6 +93,16 @@ export function useReservationReconcileRuns() {
     queryFn: () => reservationReconcileRunsClient.overview(),
     refetchInterval: (query) =>
       reservationRunsRefetchInterval(query.state.data),
+  });
+}
+
+/** 마켓 재고 전송 문제(#1246). 전송은 매분 다시 하므로 1분마다 다시 읽는다 */
+export function useMarketStockIssues(enabled: boolean) {
+  return useQuery({
+    queryKey: channelQueryKeys.marketStockIssues,
+    queryFn: () => marketStockIssuesClient.list(),
+    refetchInterval: 60_000,
+    enabled,
   });
 }
 

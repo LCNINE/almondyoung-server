@@ -43,6 +43,41 @@ export async function expectOk(method: string, url: string, opts: ProbeOptions =
   return r.body;
 }
 
+const BUSY_ATTEMPTS = 4;
+const BUSY_WAIT_MS = 3_000;
+
+function isSkuCreationBusy(r: Probe): boolean {
+  const body = r.body;
+
+  return (
+    r.status === 409 && typeof body === 'object' && body !== null && 'code' in body && body.code === 'SKU_CREATION_BUSY'
+  );
+}
+
+export async function retryWhileBusy(
+  call: () => Promise<Probe>,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<Probe> {
+  let last = await call();
+
+  for (let attempt = 1; attempt < BUSY_ATTEMPTS && isSkuCreationBusy(last); attempt += 1) {
+    await sleep(BUSY_WAIT_MS);
+    last = await call();
+  }
+
+  return last;
+}
+
+export async function expectCreated(method: string, url: string, opts: ProbeOptions = {}): Promise<unknown> {
+  const r = await retryWhileBusy(() => probe(method, url, opts));
+
+  if (r.status < 200 || r.status >= 300) {
+    throw new Error(`${method} ${new URL(url).pathname} → ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
+  }
+
+  return r.body;
+}
+
 /** `fn` 이 참을 낼 때까지 기다린다. 끝까지 거짓이면 마지막 값을 돌려준다. */
 export async function waitFor<T>(
   fn: () => Promise<T>,

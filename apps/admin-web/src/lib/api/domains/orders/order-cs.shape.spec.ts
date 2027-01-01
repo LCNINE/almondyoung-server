@@ -81,6 +81,11 @@ it('옛 응답의 줄은 null, 상세·연락 기록은 모양이 다르면 «�
   expect(toCsBrief(undefined)).toBeNull();
   expect(() => toCsContext({})).toThrow();
   expect(() => toOrderContacts({ success: true, data: null })).toThrow();
+  expect(() =>
+    toOrderContacts({
+      items: [{ id: 'broken', outcome: 'reached', createdAt: 't' }],
+    })
+  ).toThrow('연락 기록 응답을 읽지 못했습니다.');
   expect(
     toOrderContacts({
       success: true,

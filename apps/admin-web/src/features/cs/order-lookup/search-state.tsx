@@ -17,6 +17,10 @@ type Search = {
   status?: SalesOrderStatus;
   startDate?: string;
   endDate?: string;
+  unshippedOnly?: boolean;
+  missingWaybillOnly?: boolean;
+  defaultWeek?: boolean;
+  exactOrderNoFirst?: boolean;
 };
 
 function useSearchStateValues(management: boolean) {
@@ -32,6 +36,10 @@ function useSearchStateValues(management: boolean) {
   const [status, setStatus] = useState<SalesOrderStatus | ''>('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [defaultUnshipped, setDefaultUnshipped] = useState(management);
+  const [defaultMissingWaybill, setDefaultMissingWaybill] =
+    useState(management);
+  const [defaultWeek, setDefaultWeek] = useState(management);
   const [search, setSearch] = useState<Search | null>(null);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(20);
@@ -55,6 +63,12 @@ function useSearchStateValues(management: boolean) {
     setStartDate,
     endDate,
     setEndDate,
+    defaultUnshipped,
+    setDefaultUnshipped,
+    defaultMissingWaybill,
+    setDefaultMissingWaybill,
+    defaultWeek,
+    setDefaultWeek,
     search,
     setSearch,
     page,

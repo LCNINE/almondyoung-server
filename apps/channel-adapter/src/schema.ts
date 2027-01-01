@@ -18,6 +18,7 @@ import {
 import { sql } from 'drizzle-orm';
 import { v7 as uuidv7 } from 'uuid'; // uuid v7 지원 라이브러리 사용
 import type { AffectedLine } from '@packages/domain-types';
+import type { SalesChannel } from '@packages/event-contracts/streams';
 import type { DemoPersistedOrderLine } from './demo/demo-order.provider';
 
 export const eventLogs = pgTable(
@@ -161,6 +162,8 @@ export const syncStatuses = pgTable(
     runStartedByKind: varchar('run_started_by_kind', { length: 10 }),
     runStartedById: varchar('run_started_by_id', { length: 64 }),
     runStartedByName: varchar('run_started_by_name', { length: 100 }),
+    /** 수집이 현재 시각까지 다 읽고 끝난 때. 수집이 도는 중이거나 덜 읽었거나 실패했으면 null (#1246). */
+    caughtUpAt: timestamp('caught_up_at', { withTimezone: true }),
     updatedAt: timestamp('updated_at').default(sql`now()`),
     createdAt: timestamp('created_at').default(sql`now()`),
   },
@@ -358,6 +361,53 @@ export const medusaReservationReconcileRuns = pgTable(
     check('medusa_reservation_reconcile_runs_status_check', sql`${table.status} in ('applied','halted','skipped','running')`),
     index('medusa_reservation_reconcile_runs_started_idx').on(table.startedAt),
   ],
+);
+
+/**
+ * 마켓은 이미 팔았는데 core 에 아직 판매주문이 없는 줄 (#1246). 이만큼 빼고 마켓에 재고를 보낸다.
+ * core 가 그 주문을 알거나 주문이 취소로 끝나면 지운다.
+ */
+export const marketUnsettledOrderLines = pgTable(
+  'market_unsettled_order_lines',
+  {
+    channel: varchar('channel', { length: 50 }).$type<SalesChannel>().notNull(),
+    externalOrderId: varchar('external_order_id', { length: 255 }).notNull(),
+    channelItemId: varchar('channel_item_id', { length: 255 }).notNull(),
+    quantity: integer('quantity').notNull(),
+    firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // 기본 이름은 63자를 넘어 postgres 가 자른다
+    primaryKey({
+      name: 'market_unsettled_order_lines_pk',
+      columns: [table.channel, table.externalOrderId, table.channelItemId],
+    }),
+    check('market_unsettled_order_lines_quantity_check', sql`${table.quantity} > 0`),
+  ],
+);
+
+/** 채널 상품마다 마켓에 보냈거나 보내려는 재고 (#1246). `planned_*` 은 마지막으로 «보내야 한다»고 정한 값이다. */
+export const marketStockItems = pgTable(
+  'market_stock_items',
+  {
+    channel: varchar('channel', { length: 50 }).$type<SalesChannel>().notNull(),
+    channelItemId: varchar('channel_item_id', { length: 255 }).notNull(),
+    /** 네이버 원상품번호. 재고 API 가 요구하며 주문 상세에서 배운다. */
+    parentProductId: varchar('parent_product_id', { length: 255 }),
+    lastSentQuantity: integer('last_sent_quantity'),
+    lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
+    /** 마켓 재고가 우리 모르게 바뀌었을 수 있다 — 값이 같아도 다시 보낸다. */
+    resendRequestedAt: timestamp('resend_requested_at', { withTimezone: true }),
+    plannedQuantity: integer('planned_quantity'),
+    plannedCause: varchar('planned_cause', { length: 20 }),
+    plannedAt: timestamp('planned_at', { withTimezone: true }),
+    failureCount: integer('failure_count').notNull().default(0),
+    lastError: text('last_error'),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.channel, table.channelItemId] })],
 );
 
 // ⚠️ IMPORTANT: This is the INBOX pattern (event reception/processing)
@@ -725,6 +775,8 @@ export const channelAdapterSchema = {
   reservationProjectionSettings,
   medusaReservationProjectionVersions,
   medusaReservationReconcileRuns,
+  marketUnsettledOrderLines,
+  marketStockItems,
   inboxEvents,
   channelDispatchOperations,
   demoRuns,

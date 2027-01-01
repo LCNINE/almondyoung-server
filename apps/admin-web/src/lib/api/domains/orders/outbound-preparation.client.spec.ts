@@ -68,6 +68,29 @@ describe('outboundPreparationClient', () => {
     });
   });
 
+  it('검색어가 있으면 주소에 남지 않게 본문으로 보낸다', async () => {
+    mocked.post.mockResolvedValue({ data: { buckets: [] } });
+
+    await outboundPreparationClient.summary(
+      'warehouse-1',
+      { bucket: 'ready', offset: 200 },
+      { keyword: '가나', channels: ['naver'], kind: 'general' }
+    );
+
+    expect(mocked.get).not.toHaveBeenCalled();
+    expect(mocked.post).toHaveBeenCalledWith(
+      '/core/outbound-preparation/search',
+      {
+        warehouseId: 'warehouse-1',
+        bucket: 'ready',
+        offset: 200,
+        keyword: '가나',
+        channels: ['naver'],
+        kind: 'general',
+      }
+    );
+  });
+
   it('sends only the search conditions that are set, lists joined by commas', async () => {
     mocked.get.mockResolvedValue({ data: { buckets: [] } });
 

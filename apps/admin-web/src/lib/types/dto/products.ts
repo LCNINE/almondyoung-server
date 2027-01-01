@@ -766,6 +766,33 @@ export interface TopNoticeListQuery {
   q?: string;
 }
 
+export type SeasonThemeIntensity = 'low' | 'medium' | 'high';
+
+export interface SeasonThemeDto {
+  id: string;
+  kind: 'snow';
+  intensity: SeasonThemeIntensity;
+  displayStartAt: string;
+  displayEndAt: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateSeasonThemeDto {
+  kind: 'snow';
+  intensity: SeasonThemeIntensity;
+  displayStartAt: string;
+  displayEndAt: string;
+}
+
+export interface UpdateSeasonThemeDto {
+  intensity?: SeasonThemeIntensity;
+  displayStartAt?: string;
+  displayEndAt?: string;
+  isActive?: boolean;
+}
+
 export interface NoticeListQuery {
   category?: string;
   includeInactive?: boolean;
@@ -1174,6 +1201,7 @@ export interface MyDraftListItem {
   thumbnail: string | null;
   brand: string | null;
   productType: string;
+  optionCount?: number;
   status: 'draft';
   createdAt: string;
   updatedAt: string;
@@ -1468,12 +1496,14 @@ export interface InteriorTourContactDto {
   id: string;
   name: string;
   phone: string;
+  email: string | null;
   tourCount: number;
 }
 
 export interface SaveInteriorTourContactDto {
   name: string;
   phone: string;
+  email: string | null;
 }
 
 export interface InteriorTourCategoryDto {

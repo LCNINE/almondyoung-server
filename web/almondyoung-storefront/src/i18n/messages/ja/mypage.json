@@ -86,6 +86,10 @@
       "claimSuccess": "クーポンを受け取りました。",
       "claimFailed": "クーポンの受け取りに失敗しました。しばらくしてから再度お試しください。"
     },
+    "minOrder": "{amount}ウォン以上のご注文時",
+    "noCondition": "条件なし",
+    "expiresOn": "{date}まで",
+    "copyCode": "コードをコピー",
     "maxCap": "最大{amount}ウォン"
   },
   "point": {
@@ -553,6 +557,11 @@
       "addonBadge": "追加オプション",
       "totalPaid": "お支払い合計",
       "itemQuantity": "{count}個",
+      "itemShipment": {
+        "shipping": "配送中",
+        "preparing": "商品準備中",
+        "partial": "{total}点中{count}点を配送中"
+      },
       "itemReturn": {
         "returning": "返品手続き中",
         "returned": "返品完了",
@@ -655,6 +664,8 @@
         "loading": "読み込み中です",
         "failed": "配送情報を読み込めませんでした。しばらくしてからもう一度お試しください。",
         "empty": "まだ追跡番号がありません。発送すると、ここに表示されます。",
+        "partial": "残りの商品は準備でき次第お送りします",
+        "itemQuantity": "{count}点",
         "split": "商品を{count}個の荷物に分けて発送しました",
         "single": "配送業者のサイトで配送状況を確認できます",
         "carrier": "配送業者",
@@ -663,6 +674,7 @@
         "copied": "コピー済み",
         "openCarrier": "{carrier}で配送状況を確認"
       },
+      "partialTitle": "一部の商品を配送中です",
       "waybillRegistered": "送り状登録",
       "unknownTitle": "送り状が登録されました",
       "unknownDescription": "配送状況は確認中です。配送業者で追跡してください",

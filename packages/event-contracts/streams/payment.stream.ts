@@ -456,6 +456,17 @@ export interface InvoiceVoidedPayload {
 // passthrough 로 확장 필드를 보존한다.
 // ==========================================
 
+/** 입금 전에 주문을 만들 수 없게 된 이유. 고객 화면(wallet-web)과 메일(notification)이 이 값으로 문장을 고른다. */
+export const ORDER_REJECTION_REASONS = [
+  'COUPON',
+  'OUT_OF_STOCK',
+  'MEMBERS_ONLY',
+  'WELCOME_LIMIT',
+  'CUSTOMS_CODE',
+  'OTHER',
+] as const;
+export type OrderRejectionReason = (typeof ORDER_REJECTION_REASONS)[number];
+
 export interface PaymentIntentEventPayload {
   intentId: string;
   /**
@@ -492,6 +503,8 @@ export interface PaymentIntentEventPayload {
   /** 실패/취소 경로에서 charge 결과로부터 승격되는 오류 정보 */
   errorCode?: string;
   errorMessage?: string;
+  /** `payment.intent.canceled` 에만 — 계좌까지 발급됐는데 주문을 만들 수 없어 취소했을 때. 고객 취소·만료에는 없다. */
+  orderRejection?: OrderRejectionReason;
   [key: string]: unknown;
 }
 
@@ -957,6 +970,7 @@ const PaymentIntentEventSchema = z
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
     errorCode: z.string().optional(),
     errorMessage: z.string().optional(),
+    orderRejection: z.string().optional(),
   })
   .catchall(z.unknown()) as unknown as z.ZodType<PaymentIntentEventPayload>;
 

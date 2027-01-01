@@ -10,6 +10,10 @@ import type {
   OrderReadinessAction,
 } from './order-action-readiness.client';
 import { readinessReason } from './order-action-readiness-copy';
+import {
+  ReturnRequestChoice,
+  type ReturnRequestTarget,
+} from './return-request-choice';
 
 export type OrderWorkAction =
   | 'cancel'
@@ -27,6 +31,7 @@ export function OrderActionChoices({
   status,
   hasLines,
   returnHref,
+  returnTarget,
   onSelect,
   pendingActions = [],
   readiness,
@@ -34,6 +39,7 @@ export function OrderActionChoices({
   status: SalesOrderStatus;
   hasLines: boolean;
   returnHref?: string;
+  returnTarget?: ReturnRequestTarget;
   onSelect?: (action: OrderWorkAction, opener: HTMLButtonElement) => void;
   pendingActions?: readonly OrderWorkAction[];
   readiness?: OrderActionReadinessView;
@@ -187,7 +193,7 @@ export function OrderActionChoices({
               {recovery.has('cancel')
                 ? '같은 작업 키로 결과를 확인하고 다음 작업을 정하세요.'
                 : (cancelReason ??
-                  '상품 줄·수량을 고른 뒤 Core 미리보기로 최종 판정')}
+                  '상품과 수량을 고르면 미리보기에서 되는지 알려 줍니다')}
             </p>
             {pendingActions.includes('cancel') && (
               <p role="status">취소 결과 확인 필요</p>
@@ -297,7 +303,7 @@ export function OrderActionChoices({
               {recovery.has('recipient')
                 ? '같은 작업 키로 결과를 확인하고 다음 작업을 정하세요.'
                 : (recipientReason ??
-                  '이 주문의 수정 가능한 상자 전체에 적용 · Core 영향 미리보기로 최종 판정')}
+                  '이 주문의 수정 가능한 상자 전체에 적용 · 되는지는 미리보기에서 알려 줍니다')}
             </p>
             {pendingActions.includes('recipient') && (
               <p role="status">수령인 변경 결과 확인 필요</p>
@@ -329,10 +335,11 @@ export function OrderActionChoices({
           </li>
         )}
         <li className="rounded-md border border-gray-200 p-2">
+          {returnTarget && <ReturnRequestChoice {...returnTarget} />}
           {returnHref ? (
             <Link
               href={returnHref}
-              className="font-medium text-primary underline"
+              className="mt-1 block text-xs text-primary underline"
             >
               반품·교환 확인하기
             </Link>
@@ -340,15 +347,11 @@ export function OrderActionChoices({
             <button
               type="button"
               disabled
-              className="font-medium text-gray-500"
+              className="mt-1 block text-xs text-gray-500"
             >
               반품·교환 확인하기
             </button>
           )}
-          <p className="mt-1 text-xs text-gray-600">
-            상품 취소와 다른 작업입니다. 반품·교환 화면에서 진행 내역을
-            확인하세요.
-          </p>
         </li>
       </ul>
       <p className="mt-3 text-xs text-gray-600">

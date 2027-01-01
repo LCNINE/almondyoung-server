@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { lineLabel } from './line-label';
 import { useReportOrderWorkStatus } from './order-work-status';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -29,7 +30,12 @@ import {
   type PendingLineComposition,
 } from './line-composition-recovery';
 
-type Line = { id?: string; productName?: string; quantity: number };
+type Line = {
+  id?: string;
+  productName?: string;
+  optionText?: string;
+  quantity: number;
+};
 type Edit = {
   kind: 'line_composition';
   salesOrderLineId: string;
@@ -477,7 +483,7 @@ export function LineCompositionPreview({
               .filter((line) => line.id && UUID.test(line.id))
               .map((line) => (
                 <option key={line.id} value={line.id}>
-                  {line.productName ?? '상품'} · {line.quantity}개
+                  {lineLabel(line)} · {line.quantity}개
                 </option>
               ))}
           </select>
@@ -554,8 +560,8 @@ export function LineCompositionPreview({
         >
           <p className="font-medium">
             {preview.allowed
-              ? 'Core 미리보기: 현재 조건에서 가능'
-              : 'Core 미리보기: 거절'}
+              ? '미리보기: 지금 할 수 있습니다'
+              : '미리보기: 지금은 할 수 없습니다'}
           </p>
           {preview.refusal && (
             <>

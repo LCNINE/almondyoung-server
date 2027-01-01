@@ -161,6 +161,16 @@ describeIfDb('정체 보드 CS 조회 (PostgreSQL integration)', () => {
     });
   });
 
+  it('부분 가림 연락처가 같은 주문은 다른 주문으로 묶지 않는다', async () => {
+    await rollback(async (tx) => {
+      const phone = '010-12**-5678';
+      const base = await order(tx, { customerPhone: phone });
+      await order(tx, { customerPhone: phone });
+
+      expect((await reader.context(base, tx)).otherOrders).toEqual([]);
+    });
+  });
+
   it('다른 주문이 많으면 최근 것만 내고 더 있다고 알린다', async () => {
     await rollback(async (tx) => {
       const me = randomUUID();

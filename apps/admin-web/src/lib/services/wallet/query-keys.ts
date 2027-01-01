@@ -11,6 +11,8 @@ export const walletQueryKeys = {
   intentList: (query: PaymentIntentListQuery) =>
     [...walletQueryKeys.intents(), 'list', query] as const,
   intentDetail: (id: string) => [...walletQueryKeys.intents(), id] as const,
+  refundWait: (id: string) =>
+    [...walletQueryKeys.intentDetail(id), 'refund-wait'] as const,
   stateTransitions: (id: string) =>
     [...walletQueryKeys.intents(), id, 'state-transitions'] as const,
 

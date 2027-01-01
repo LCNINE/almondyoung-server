@@ -103,6 +103,7 @@ export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
   // 재고
   '/inventory/status': any('inventory.stock.read'),
   '/inventory/status/events': any('inventory.stock.read'),
+  '/stock-event-edits-window': any('inventory.stock.read'),
   '/inventory/skus': any('inventory.stock.read'),
   '/inventory/sku-groups': any('inventory.stock.read'),
   '/inventory/movement': any('inventory.stock.read'),
@@ -151,6 +152,7 @@ export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
   '/mall/banner-groups': any('marketing.display.read'),
   '/mall/popups': any('marketing.display.read'),
   '/mall/top-notices': any('marketing.display.read'),
+  '/mall/season-themes': any('marketing.display.read'),
   '/mall/notices': any('marketing.display.read'),
   '/mall/marketing/points': any('payment.payment.read'),
   '/mall/marketing/coupons': any('marketing.promotion.read'),

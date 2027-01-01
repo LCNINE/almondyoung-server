@@ -15,6 +15,7 @@ import {
 import { RefundResponseDto, RefundReceiveAccountDto } from '../../refunds/dto';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ORDER_REJECTION_REASONS, type OrderRejectionReason } from '@packages/event-contracts/streams';
 import { PaymentIntentStatus, RefundExecution, RefundKind, refundExecutionEnum, refundKindEnum } from '../../schema';
 
 // ─── Create Intent ────────────────────────────────────────────────────────────
@@ -265,6 +266,18 @@ export class NicepayApproveDto {
   @IsString()
   @IsNotEmpty()
   signature: string;
+}
+
+// ─── Cancel ───────────────────────────────────────────────────────────────────
+
+export class CancelPaymentIntentDto {
+  @ApiPropertyOptional({
+    enum: ORDER_REJECTION_REASONS,
+    description: '입금 전에 주문을 만들 수 없어 취소할 때의 이유. 서버 간 호출(API 키)에서만 받는다.',
+  })
+  @IsOptional()
+  @IsIn(ORDER_REJECTION_REASONS)
+  orderRejection?: OrderRejectionReason;
 }
 
 // ─── Refund by Intent ─────────────────────────────────────────────────────────

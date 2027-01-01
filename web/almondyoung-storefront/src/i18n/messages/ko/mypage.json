@@ -54,7 +54,7 @@
     "discount": "할인",
     "exclusive": "전용 쿠폰",
     "unlimited": "기간 무제한",
-    "validForDaysAfterClaim": "발급 후 {days}일",
+    "validForDaysAfterClaim": "받은 날부터 {days}일",
     "percentDiscount": "{value}% 할인",
     "wonDiscount": "{value}원 할인",
     "percentValue": "{value}%",
@@ -63,7 +63,7 @@
     "unitWonDiscount": "원 할인",
     "assignedSection": "발급받은 쿠폰",
     "claimSection": "발급받기 가능한 쿠폰",
-    "claimButton": "발급받기",
+    "claimButton": "쿠폰 받기",
     "claiming": "발급 중...",
     "claimed": "발급 완료",
     "copyAria": "쿠폰 코드 복사",
@@ -86,6 +86,10 @@
       "claimSuccess": "쿠폰이 발급되었습니다.",
       "claimFailed": "쿠폰 발급에 실패했습니다. 잠시 후 다시 시도해주세요."
     },
+    "minOrder": "{amount}원 이상 주문 시",
+    "noCondition": "조건 없음",
+    "expiresOn": "{date}까지",
+    "copyCode": "코드 복사",
     "maxCap": "최대 {amount}원"
   },
   "point": {
@@ -553,6 +557,11 @@
       "addonBadge": "선택 옵션",
       "totalPaid": "총 결제금액",
       "itemQuantity": "{count}개",
+      "itemShipment": {
+        "shipping": "배송 중",
+        "preparing": "상품 준비 중",
+        "partial": "{total}개 중 {count}개 배송 중"
+      },
       "itemReturn": {
         "returning": "반품 진행 중",
         "returned": "반품완료",
@@ -655,6 +664,8 @@
         "loading": "불러오는 중이에요",
         "failed": "배송 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
         "empty": "아직 송장번호가 없어요. 상품을 보내면 여기에 보여요.",
+        "partial": "나머지 상품은 준비되는 대로 보내 드려요",
+        "itemQuantity": "{count}개",
         "split": "상품을 택배 {count}개로 나눠서 보냈어요",
         "single": "택배사 사이트에서 배송 위치를 확인할 수 있어요",
         "carrier": "택배사",
@@ -663,6 +674,7 @@
         "copied": "복사됨",
         "openCarrier": "{carrier}에서 배송 조회"
       },
+      "partialTitle": "일부 상품이 배송 중이에요",
       "waybillRegistered": "송장 등록",
       "unknownTitle": "송장이 등록됐어요",
       "unknownDescription": "배송 상태는 확인 중이에요. 택배사에서 배송을 추적해 보세요",

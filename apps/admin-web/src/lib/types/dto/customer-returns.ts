@@ -56,7 +56,13 @@ export interface CustomerReturnPickup {
   createdAt: string;
 }
 
-export type CustomerReturnBucket = 'open' | 'attention' | 'closed';
+export type CustomerReturnBucket =
+  | 'receiving'
+  | 'processed'
+  | 'open'
+  | 'attention'
+  | 'closed'
+  | 'all';
 
 export interface ReturnSettlementDeduction {
   returnShipping: number;
@@ -207,6 +213,9 @@ export interface CustomerReturnListItem {
   settledAt: string | null;
   cancelledAt: string | null;
   quantity: number;
+  expectedQty: number;
+  arrivedQty: number;
+  lines: Array<{ productName: string; quantity: number }>;
   productSummary: string;
   refundAmount: number | null;
   pickupWaybillNo: string | null;
@@ -221,12 +230,34 @@ export interface CustomerReturnListPage {
 
 export interface CustomerReturnListQuery {
   bucket: CustomerReturnBucket;
+  kind?: CustomerReturnKind;
+  requestedFrom?: string;
   q?: string;
   limit?: number;
   offset?: number;
 }
 
 // ---- 요청 본문 (core) ----
+export interface RecordCustomerReturnArrivalBody {
+  warehouseId: string;
+  items: Array<{
+    customerReturnItemId: string;
+    quantity: number;
+    /** 화면이 보고 있던 도착 수량 — 서버와 다르면 409 */
+    knownArrivedQty: number;
+  }>;
+  idempotencyKey: string;
+  /** 다 온 반품의 검수 결과 — 도착과 한 번에 저장된다 */
+  inspection?: RecordCustomerReturnInspectionBody['items'];
+}
+export interface RecordCustomerReturnInspectionBody {
+  items: Array<{
+    customerReturnItemId: string;
+    accepted: number;
+    rejected: number;
+    held: number;
+  }>;
+}
 export interface CloseCustomerReturnMissingBody {
   memo: string;
 }

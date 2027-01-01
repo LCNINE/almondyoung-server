@@ -13,6 +13,7 @@ import { Bootstrap } from './app/Bootstrap';
 import { createSession } from './core/auth/session';
 import { createTokenManager } from './core/auth/tokenManager';
 import { createStrongholdTokenStore } from './core/auth/tokenStore';
+import { forgetReturns } from './domains/customer-returns/sentReturns';
 import {
   loginWithLoopback,
   endBrowserSession,
@@ -37,6 +38,7 @@ const session = createSession({
     loginWithLoopback({ manager: m, onStep, prompt }),
   endBrowserSession,
   fetchIdentity: fetchUserInfo,
+  onWorkerChange: forgetReturns,
 });
 clearCacheOnLogout(session, queryClient);
 const router = createAppRouter(session);

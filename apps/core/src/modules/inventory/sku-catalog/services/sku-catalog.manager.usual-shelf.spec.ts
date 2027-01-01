@@ -64,7 +64,7 @@ describe('SkuCatalogManager 정해진 선반', () => {
     await manager.create(
       { name: '상품', holderId: 'holder', deliveryProfileId: 'profile', primaryLocationId: SHELF },
       undefined,
-      ACTOR,
+      { nameReserved: true, actorId: ACTOR },
     );
 
     expect(skuWrites()[0]).not.toHaveProperty('primaryLocationId');

@@ -2,11 +2,13 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { SalesChannel } from '@packages/event-contracts/streams';
 import { NaverOrderClient } from '../../adapters/naver/clients/naver-order.client';
 import {
+  AcknowledgingChannelOrderSource,
   ChannelOrderFetchFailure,
   ChannelOrderLineSnapshot,
   ChannelOrderSnapshot,
   ChannelPaymentState,
   LifecycleObservation,
+  MarketStockLine,
   ReplayableChannelOrderSource,
   WindowedChannelOrderSource,
   WindowedFetchResult,
@@ -21,6 +23,13 @@ const MAX_WINDOW_MS = 24 * 60 * 60 * 1000;
 const MAX_PAGES = 20;
 /** 상세 조회 불일치 메시지에 나열할 id 개수 상한. 병적인 응답이 메시지를 무한정 늘리지 못하게 막는다. */
 const MAX_LISTED_MISMATCHED_IDS = 20;
+/** 발주확인 한 번에 실을 수 있는 상품주문 수 (discussions/3210). */
+const CONFIRM_PRODUCT_ORDERS_PER_CALL = 30;
+/** «이미 발주확인 된 주문입니다» (discussions/3210). */
+const ALREADY_CONFIRMED_CODE = '104443';
+/** 발주확인이 안 된 채 남은 주문을 되짚는 기간. 조건 조회는 한 번에 하루까지라 날짜 수만큼 부른다. */
+const UNACKNOWLEDGED_LOOKBACK_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const ACCEPTED_STATUSES = new Set(['PAYED', 'DELIVERING', 'DELIVERED', 'PURCHASE_DECIDED']);
 /**
@@ -56,7 +65,9 @@ const CANCEL_AWAITING_APPROVAL_CLAIM = 'CANCEL_REQUEST';
 const PARTIAL_CANCEL_DONE_CLAIMS = new Set(['CANCEL_DONE', 'ADMIN_CANCEL_DONE']);
 
 @Injectable()
-export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedChannelOrderSource {
+export class NaverOrderSource
+  implements ReplayableChannelOrderSource, WindowedChannelOrderSource, AcknowledgingChannelOrderSource
+{
   readonly channel: SalesChannel = 'naver';
   private readonly logger = new Logger(NaverOrderSource.name);
 
@@ -78,7 +89,7 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
    * 필드를 서로 덮어쓰는 경합을 만들지 않기 위함이다.
    */
   async fetchOrdersInWindow(since: Date | null): Promise<WindowedFetchResult> {
-    const { changedAtByOrderId, completedWindowEnd } = await this.collectChangedOrderIds(since);
+    const { changedAtByOrderId, completedWindowEnd, caughtUp } = await this.collectChangedOrderIds(since);
     const snapshots: ChannelOrderSnapshot[] = [];
     const fetchFailures: ChannelOrderFetchFailure[] = [];
     for (const [orderId, changedAt] of changedAtByOrderId) {
@@ -103,7 +114,12 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
     }
     // 🔴 실패한 주문이 하나라도 있으면 창을 다 봤다고 말하지 않는다 (FIX F × FIX G). 실패가 항목으로 올라가므로
     // 지금은 이 값이 쓰이지 않지만(항목이 있으면 창의 끝을 보지 않는다), 기록이 빠지는 날의 마지막 방어선으로 둔다.
-    return { snapshots, fetchFailures, completedWindowEnd: fetchFailures.length > 0 ? null : completedWindowEnd };
+    return {
+      snapshots,
+      fetchFailures,
+      completedWindowEnd: fetchFailures.length > 0 ? null : completedWindowEnd,
+      caughtUp,
+    };
   }
 
   /**
@@ -114,7 +130,84 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
     return this.fetchSnapshot(externalOrderId, new Date().toISOString());
   }
 
+  /**
+   * 수집이 커밋된 주문을 발주확인한다. 확인 전에는 고객 취소가 승인 없이 바로 환불되고, 확인 뒤에는 판매자 승인을
+   * 거치므로 출고를 먼저 멈출 수 있다 (discussions/2823).
+   *
+   * 상태를 다시 읽고 보낸다 — 수집과 이 호출 사이에 고객이 취소했을 수 있다. 한 주문이 실패해도 나머지는 계속하고
+   * 마지막에 첫 오류를 던진다. 못 보낸 주문은 `listUnacknowledged` 가 다음 주기에 다시 찾는다.
+   * 확인 직전에 바뀐 배송지는 변경 피드에 다시 나와 기존 «수집 후 변경» 경로를 탄다.
+   */
+  async acknowledgeCollected(externalOrderIds: string[]): Promise<void> {
+    const productOrderIds: string[] = [];
+    let firstError: unknown;
+    for (const orderId of externalOrderIds) {
+      try {
+        const { infos } = await this.fetchProductOrders(orderId);
+        productOrderIds.push(...infos.filter(needsConfirmation).map((info) => info.productOrderId));
+      } catch (error) {
+        this.logger.error(
+          `[naver] 주문 ${orderId} 의 상태를 읽지 못해 이번 주기엔 발주확인하지 않는다: ${errorMessage(error)}`,
+        );
+        firstError ??= error;
+      }
+    }
+
+    for (let offset = 0; offset < productOrderIds.length; offset += CONFIRM_PRODUCT_ORDERS_PER_CALL) {
+      const batch = productOrderIds.slice(offset, offset + CONFIRM_PRODUCT_ORDERS_PER_CALL);
+      try {
+        const response = await this.client.confirmOrders(batch);
+        for (const failure of response.data?.failProductOrderInfos ?? []) {
+          if (failure.code === ALREADY_CONFIRMED_CODE) continue;
+          this.logger.warn(
+            `[naver] 상품주문 ${failure.productOrderId} 발주확인 거절: ${failure.code} ${failure.message}`,
+          );
+        }
+      } catch (error) {
+        this.logger.error(`[naver] 상품주문 ${batch.length}개 발주확인 호출 실패: ${errorMessage(error)}`);
+        firstError ??= error;
+      }
+    }
+
+    if (firstError !== undefined) throw firstError;
+  }
+
+  /**
+   * 최근 결제된 주문 중 발주확인이 안 된 주문번호. 변경 피드는 바뀐 주문만 주므로, 실패한 발주확인은 여기서 되찾는다.
+   * **우리가 수집한 주문인지는 모른다** — 오케스트레이터가 매핑으로 거른다.
+   */
+  async listUnacknowledged(): Promise<string[]> {
+    const orderIds = new Set<string>();
+    const now = Date.now();
+    for (let day = 0; day < UNACKNOWLEDGED_LOOKBACK_DAYS; day++) {
+      const to = new Date(now - day * DAY_MS).toISOString();
+      const from = new Date(now - (day + 1) * DAY_MS).toISOString();
+      for (let page = 1; page <= MAX_PAGES; page++) {
+        const { data } = await this.client.queryProductOrders({
+          from,
+          to,
+          rangeType: 'PAYED_DATETIME',
+          productOrderStatuses: ['PAYED'],
+          pageSize: 300,
+          page,
+        });
+        for (const { content } of data?.contents ?? []) {
+          if (content.productOrder.placeOrderStatus !== 'OK') orderIds.add(content.order.orderId);
+        }
+        if (!data?.pagination?.hasNext) break;
+      }
+    }
+    return [...orderIds];
+  }
+
   private async fetchSnapshot(externalOrderId: string, sourceUpdatedAt: string): Promise<ChannelOrderSnapshot | null> {
+    const { infos, rawProductOrders } = await this.fetchProductOrders(externalOrderId);
+    return this.buildSnapshot(externalOrderId, infos, rawProductOrders, sourceUpdatedAt);
+  }
+
+  private async fetchProductOrders(
+    externalOrderId: string,
+  ): Promise<{ infos: NaverProductOrderInfo[]; rawProductOrders: unknown[] }> {
     // 형제 라인을 복원한다. 변경 피드는 바뀐 라인만 주므로 이걸 건너뛰면 라인이 빠진 주문이 생긴다.
     const idsResponse = await this.client.getProductOrderIdsByOrderId(externalOrderId);
     const productOrderIds = idsResponse.data ?? [];
@@ -129,9 +222,8 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
     }
 
     const detailsResponse = await this.client.getOrderDetails(productOrderIds);
-    // 🔴 채널 원본을 그대로 들고 간다. 격리 행의 `raw_order` 는 shadow 점검에서 **네이버의 실제
-    // 필드명을 확정하는 유일한 창**이라(설계 §7), 여기에 파싱 결과를 넣으면 우리가 이미 안다고
-    // 가정한 이름만 되비치고 확정이 불가능해진다.
+    // 채널 원본을 그대로 들고 간다. 파싱 결과를 넣으면 우리가 이미 안다고 가정한 이름만 되비쳐,
+    // 해석이 틀렸을 때 격리 행의 `raw_order` 로 원인을 찾을 수 없다.
     const rawProductOrders = detailsResponse.data ?? [];
     const infos = rawProductOrders.map((raw) => parseNaverProductOrderInfo(raw));
 
@@ -158,7 +250,7 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
       );
     }
 
-    return this.buildSnapshot(externalOrderId, infos, rawProductOrders, sourceUpdatedAt);
+    return { infos, rawProductOrders };
   }
 
   /** 불일치 메시지에 나열할 id 목록을 상한으로 자른다 — 병적인 응답이 메시지를 무한정 늘리지 못하게. */
@@ -180,7 +272,7 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
    */
   private async collectChangedOrderIds(
     since: Date | null,
-  ): Promise<{ changedAtByOrderId: Map<string, string>; completedWindowEnd: Date | null }> {
+  ): Promise<{ changedAtByOrderId: Map<string, string>; completedWindowEnd: Date | null; caughtUp: boolean }> {
     const now = new Date();
     const from = since ?? new Date(now.getTime() - FIRST_RUN_LOOKBACK_MS);
     // 창을 앞으로 점프시키지 않는다 — 그러면 그 사이 주문이 영영 조회 범위 밖으로 빠진다.
@@ -207,14 +299,18 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
 
       const more = response.data?.more;
       if (!more) {
-        return { changedAtByOrderId, completedWindowEnd: explicitTo ? windowEnd : null };
+        return {
+          changedAtByOrderId,
+          completedWindowEnd: explicitTo ? windowEnd : null,
+          caughtUp: explicitTo === undefined,
+        };
       }
       lastChangedFrom = more.moreFrom;
       moreSequence = more.moreSequence;
     }
 
     this.logger.warn(`[naver] 변경 피드 페이징이 ${MAX_PAGES}쪽에서 끊겼다 — 다음 주기가 이어받는다.`);
-    return { changedAtByOrderId, completedWindowEnd: null };
+    return { changedAtByOrderId, completedWindowEnd: null, caughtUp: false };
   }
 
   private buildSnapshot(
@@ -227,6 +323,7 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
     const live = infos.filter((info) => !OUT_OF_CONTRACT_STATUSES.has(info.productOrderStatus));
     const allOutOfContract = live.length === 0;
     this.warnIfShippingAddressesDiffer(externalOrderId, infos);
+    const shipping = shippingFeeOf(live);
 
     return {
       externalOrderId,
@@ -238,19 +335,22 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
         // 취소된 라인은 `lines` 에는 남기지만(변경 해시 보존), Core `items` 계약에는 실리지 않는다
         // — 금액도 그 라인을 뺀 실판매분만 합산한다. 안 그러면 부분취소 주문의 Core 합계가
         // 부풀려진 채로 들어간다 (FIX 3).
-        total: live.reduce((sum, info) => sum + info.lineTotal, 0),
+        total: live.reduce((sum, info) => sum + info.lineTotal, 0) + shipping,
         subtotal: live.reduce((sum, info) => sum + info.unitPrice * info.quantity, 0),
-        shipping: live.reduce((sum, info) => sum + info.shippingFee, 0),
+        shipping,
         discount: 0,
         currency: 'KRW',
         // 🔴 해시 전용 총액 — **전 라인** 기준이라 취소로 움직이지 않는다. `total` 을 해시에
         // 쓰면 라인 하나 취소가 곧 "수집 후 변경" 으로 읽혀 replay 가 거부하는 격리가 쌓인다.
+        // 배송비도 뺀다 — 일부 취소 뒤 네이버가 다시 매길 수 있다 (discussions/4100).
         allLinesTotal: infos.reduce((sum, info) => sum + info.lineTotal, 0),
       },
       shippingAddress: infos[0].shippingAddress,
-      createdAt: infos[0].paymentDate ?? sourceUpdatedAt,
+      // 네이버 시각은 `+09:00` 이라 그대로 실으면 OrderCreated 계약(offset 불허)에서 전 주문이 막힌다.
+      createdAt: toContractTimestamp(infos[0].paymentDate ?? sourceUpdatedAt),
+      marketStock: infos.map(marketStockLineOf),
       lifecycle: this.buildLifecycle(infos, sourceUpdatedAt),
-      // 채널 원본 그대로. 파싱 결과를 넣으면 shadow 점검이 필드명을 확정할 수 없다 (설계 §7).
+      // 채널 원본 그대로 (`fetchProductOrders`).
       raw: { externalOrderId, productOrders: rawProductOrders },
     };
   }
@@ -274,7 +374,7 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
   private buildLine(info: NaverProductOrderInfo): ChannelOrderLineSnapshot {
     return {
       channelOrderItemId: info.productOrderId,
-      ...(info.channelProductId ? { channelProductId: info.channelProductId } : {}),
+      channelProductId: info.channelProductId,
       productName: info.productName,
       quantity: info.quantity,
       unitPrice: info.unitPrice,
@@ -287,6 +387,8 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
   /** `live` 는 계약에 남은 라인만. 전 라인이 빠졌으면 `terminal`. */
   private resolvePaymentState(live: NaverProductOrderInfo[], allOutOfContract: boolean): ChannelPaymentState {
     if (allOutOfContract) return 'terminal';
+    // 받는 사람이 수락하기 전에는 배송지가 없거나 옵션이 바뀔 수 있다. 수락하면 변경 피드에 다시 나온다.
+    if (live.some((info) => info.awaitingGiftAcceptance)) return 'pending';
 
     // 고객이 취소를 원하는 주문을 출고 파이프라인에 태우지 않는다 (Medusa 의 refund-requested 방어와 대칭).
     if (live.some((info) => info.claimStatus && CANCEL_IN_FLIGHT_CLAIMS.has(info.claimStatus))) return 'pending';
@@ -325,14 +427,8 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
   private buildCancelRequests(live: NaverProductOrderInfo[], requestedAt: string): LifecycleObservation[] {
     return live.flatMap((info): LifecycleObservation[] => {
       if (!info.claimStatus || !CANCEL_IN_FLIGHT_CLAIMS.has(info.claimStatus)) return [];
-      if (info.cancelClaimQuantity == null) {
-        // 클레임 수량을 못 읽었다(칸 이름 추정이 틀렸거나 `currentClaim` 이 비었다) — 줄 전량으로 요청한다.
-        // 전량은 과다 취소일 수 있으니 흔적을 남긴다.
-        this.logger.warn(
-          `[naver] 상품주문 ${info.productOrderId} 의 취소요청(${info.claimStatus}) 수량을 못 읽었다 — 줄 전량 ${info.quantity} 로 요청한다.`,
-        );
-      }
-      const quantity = info.cancelClaimQuantity ?? info.quantity;
+      // 수량이 없으면 전체에 대한 요청이다 (discussions/2885). 이미 취소된 수량은 뺀다.
+      const quantity = info.cancelClaimQuantity ?? info.remainQuantity ?? info.quantity;
       if (quantity <= 0) {
         this.logger.warn(
           `[naver] 상품주문 ${info.productOrderId} 의 취소요청 수량이 양수가 아니다 — 취소요청 관측에서 제외한다 (계약 위반 방지).`,
@@ -362,15 +458,13 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
   }
 
   /**
-   * `PAYED` + 취소완료 클레임 = 일부 수량 취소 → 줄 단위 `OrderCancelled`. core 는 싣는 수량을 **그 줄의 누적
-   * 채널 취소 수량(상태)** 으로 받는다(스펙 §5.4).
+   * 일부 수량 취소 → 줄 단위 `OrderCancelled`. core 는 싣는 수량을 **그 줄의 누적 채널 취소 수량(상태)** 으로
+   * 받는다(스펙 §5.4). 누적은 `처음 수량 − 남은 수량`이다 — 클레임의 `requestQuantity` 는 그 클레임 하나의 수량이라
+   * 그대로 보내면 두 번째 일부 취소부터 덜 취소된다.
    *
-   * 🔴 `currentClaim.cancel.requestQuantity` 가 누적이라는 것은 **가정**이다(shadow 점검 전, `naver-order-fields.ts`
-   * 머리의 «확정 필수» (a)). 클레임별 수량이면 두 번째 일부 취소부터 core 가 덜 취소한다 — 누적을 여기서
-   * 지어내 계산하지 않는다. 키에 클레임 식별과 수량을 함께 넣어, 같은 클레임의 재관측은 한 번만 내고
-   * 다른 클레임(수량이 같아도)은 새 관측으로 낸다.
-   *
-   * 수량을 모르면 내지 않는다. 줄 전량으로 짐작하면 고객이 남긴 수량까지 취소된다.
+   * 클레임 상태를 조건으로 걸지 않는다: 첫 취소를 읽기 전에 두 번째 요청이 오면 상태는 이미 `CANCEL_REQUEST` 다.
+   * `PAYED`(발송 전)만 본다 — 발송 뒤에는 남은 수량이 반품으로도 준다.
+   * 남은 수량을 모르면 내지 않는다. 줄 전량으로 짐작하면 고객이 남긴 수량까지 취소된다.
    */
   private buildPartialQuantityCancellations(
     live: NaverProductOrderInfo[],
@@ -378,18 +472,20 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
   ): LifecycleObservation[] {
     return live.flatMap((info): LifecycleObservation[] => {
       if (info.productOrderStatus !== 'PAYED') return [];
-      if (!info.claimStatus || !PARTIAL_CANCEL_DONE_CLAIMS.has(info.claimStatus)) return [];
-      const quantity = info.cancelClaimQuantity;
-      if (quantity == null || quantity <= 0) {
-        this.logger.warn(
-          `[naver] 상품주문 ${info.productOrderId} 는 일부 수량 취소(${info.claimStatus})인데 취소 수량을 못 읽었다 — 관측을 내지 않는다.`,
-        );
+      if (info.remainQuantity == null) {
+        if (info.claimStatus && PARTIAL_CANCEL_DONE_CLAIMS.has(info.claimStatus)) {
+          this.logger.warn(
+            `[naver] 상품주문 ${info.productOrderId} 는 일부 수량 취소(${info.claimStatus})인데 남은 수량을 못 읽었다 — 관측을 내지 않는다.`,
+          );
+        }
         return [];
       }
+      const quantity = info.quantity - info.remainQuantity;
+      if (quantity <= 0) return [];
       return [
         {
           eventType: 'OrderCancelled',
-          eventKey: `cancelled:${info.productOrderId}:${info.claimId ?? 'na'}:${quantity}`,
+          eventKey: `cancelled:${info.productOrderId}:${quantity}`,
           payload: {
             reason: 'CUSTOMER_REQUEST',
             reasonDetail: '네이버 상품주문 일부 수량 취소 수집',
@@ -401,7 +497,7 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
           rawEvent: {
             productOrderId: info.productOrderId,
             ...(info.claimId ? { claimId: info.claimId } : {}),
-            claimStatus: info.claimStatus,
+            ...(info.claimStatus ? { claimStatus: info.claimStatus } : {}),
           },
         },
       ];
@@ -460,4 +556,36 @@ export class NaverOrderSource implements ReplayableChannelOrderSource, WindowedC
 function toContractTimestamp(value: string): string {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? value : parsed.toISOString();
+}
+
+/** 네이버는 결제와 관계없이 주문이 들어온 순간 재고를 뺀다(discussions/2546) — 아직 수집하지 않는 주문도 센다. */
+function marketStockLineOf(info: NaverProductOrderInfo): MarketStockLine {
+  return {
+    channelItemId: info.channelProductId,
+    unsettledQuantity: OUT_OF_CONTRACT_STATUSES.has(info.productOrderStatus)
+      ? 0
+      : (info.remainQuantity ?? info.quantity),
+    ...(info.parentProductId ? { parentProductId: info.parentProductId } : {}),
+  };
+}
+
+/** 결제완료인데 아직 발주확인되지 않았고, 취소요청·선물 수락 대기가 아닌 상품주문. */
+function needsConfirmation(info: NaverProductOrderInfo): boolean {
+  if (info.productOrderStatus !== 'PAYED' || info.placeOrderStatus === 'OK') return false;
+  if (info.awaitingGiftAcceptance) return false;
+  return !info.claimStatus || !CANCEL_IN_FLIGHT_CLAIMS.has(info.claimStatus);
+}
+
+/** 같은 묶음배송이면 상품주문마다 같은 배송비가 반복된다 — 번호마다 한 번만 센다. 번호가 없으면 줄마다 센다. */
+function shippingFeeOf(infos: NaverProductOrderInfo[]): number {
+  const feeByPackage = new Map<string, number>();
+  for (const info of infos) {
+    const key = info.packageNumber ?? info.productOrderId;
+    feeByPackage.set(key, Math.max(feeByPackage.get(key) ?? 0, info.shippingFee));
+  }
+  return [...feeByPackage.values()].reduce((sum, fee) => sum + fee, 0);
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

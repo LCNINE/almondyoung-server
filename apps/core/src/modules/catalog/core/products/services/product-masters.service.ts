@@ -49,8 +49,11 @@ import { PricingCalculatorService } from '../../pricing/pricing-calculator.servi
 import { VariantPriceCacheService } from '../../pricing/variant-price-cache.service';
 import { v7 as uuidv7 } from 'uuid';
 import { deleteEntitiesIfUnmapped } from '../../version-isolation/delete-if-unmapped';
+import { deleteOrphanVariants } from '../../version-isolation/delete-orphan-variants';
 import { diffFields, recordProductAudit } from './product-audit-log';
+import { assertNewOptionNames, readOptionNames } from './option-names';
 import { lockProductMasters } from './product-master-lock';
+import { DraftOwnedByOtherError, isOwnedByOther } from './draft-owner';
 import {
   SkuLinkFilter,
   SkuLinkRow,
@@ -242,6 +245,7 @@ export class ProductMastersService {
         draftOwnerId: ownerId,
         createdBy: ownerId,
         status: 'draft' as const,
+        descriptionLayout: 'photo' as const,
       };
 
       const [version] = await tx.insert(productMasterVersions).values(versionData).returning();
@@ -953,16 +957,25 @@ export class ProductMastersService {
     data: UpdateProductMasterVersion,
     userId: string,
     tx?: DbTransaction,
+    options: { ownerOnly?: boolean } = {},
   ): Promise<ProductMasterVersion> {
     if (!versionId) {
       throw new BadRequestException('Version ID is required');
     }
 
     return this.db.run(async (tx) => {
+      const initial = await this.getVersionById(versionId, {}, tx);
+
+      await lockProductMasters(tx, [initial.masterId]);
+
       const existingVersion = await this.getVersionById(versionId, {}, tx);
 
       if (existingVersion.status !== 'draft') {
         throw new BadRequestException('Only draft versions can be modified');
+      }
+
+      if (options.ownerOnly && isOwnedByOther(existingVersion.draftOwnerId, userId)) {
+        throw new DraftOwnedByOtherError();
       }
 
       // 기본 필드 수정
@@ -1465,11 +1478,25 @@ export class ProductMastersService {
    */
   async hardDelete(id: string, userId: string, tx?: DbTransaction): Promise<{ deleted: boolean }> {
     return await this.db.run(async (tx) => {
-      // Check if product exists
+      const [initial] = await tx
+        .select({ masterId: productMasterVersions.masterId, status: productMasterVersions.status })
+        .from(productMasterVersions)
+        .where(eq(productMasterVersions.id, id));
+
+      if (!initial) {
+        throw new NotFoundException(`Product with ID ${id} not found`);
+      }
+
+      await lockProductMasters(tx, [initial.masterId]);
+
       const [product] = await tx.select().from(productMasterVersions).where(eq(productMasterVersions.id, id));
 
       if (!product) {
         throw new NotFoundException(`Product with ID ${id} not found`);
+      }
+
+      if (product.status !== initial.status) {
+        throw new ConflictError('그사이 버전의 상태가 바뀌어 지우지 않았습니다. 다시 확인해 주세요.');
       }
 
       await recordProductAudit(tx, { masterId: product.masterId, versionId: id, action: 'hard_deleted', userId });
@@ -1537,6 +1564,10 @@ export class ProductMastersService {
   ): Promise<boolean> {
     let structureChanged = false;
     const locale = 'ko-KR';
+
+    if (optionDiff.add?.length || optionDiff.addValues?.length) {
+      assertNewOptionNames(optionDiff, await readOptionNames(tx, masterId, versionId, locale));
+    }
 
     // 1. add: 새 옵션 그룹 추가
     if (optionDiff.add && optionDiff.add.length > 0) {
@@ -1759,7 +1790,7 @@ export class ProductMastersService {
       const removedVariantIds = existingVariantIds.filter((id) => !newVariantIds.includes(id));
 
       if (removedVariantIds.length > 0) {
-        await this._cleanupOrphanedVariants(master.masterId, versionId, removedVariantIds, tx);
+        await this._cleanupOrphanedVariants(removedVariantIds, tx);
       }
 
       this.logger.log(
@@ -1787,16 +1818,11 @@ export class ProductMastersService {
 
       // 3. 부모 버전에서 기존 variant 조회
       const parentVersionVariants = await this._getParentVersionVariants(master.masterId, versionId, tx);
+      const currentVersionVariants = await this._getVersionVariants(master.masterId, versionId, tx);
+      const inheritableVariants = [...currentVersionVariants, ...parentVersionVariants];
 
       // 4. 기존 매핑 조회 (삭제 전에 저장)
-      const existingMappings = await tx
-        .select({ variantId: productMasterVariants.variantId })
-        .from(productMasterVariants)
-        .where(
-          and(eq(productMasterVariants.masterId, master.masterId), eq(productMasterVariants.versionId, versionId)),
-        );
-
-      const existingVariantIds = existingMappings.map((m) => m.variantId);
+      const existingVariantIds = currentVersionVariants.map((variant) => variant.variantId);
 
       // 5. 기존 매핑 삭제
       await tx
@@ -1811,7 +1837,7 @@ export class ProductMastersService {
       const newVariantIds: string[] = [];
 
       for (const combination of newCombinations) {
-        const matchingVariant = this._findMatchingVariant(parentVersionVariants, combination);
+        const matchingVariant = this._findMatchingVariant(inheritableVariants, combination);
 
         if (matchingVariant) {
           // 승계: 기존 variant 매핑 복사
@@ -1863,7 +1889,7 @@ export class ProductMastersService {
       const removedVariantIds = existingVariantIds.filter((id) => !newVariantIds.includes(id));
 
       if (removedVariantIds.length > 0) {
-        await this._cleanupOrphanedVariants(master.masterId, versionId, removedVariantIds, tx);
+        await this._cleanupOrphanedVariants(removedVariantIds, tx);
       }
 
       this.logger.log(
@@ -1962,28 +1988,53 @@ export class ProductMastersService {
       return [];
     }
 
-    // 부모 버전의 variant 매핑 조회
-    const variantMappings = await tx
-      .select()
-      .from(productMasterVariants)
-      .where(and(eq(productMasterVariants.masterId, masterId), eq(productMasterVariants.versionId, parentVersion.id)));
-
-    const result: Array<{ variantId: string; optionValueIds: string[] }> = [];
-    for (const mapping of variantMappings) {
-      const optionValues = await tx
-        .select({ optionValueId: variantOptionValues.optionValueId })
-        .from(variantOptionValues)
-        .where(eq(variantOptionValues.variantId, mapping.variantId));
-
-      result.push({
-        variantId: mapping.variantId,
-        optionValueIds: optionValues.map((ov) => ov.optionValueId),
-      });
-    }
+    const result = await this._getVersionVariants(masterId, parentVersion.id, tx);
 
     this.logger.debug(`Found ${result.length} variants in parent version ${parentVersion.version}`);
 
     return result;
+  }
+
+  private async _getVersionVariants(
+    masterId: string,
+    versionId: string,
+    tx: DbTransaction,
+  ): Promise<Array<{ variantId: string; optionValueIds: string[] }>> {
+    const variantMappings = await tx
+      .select({ variantId: productMasterVariants.variantId })
+      .from(productMasterVariants)
+      .where(and(eq(productMasterVariants.masterId, masterId), eq(productMasterVariants.versionId, versionId)));
+
+    if (variantMappings.length === 0) {
+      return [];
+    }
+
+    const optionValues = await tx
+      .select({ variantId: variantOptionValues.variantId, optionValueId: variantOptionValues.optionValueId })
+      .from(variantOptionValues)
+      .where(
+        inArray(
+          variantOptionValues.variantId,
+          variantMappings.map((mapping) => mapping.variantId),
+        ),
+      );
+
+    const optionValueIdsByVariant = new Map<string, string[]>();
+
+    for (const { variantId, optionValueId } of optionValues) {
+      const optionValueIds = optionValueIdsByVariant.get(variantId);
+
+      if (optionValueIds) {
+        optionValueIds.push(optionValueId);
+      } else {
+        optionValueIdsByVariant.set(variantId, [optionValueId]);
+      }
+    }
+
+    return variantMappings.map(({ variantId }) => ({
+      variantId,
+      optionValueIds: optionValueIdsByVariant.get(variantId) ?? [],
+    }));
   }
 
   /**
@@ -2011,58 +2062,12 @@ export class ProductMastersService {
    * - 오직 하나의 draft 버전에만 참조되던 variant가 제거될 때 엔티티 삭제
    * - Active/inactive 버전이 참조하거나, 여러 버전이 참조하면 삭제 불가
    */
-  private async _cleanupOrphanedVariants(
-    masterId: string,
-    versionId: string,
-    removedVariantIds: string[],
-    tx: DbTransaction,
-  ): Promise<void> {
-    if (removedVariantIds.length === 0) {
-      return;
-    }
+  private async _cleanupOrphanedVariants(removedVariantIds: string[], tx: DbTransaction): Promise<void> {
+    const deleted = await deleteOrphanVariants(tx, removedVariantIds);
 
-    let deletedCount = 0;
-
-    for (const variantId of removedVariantIds) {
-      // 1. 이 variant를 참조하는 모든 버전 매핑 조회
-      const allMappings = await tx
-        .select({
-          versionId: productMasterVariants.versionId,
-          status: productMasterVersions.status,
-        })
-        .from(productMasterVariants)
-        .innerJoin(
-          productMasterVersions,
-          and(
-            eq(productMasterVariants.masterId, productMasterVersions.masterId),
-            eq(productMasterVariants.versionId, productMasterVersions.id),
-          ),
-        )
-        .where(and(eq(productMasterVariants.masterId, masterId), eq(productMasterVariants.variantId, variantId)));
-
-      // 2. 삭제 조건 검증
-      const canDelete =
-        allMappings.length === 0 ||
-        (allMappings.length === 1 && allMappings[0].status === 'draft' && allMappings[0].versionId === versionId);
-
-      if (canDelete) {
-        // 3. Variant 엔티티 삭제
-        await tx.delete(productVariants).where(eq(productVariants.id, variantId));
-
-        deletedCount++;
-        this.logger.log(
-          `Deleted orphaned variant entity: ${variantId} (only referenced by current draft v${versionId})`,
-        );
-      } else {
-        this.logger.debug(
-          `Kept variant entity: ${variantId} (referenced by ${allMappings.length} version(s): ${allMappings.map((m) => `v${m.versionId}(${m.status})`).join(', ')})`,
-        );
-      }
-    }
-
-    if (deletedCount > 0) {
+    if (deleted.length > 0) {
       this.logger.log(
-        `Cleaned up ${deletedCount} orphaned variant entities out of ${removedVariantIds.length} candidates`,
+        `Cleaned up ${deleted.length} orphaned variant entities out of ${removedVariantIds.length} candidates`,
       );
     }
   }

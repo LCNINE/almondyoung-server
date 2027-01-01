@@ -1,3 +1,4 @@
+import { register } from 'prom-client';
 import { CarrierGatewayRegistry } from './carrier/carrier-gateway.registry';
 import { buildCarrierGatewayRegistry, buildHanjinConfig } from './carrier/hanjin/carrier-gateway.factory';
 import { DemoCarrierGateway, type DemoCarrierStore } from './carrier/demo/demo-carrier.gateway';
@@ -28,6 +29,9 @@ const describeIfDb = process.env.DATABASE_URL ? describe : describe.skip;
 describeIfDb('WaybillModule DI', () => {
   jest.setTimeout(60_000);
 
+  // 지표는 프로세스 전역에 등록된다. 앱을 두 번 띄우므로 사이에 비운다
+  beforeEach(() => register.clear());
+
   it('resolves WaybillService', async () => {
     process.env.AUTH_SECRET = process.env.AUTH_SECRET ?? 'waybill-module-spec-test-secret';
 
@@ -35,6 +39,7 @@ describeIfDb('WaybillModule DI', () => {
     const { ConfigModule } = await import('@nestjs/config');
     const { DbModule } = await import('@app/db');
     const { AuthorizationModule } = await import('@app/authorization');
+    const { appRootStubs } = await import('../../../platform/testing/app-root-stubs');
     const { mergedSchema } = await import('../../../platform/database/merged-schema');
     const { WaybillModule } = await import('./waybill.module');
     const { WaybillService } = await import('./waybill.service');
@@ -53,6 +58,7 @@ describeIfDb('WaybillModule DI', () => {
           schema: mergedSchema,
         }),
         AuthorizationModule.forAuthOnly(),
+        appRootStubs(),
         WaybillModule,
       ],
     }).compile();
@@ -68,6 +74,7 @@ describeIfDb('WaybillModule DI', () => {
     const { ConfigModule } = await import('@nestjs/config');
     const { DbModule } = await import('@app/db');
     const { AuthorizationModule } = await import('@app/authorization');
+    const { appRootStubs } = await import('../../../platform/testing/app-root-stubs');
     const { mergedSchema } = await import('../../../platform/database/merged-schema');
     const { WaybillModule } = await import('./waybill.module');
     const { HANJIN_CONFIG } = await import('./waybill.tokens');
@@ -93,6 +100,7 @@ describeIfDb('WaybillModule DI', () => {
           schema: mergedSchema,
         }),
         AuthorizationModule.forAuthOnly(),
+        appRootStubs(),
         ConsumerModule,
       ],
     }).compile();

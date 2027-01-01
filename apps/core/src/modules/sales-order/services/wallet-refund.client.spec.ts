@@ -218,7 +218,15 @@ describe('WalletRefundClient.listRefundsByIntent — 수동 송금 여부(#1016 
       },
     ]);
     const list = await new WalletRefundClient().listRefundsByIntent('intent-1');
-    expect(list).toEqual([{ id: 'r1', status: 'PENDING', execution: 'MANUAL', amount: 1000 }]);
+    expect(list).toEqual([
+      {
+        id: 'r1',
+        status: 'PENDING',
+        execution: 'MANUAL',
+        amount: 1000,
+        createdAt: '2026-10-12T00:00:00.000Z',
+      },
+    ]);
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0];
     expect(url).toBe('http://wallet/v1/payment-intents/intent-1/refunds');
     expect(init.headers.Authorization).toBe('Bearer test-key');
@@ -268,5 +276,42 @@ describe('WalletRefundClient — 환불 종류(kind)', () => {
     await new WalletRefundClient().refundByIntent('intent-1', 1000, { correlationId: 'c1' });
     const [, init] = (global.fetch as jest.Mock).mock.calls[0] as [string, { body: string }];
     expect(JSON.parse(init.body)).not.toHaveProperty('kind');
+  });
+});
+
+describe('WalletRefundClient.refundWaitState', () => {
+  const oldEnv = process.env;
+  const since = new Date('2026-01-02T00:00:00Z');
+  const refund = (status: string, createdAt?: string) => ({
+    id: `${status}-${createdAt ?? ''}`,
+    status,
+    execution: 'AUTO',
+    amount: 1000,
+    createdAt,
+  });
+
+  beforeEach(() => {
+    process.env = { ...oldEnv, WALLET_BASE_URL: 'http://wallet', WALLET_API_KEY: 'test-key' };
+  });
+
+  afterEach(() => {
+    process.env = oldEnv;
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    ['새 환불이 없으면 보내지 않음', [], 'not_sent'],
+    ['전에 실패한 환불만 있으면 보내지 않음', [refund('FAILED', '2026-01-01T00:00:00Z')], 'not_sent'],
+    ['뒤에 보낸 환불이 실패', [refund('FAILED', '2026-01-02T00:01:00Z')], 'failed'],
+    ['만든 시각을 모르면 보낸 것으로 본다', [refund('FAILED')], 'failed'],
+    ['처리 중', [refund('PENDING', '2026-01-02T00:01:00Z')], 'pending'],
+  ])('%s', async (_label, refunds, expected) => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(refunds) });
+    await expect(new WalletRefundClient().refundWaitState('intent', since)).resolves.toBe(expected);
+  });
+
+  it('읽지 못하면 모름', async () => {
+    global.fetch = jest.fn().mockRejectedValue(new Error('timeout'));
+    await expect(new WalletRefundClient().refundWaitState('intent', since)).resolves.toBe('unknown');
   });
 });

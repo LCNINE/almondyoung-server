@@ -155,6 +155,7 @@ async function capture(browser, width) {
   const forbiddenWritePaths = [];
   const readOnlySearches = [];
   const readOnlyWorkViews = [];
+  const readOnlyCaseCounts = [];
 
   try {
     page.on('pageerror', (error) =>
@@ -208,7 +209,15 @@ async function capture(browser, width) {
       const readOnlyWorkView =
         request.method() === 'POST' &&
         url.pathname === '/api/proxy/api/sales-orders/work-view';
-      if (request.method() !== 'GET' && !readOnlySearch && !readOnlyWorkView) {
+      const readOnlyCaseCount =
+        request.method() === 'POST' &&
+        url.pathname === '/api/proxy/api/sales-orders/cs-case-counts';
+      if (
+        request.method() !== 'GET' &&
+        !readOnlySearch &&
+        !readOnlyWorkView &&
+        !readOnlyCaseCount
+      ) {
         forbiddenWrites += 1;
         forbiddenWritePaths.push(
           `${request.method()} ${url.pathname.slice(0, 160)}`
@@ -241,6 +250,36 @@ async function capture(browser, width) {
           });
         case '/api/proxy/api/sales-orders/so-mock-1':
           return json(order);
+        case '/api/proxy/api/sales-orders/so-mock-1/related':
+          return json({
+            items: [
+              {
+                salesOrderId: 'so-mock-2',
+                displayOrderNo: 'MOCK-1002',
+                channelOrderId: 'MOCK-1002',
+                salesChannel: 'medusa',
+                orderedAt: '2026-12-20T03:00:00.123456Z',
+                totalAmount: 12000,
+                phase: 'shipping',
+                sameAddress: true,
+                matchedBy: 'customer',
+              },
+              {
+                salesOrderId: 'so-mock-3',
+                displayOrderNo: null,
+                channelOrderId:
+                  'MOCK-LONG-CHANNEL-ORDER-NO-20261219-0000000001',
+                salesChannel: 'naver',
+                orderedAt: '2026-12-19T03:00:00.000000Z',
+                totalAmount: null,
+                phase: 'preparing',
+                sameAddress: false,
+                matchedBy: 'phone',
+              },
+            ],
+            nextCursor: null,
+            phoneMatchUnavailable: null,
+          });
         case '/api/proxy/api/order-edits/so-mock-1/readiness':
           return json({
             salesOrderId: 'so-mock-1',
@@ -290,7 +329,7 @@ async function capture(browser, width) {
               body.keywordType === 'orderNo' &&
               body.secondaryKeyword === '모의 상품' &&
               body.secondaryKeywordType === 'product');
-          if (!readOnlySearch || !expected) {
+          if (!readOnlySearch || !expected || body.include !== 'work') {
             unexpected.push('invalid read-only order search');
           }
           readOnlySearches.push(
@@ -304,10 +343,68 @@ async function capture(browser, width) {
             page: 1,
             limit: 20,
             totalPages: 1,
+            works: [
+              {
+                salesOrderId: 'so-mock-1',
+                boxes: [
+                  {
+                    shipmentId: 'HIDDEN_BOX_ID_1',
+                    status: 'shipped',
+                    shippedAt: '2026-12-09T00:00:00.000Z',
+                    waybill: {
+                      trackingNo: 'MOCK-CURRENT-WAYBILL',
+                      status: 'used',
+                    },
+                  },
+                  {
+                    shipmentId: 'HIDDEN_BOX_ID_2',
+                    status: 'planned',
+                    shippedAt: null,
+                    waybill: null,
+                  },
+                ],
+                uploadedWaybills: [
+                  { id: 'upload-1', trackingNo: 'MOCK-UPLOADED-WAYBILL' },
+                ],
+                csRecords: [],
+              },
+            ],
           });
+        }
+        case '/api/proxy/api/sales-orders/cs-case-counts': {
+          const body = request.postDataJSON();
+          if (
+            !readOnlyCaseCount ||
+            JSON.stringify(body.salesOrderIds) !== '["so-mock-1"]'
+          ) {
+            unexpected.push('invalid read-only CS case counts');
+          }
+          readOnlyCaseCounts.push('so-mock-1');
+          return json({ counts: { 'so-mock-1': 2 } });
         }
         case '/api/proxy/api/sales-orders/work-view': {
           const body = request.postDataJSON();
+          // 같은 고객의 다른 주문 가운데 준비중인 것만 따로 읽는다
+          if (JSON.stringify(body.salesOrderIds) === '["so-mock-3"]') {
+            readOnlyWorkViews.push('so-mock-3');
+            return json({
+              orders: [
+                {
+                  salesOrderId: 'so-mock-3',
+                  lines: [],
+                  boxes: [],
+                  csRecords: [],
+                  uploadedWaybills: [
+                    {
+                      trackingNo: 'MOCK-RELATED-WAYBILL',
+                      carrier: 'HANJIN',
+                      trackingUrl: null,
+                    },
+                  ],
+                },
+              ],
+            });
+          }
           if (JSON.stringify(body.salesOrderIds) !== '["so-mock-1"]') {
             unexpected.push('invalid read-only work view');
           }
@@ -321,6 +418,16 @@ async function capture(browser, width) {
                     shipmentId: 'HIDDEN_BOX_ID_1',
                     status: 'shipped',
                     otherOrders: true,
+                    supplierBox: false,
+                    shipHoldUntil: null,
+                    lines: [
+                      {
+                        shipmentLineId: 'HIDDEN_BOX_LINE_ID_1',
+                        qty: 1,
+                        reservedQty: 0,
+                        allocationTier: null,
+                      },
+                    ],
                     waybill: {
                       trackingNo: 'MOCK-CURRENT-WAYBILL',
                       carrier: 'HANJIN',
@@ -331,6 +438,16 @@ async function capture(browser, width) {
                     shipmentId: 'HIDDEN_BOX_ID_2',
                     status: 'planned',
                     otherOrders: false,
+                    supplierBox: false,
+                    shipHoldUntil: null,
+                    lines: [
+                      {
+                        shipmentLineId: 'HIDDEN_BOX_LINE_ID_2',
+                        qty: 2,
+                        reservedQty: 1,
+                        allocationTier: null,
+                      },
+                    ],
                     waybill: {
                       trackingNo: 'MOCK-VOID-WAYBILL',
                       carrier: 'CJ',
@@ -352,6 +469,25 @@ async function capture(browser, width) {
             ],
           });
         }
+        case '/api/proxy/api/waybill-print-requests/latest':
+          if (
+            url.searchParams.get('shipmentIds') !==
+            'HIDDEN_BOX_ID_1,HIDDEN_BOX_ID_2'
+          ) {
+            unexpected.push('invalid print request read');
+          }
+          return json([
+            {
+              id: 'HIDDEN_PRINT_REQUEST_ID',
+              shipmentId: 'HIDDEN_BOX_ID_1',
+              trackingNo: 'MOCK-CURRENT-WAYBILL',
+              requestedAt: '2026-12-09T01:00:00.000Z',
+              attempts: 0,
+              lastAttemptAt: null,
+              outcome: null,
+              closedAt: null,
+            },
+          ]);
         case '/api/proxy/api/sales-orders/stats':
           return json({
             todayCount: 0,
@@ -363,8 +499,47 @@ async function capture(browser, width) {
             outboundComplete: 0,
           });
         case '/api/proxy/api/cs-cases':
-        case '/api/proxy/api/order-contacts/orders/so-mock-1':
           return json([]);
+        case '/api/proxy/api/cs-cases/search':
+          return json({
+            data: [
+              {
+                id: 'case-mock-1',
+                status: 'open',
+                subject: '모의 상담',
+                contactReason: null,
+                createdAt: '2026-12-09T01:00:00.000Z',
+                createdBy: null,
+                linkedOrders: [{ id: 'so-mock-1', orderNo: 'MOCK-1001' }],
+              },
+            ],
+            total: 1,
+            nextCursor: null,
+            createdByOptions: [],
+            orderLinksAvailable: true,
+          });
+        case '/api/proxy/api/cs-cases/case-mock-1':
+          return json({
+            id: 'case-mock-1',
+            status: 'open',
+            subject: '모의 상담',
+            description: null,
+            priority: 'normal',
+            contactReason: null,
+          });
+        case '/api/proxy/api/order-contacts/orders/so-mock-1':
+          return json({
+            items: [
+              {
+                id: 'contact-mock-1',
+                outcome: 'reached',
+                authorId: 'mock-user',
+                createdAt: '2026-12-09T02:00:00.000Z',
+                followUpOn: null,
+                body: '모의 연락 한 건',
+              },
+            ],
+          });
         default:
           unexpected.push(`unmocked ${url.pathname}`);
           return route.fulfill({
@@ -399,8 +574,15 @@ async function capture(browser, width) {
     const jump = page.getByRole('button', { name: '선택 상품으로 이동' });
     await jump.waitFor({ timeout: 60_000 });
     await page
-      .getByRole('list', { name: '주문 처리 기록 목록' })
+      .getByRole('list', { name: '이 주문의 기록 목록' })
       .waitFor({ timeout: 30_000 });
+    if (granted) {
+      await page.getByText('모의 연락 한 건').waitFor({ timeout: 30_000 });
+      await page
+        .getByLabel('전체 CS 기록')
+        .getByRole('link', { name: '모의 상담' })
+        .waitFor({ timeout: 30_000 });
+    }
     await jump.focus();
     await page.keyboard.press('Enter');
     const focusedRow = await page.evaluate(
@@ -441,6 +623,54 @@ async function capture(browser, width) {
         .getByRole('button', { name: '찾기' })
         .click(),
     ]);
+
+    const searchLayout = await page.evaluate(() => {
+      const form = document.querySelector('#cs-order-search form');
+      const controls = [
+        form?.querySelector('[name="keywordType"]'),
+        form?.querySelector('[name="keyword"]'),
+        form?.querySelector('button[type="submit"]'),
+        ...Array.from(
+          form?.querySelectorAll('button[type="button"]') ?? []
+        ).filter((button) =>
+          ['오늘', '어제', '일주일', '최근 30일', '기간 해제'].includes(
+            button.textContent?.trim() ?? ''
+          )
+        ),
+      ];
+      const bottoms = controls.map((control) =>
+        Math.round(control?.getBoundingClientRect().bottom ?? -1)
+      );
+      const firstResult = document.querySelector('#cs-order-search-results li');
+
+      return {
+        rows: new Set(bottoms).size,
+        firstResultTop: firstResult?.getBoundingClientRect().top ?? null,
+      };
+    });
+    if ((width >= 1366 && searchLayout.rows !== 1) || searchLayout.rows > 2)
+      throw new Error(`CS search row wraps at ${width}px`);
+
+    await page.getByRole('button', { name: '조건 더보기' }).click();
+    const advancedBounds = await page.evaluate(() => {
+      const panel = document.getElementById('cs-search-advanced');
+      const checkbox = panel?.querySelector('input[name="secondaryEnabled"]');
+      const panelRect = panel?.getBoundingClientRect();
+      const checkRect = checkbox?.getBoundingClientRect();
+
+      return {
+        panelInside:
+          Boolean(panelRect) &&
+          panelRect.left >= 0 &&
+          panelRect.right <= innerWidth,
+        checkInside:
+          Boolean(checkRect) &&
+          checkRect.left >= 0 &&
+          checkRect.right <= innerWidth,
+      };
+    });
+    if (!advancedBounds.panelInside || !advancedBounds.checkInside)
+      throw new Error(`CS advanced search is clipped at ${width}px`);
 
     await page.getByRole('checkbox', { name: '자세히 찾기' }).check();
     await page
@@ -498,65 +728,89 @@ async function capture(browser, width) {
           true
     );
 
-    const metrics = await page.evaluate((sentinel) => {
-      const search = document.querySelector('[aria-label="주문 검색과 결과"]');
-      const row = document.getElementById('cs-selected-order-line');
-      const text = document.body.innerText;
-      const overflowElements = Array.from(document.body.querySelectorAll('*'))
-        .filter((element) => {
-          const rect = element.getBoundingClientRect();
-          return rect.right > innerWidth + 1 && rect.width > 0;
-        })
-        .slice(0, 20)
-        .map((element) => ({
-          tag: element.tagName.toLowerCase(),
-          id: element.id || null,
-          right: Math.round(element.getBoundingClientRect().right),
-          width: Math.round(element.getBoundingClientRect().width),
-        }));
-      return {
-        overflow: document.documentElement.scrollWidth > innerWidth + 1,
-        overflowElements,
-        searchWidth: search?.getBoundingClientRect().width ?? null,
-        secondaryVisible:
-          document.querySelector('input[name="secondaryEnabled"]')?.checked ===
-            true &&
-          document.querySelector('input[name="secondaryKeyword"]') !== null,
-        selectedRowPresent: row !== null,
-        workRecordVisible:
-          text.includes('주문 처리 기록') && text.includes('01.일반상담'),
-        workInternalsHidden:
-          !text.includes('HIDDEN_WORK_KEY') &&
-          !text.includes('HIDDEN_ACTOR_ID') &&
-          !text.includes('HIDDEN_WORK_NOTE'),
-        boxWaybillVisible:
-          text.includes('상자별 송장') &&
-          text.includes('MOCK-CURRENT-WAYBILL') &&
-          text.includes('현재 송장 없음'),
-        boxWaybillInternalsHidden:
-          !text.includes('HIDDEN_BOX_ID_1') &&
-          !text.includes('HIDDEN_BOX_ID_2') &&
-          !text.includes('MOCK-VOID-WAYBILL'),
-        addressHidden: !text.includes(sentinel),
-        formatWarning: text.includes('배송지 형식 확인 필요'),
-        recentVisible:
-          document.querySelector('[aria-label="최근 CS 사례"]') !== null,
-        contactInputVisible:
-          document.querySelector('input[aria-label="연락 내용"]') !== null,
-        cancelPreviewVisible:
-          document.querySelector('[aria-label="상품 취소 작업"] form') !== null,
-        recipientPreviewVisible:
-          document.querySelector(
-            '[aria-label="받는 분·주소 변경 작업"] form'
-          ) !== null,
-        compositionPreviewVisible:
-          document.querySelector('[aria-label="상품 바꾸기 작업"] form') !==
-          null,
-        sendExtraPreviewVisible:
-          document.querySelector('[aria-label="보낼 것 더하기 작업"] form') !==
-          null,
-      };
-    }, hiddenAddress);
+    const metrics = await page.evaluate(
+      ({ sentinel, granted }) => {
+        const search = document.querySelector(
+          '[aria-label="주문 검색과 결과"]'
+        );
+        const row = document.getElementById('cs-selected-order-line');
+        const text = document.body.innerText;
+        const overflowElements = Array.from(document.body.querySelectorAll('*'))
+          .filter((element) => {
+            const rect = element.getBoundingClientRect();
+            return rect.right > innerWidth + 1 && rect.width > 0;
+          })
+          .slice(0, 20)
+          .map((element) => ({
+            tag: element.tagName.toLowerCase(),
+            id: element.id || null,
+            right: Math.round(element.getBoundingClientRect().right),
+            width: Math.round(element.getBoundingClientRect().width),
+          }));
+        return {
+          overflow: document.documentElement.scrollWidth > innerWidth + 1,
+          overflowElements,
+          searchWidth: search?.getBoundingClientRect().width ?? null,
+          secondaryVisible:
+            document.querySelector('input[name="secondaryEnabled"]')
+              ?.checked === true &&
+            document.querySelector('input[name="secondaryKeyword"]') !== null,
+          selectedRowPresent: row !== null,
+          workRecordVisible:
+            document
+              .querySelector('[aria-label="이 주문의 기록 목록"]')
+              ?.textContent?.includes('01.일반상담') === true,
+          workInternalsHidden:
+            !text.includes('HIDDEN_WORK_KEY') &&
+            !text.includes('HIDDEN_ACTOR_ID') &&
+            !text.includes('HIDDEN_WORK_NOTE'),
+          relatedOrdersVisible:
+            text.includes('회원이 같음 · 같은 배송지') &&
+            text.includes('주문자 연락처가 같음') &&
+            text.includes('셀메이트로 나감 · 송장 1건'),
+          boxWaybillVisible:
+            text.includes('상자별 송장') &&
+            text.includes('MOCK-CURRENT-WAYBILL') &&
+            text.includes('현재 송장 없음'),
+          printRequestVisible:
+            text.includes('아직 창고에서 누르지 않았어요') &&
+            text.includes('요청 거두기') === granted,
+          boxWaybillInternalsHidden:
+            !text.includes('HIDDEN_PRINT_REQUEST_ID') &&
+            !text.includes('HIDDEN_BOX_ID_1') &&
+            !text.includes('HIDDEN_BOX_ID_2') &&
+            !text.includes('MOCK-VOID-WAYBILL'),
+          searchWorkVisible:
+            text.includes('상자 2 · 계획 확정') &&
+            text.includes('MOCK-UPLOADED-WAYBILL') &&
+            text.includes('발송일은 셀메이트에서 확인'),
+          searchCaseCountVisible: granted
+            ? text.includes('CS 2건')
+            : text.includes('CS 건수 · 필요한 권한: CS 문의 조회'),
+          addressHidden: !text.includes(sentinel),
+          formatWarning: text.includes('배송지 형식 확인 필요'),
+          caseFeedVisible:
+            document.querySelector('[aria-label="전체 CS 기록"]') !== null,
+          contactInputVisible:
+            document.querySelector('input[aria-label="연락 내용"]') !== null,
+          cancelPreviewVisible:
+            document.querySelector('[aria-label="상품 취소 작업"] form') !==
+            null,
+          recipientPreviewVisible:
+            document.querySelector(
+              '[aria-label="받는 분·주소 변경 작업"] form'
+            ) !== null,
+          compositionPreviewVisible:
+            document.querySelector('[aria-label="상품 바꾸기 작업"] form') !==
+            null,
+          sendExtraPreviewVisible:
+            document.querySelector(
+              '[aria-label="보낼 것 더하기 작업"] form'
+            ) !== null,
+        };
+      },
+      { sentinel: hiddenAddress, granted }
+    );
 
     const shellWarnings = consoleErrors.filter(knownShellIdWarning);
     const blockingConsoleErrors = consoleErrors.filter(
@@ -570,6 +824,8 @@ async function capture(browser, width) {
       resultReturnFocused,
       resultReturnVisible,
       searchStatePreserved,
+      searchLayout,
+      advancedBounds,
       ...metrics,
       unexpected,
       knownShellWarnings: shellWarnings.length,
@@ -578,6 +834,7 @@ async function capture(browser, width) {
       forbiddenWritePaths,
       readOnlySearches,
       readOnlyWorkViews,
+      readOnlyCaseCounts,
     };
     fs.writeFileSync(
       path.join(output, `cs-${width}.json`),
@@ -602,11 +859,15 @@ async function capture(browser, width) {
       !metrics.secondaryVisible ||
       !metrics.workRecordVisible ||
       !metrics.workInternalsHidden ||
+      !metrics.relatedOrdersVisible ||
       !metrics.boxWaybillVisible ||
+      !metrics.printRequestVisible ||
       !metrics.boxWaybillInternalsHidden ||
+      !metrics.searchWorkVisible ||
+      !metrics.searchCaseCountVisible ||
       !metrics.addressHidden ||
       !metrics.formatWarning ||
-      metrics.recentVisible !== granted ||
+      metrics.caseFeedVisible !== granted ||
       metrics.contactInputVisible !== granted ||
       metrics.cancelPreviewVisible !== granted ||
       metrics.recipientPreviewVisible !== granted ||
@@ -616,12 +877,22 @@ async function capture(browser, width) {
       blockingConsoleErrors.length > 0 ||
       forbiddenWrites > 0 ||
       readOnlySearches.join(',') !== 'all,trackingNo,orderNo+product' ||
-      readOnlyWorkViews.join(',') !== 'so-mock-1' ||
+      [...readOnlyWorkViews].sort().join(',') !== 'so-mock-1,so-mock-3' ||
+      (granted && readOnlyCaseCounts.length === 0) ||
+      (!granted && readOnlyCaseCounts.length > 0) ||
       page.url().includes('SIMPLE-TRACK-1') ||
       page.url().includes('MOCK-1001')
     ) {
       throw new Error(`synthetic CS visual check failed at ${width}px`);
     }
+  } catch (error) {
+    await page
+      .screenshot({
+        path: path.join(output, `cs-${width}-failure.png`),
+        fullPage: true,
+      })
+      .catch(() => {});
+    throw error;
   } finally {
     await context.close();
   }
@@ -658,7 +929,10 @@ async function main() {
   let browser;
   try {
     await ready(server, spawnError);
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({
+      headless: true,
+      executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    });
     for (const width of widths) await capture(browser, width);
   } finally {
     await browser?.close();

@@ -934,6 +934,16 @@ export const useOrderStepRemaining = (
     enabled: options.enabled,
   });
 
+/** 주문 하나의 모자란 상품·입고 예정 */
+export function useOrderShortage(salesOrderId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: orderQueryKeys.progressShortage(salesOrderId),
+    queryFn: () => orders.progress.shortage(salesOrderId),
+    enabled,
+    staleTime: 0,
+  });
+}
+
 /** 정체 보드 단계별 목록. 키에 undefined 를 넣지 않는다 — 빈 문자열/false 로 고정(무효화가 조용히 빗나가지 않게). */
 export function useOrderProgressOrders(params: {
   stage: string;

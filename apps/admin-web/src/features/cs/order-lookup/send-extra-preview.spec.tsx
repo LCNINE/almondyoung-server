@@ -309,3 +309,53 @@ it('응답 유실 뒤 새 키를 잠그고 같은 키 결과만 조회한다', a
     kind: 'send_extra',
   });
 });
+
+it('다시 보낼 줄과 고른 줄에 옵션을 함께 보여 준다', () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SendExtraPreview
+        orderId={orderId}
+        lines={[
+          {
+            id: lineId,
+            productName: '브러시',
+            optionText: '빨강',
+            quantity: 2,
+          },
+        ]}
+        closed={false}
+      />
+    </QueryClientProvider>
+  );
+
+  expect(
+    screen.getByRole('option', { name: '브러시 · 빨강 · 주문 2개' })
+  ).not.toBeNull();
+  fireEvent.change(screen.getByLabelText('다시 보낼 주문 상품 줄'), {
+    target: { value: lineId },
+  });
+  expect(screen.getByText('브러시 · 빨강')).not.toBeNull();
+});
+
+it('옵션을 읽는 중에 고른 줄도 다 읽으면 옵션 이름으로 바뀐다', () => {
+  const client = new QueryClient();
+  const view = (optionText: string) => (
+    <QueryClientProvider client={client}>
+      <SendExtraPreview
+        orderId={orderId}
+        lines={[{ id: lineId, productName: '브러시', optionText, quantity: 2 }]}
+        closed={false}
+      />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view('옵션 확인 중'));
+  fireEvent.change(screen.getByLabelText('다시 보낼 주문 상품 줄'), {
+    target: { value: lineId },
+  });
+  expect(screen.getByText('브러시 · 옵션 확인 중')).not.toBeNull();
+
+  rerender(view('빨강'));
+
+  expect(screen.getByText('브러시 · 빨강')).not.toBeNull();
+  expect(screen.queryByText('브러시 · 옵션 확인 중')).toBeNull();
+});

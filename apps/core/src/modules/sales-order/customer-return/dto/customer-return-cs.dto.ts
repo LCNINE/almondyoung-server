@@ -21,7 +21,10 @@ export class CloseCustomerReturnMissingDto {
 
 /** 보류 정산 — 보류 차감(원)을 정해 정산을 연다. 0 이면 차감 없이(K8 PR6b N2) */
 export class SettleHeldCustomerReturnDto {
-  @ApiProperty({ minimum: 0, description: '보류 차감(원). 남은 돈보다 크면 Medusa 가 남은 만큼만 뺀다(N3)' })
+  @ApiProperty({
+    minimum: 0,
+    description: '보류 차감(원). 상품값을 넘으면 400. 택배비를 뺀 남은 돈보다 크면 Medusa 가 남은 만큼만 뺀다(N3)',
+  })
   @IsInt()
   @Min(0)
   deduction: number;

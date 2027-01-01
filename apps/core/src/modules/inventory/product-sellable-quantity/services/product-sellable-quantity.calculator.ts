@@ -95,6 +95,19 @@ export function calculateProductSellableQuantity(
     components,
   });
 
+  const hidden = (reason: ProductSellableQuantityReason) => {
+    const components = componentResults(input.components);
+    const countsStock = input.matching?.status === 'matched' && input.matching.strategy === 'variant';
+
+    return {
+      ...zero(reason, components),
+      stockBoundQuantity:
+        countsStock && components.length > 0
+          ? Math.min(...components.map((component) => component.componentSellableQuantity))
+          : 0,
+    };
+  };
+
   if (!input.activeVersion) {
     return zero('NOT_ACTIVE_VERSION');
   }
@@ -104,25 +117,16 @@ export function calculateProductSellableQuantity(
   }
 
   if (input.activeVersion.salesStartDate && input.activeVersion.salesStartDate > calculatedAt) {
-    return zero('SALES_NOT_STARTED');
+    return hidden('SALES_NOT_STARTED');
   }
 
   if (input.activeVersion.salesEndDate && input.activeVersion.salesEndDate < calculatedAt) {
-    return zero('SALES_ENDED');
+    return hidden('SALES_ENDED');
   }
 
   if (input.availabilityOverride === 'manual_out_of_stock') {
     // 판매 차단과 실제 재고량을 분리한다. 입고 시 재입고 일정 해제는 실제 재고로 판단한다.
-    const components = componentResults(input.components);
-    const hasStockMatching = input.matching?.status === 'matched' && input.matching.strategy === 'variant';
-
-    return {
-      ...zero('MANUAL_OUT_OF_STOCK', components),
-      stockBoundQuantity:
-        hasStockMatching && components.length > 0
-          ? Math.min(...components.map((component) => component.componentSellableQuantity))
-          : 0,
-    };
+    return hidden('MANUAL_OUT_OF_STOCK');
   }
 
   // 출시예정 = "아직 물건이 없다"는 선언. 재고 없이 파는 모든 경로(선판매·항상판매·void)를
@@ -175,10 +179,14 @@ export function calculateProductSellableQuantity(
   const components = componentResults(input.components);
   const stockBoundQuantity = Math.min(...components.map((component) => component.componentSellableQuantity));
 
+  if (comingSoon) {
+    return { ...zero('COMING_SOON', components), stockBoundQuantity };
+  }
+
   // 항상 판매는 재고량과 무관하다 — 재고가 남아 있다고 stock-gated(SELLABLE) 로 내보내면
   // Medusa 가 manage_inventory=true 로 잡고 예약분을 차감해, "재고는 있는데 전량 예약" 구간에서
   // 품절로 노출된다. 재고 유무보다 먼저 판정해야 플래그가 의도대로 동작한다.
-  if (input.matching.alwaysSellableZeroStock && !comingSoon) {
+  if (input.matching.alwaysSellableZeroStock) {
     return {
       ...base,
       sellableQuantity: unboundedQuantity,
@@ -200,7 +208,7 @@ export function calculateProductSellableQuantity(
     };
   }
 
-  if (input.matching.preStockSellable && !comingSoon) {
+  if (input.matching.preStockSellable) {
     return {
       ...base,
       sellableQuantity: unboundedQuantity,
@@ -218,12 +226,17 @@ export function calculateProductSellableQuantity(
     isSellable: false,
     // 같은 0이어도 사유를 갈라둔다 — 스토어프론트 문구("곧 출시 예정" vs "품절")와
     // 로그 판독이 이 reason 에 걸린다.
-    reason: comingSoon ? 'COMING_SOON' : 'INSUFFICIENT_COMPONENT_STOCK',
+    reason: 'INSUFFICIENT_COMPONENT_STOCK',
     components,
   };
 }
 
 const UNLIMITED_STOCK_TYPES: ReadonlySet<ProductSellableComponentStockType> = new Set(['drop_shipped', 'infinite']);
+
+/** 창고 재고를 세는 구성품인가 — 직배송·무한 SKU 는 원장에 수량이 없어도 판다 */
+export function countsWarehouseStock(component: Pick<ProductSellableQuantityComponentInput, 'stockType'>): boolean {
+  return !UNLIMITED_STOCK_TYPES.has(component.stockType ?? 'physical');
+}
 
 // 창고 재고를 세지 않는 SKU(직배송·무한)로만 이뤄진 옵션 — 쇼핑몰이 숫자 대신 넉넉하다고 표시한다
 function isUnlimitedStock(input: ProductSellableQuantityInput): boolean {
@@ -231,7 +244,7 @@ function isUnlimitedStock(input: ProductSellableQuantityInput): boolean {
   if (input.matching?.status !== 'matched' || input.matching.strategy !== 'variant') return false;
   if (input.components.length === 0) return false;
 
-  return input.components.every((component) => UNLIMITED_STOCK_TYPES.has(component.stockType ?? 'physical'));
+  return input.components.every((component) => !countsWarehouseStock(component));
 }
 
 function componentResults(
@@ -249,6 +262,7 @@ function componentResults(
       requiredQuantity,
       availableQuantity,
       componentSellableQuantity,
+      stockType: component.stockType,
     };
   });
 }

@@ -130,13 +130,14 @@ describe('CmsApiClient', () => {
       expect(url).toBe('https://api-test.hyosungcms.co.kr/v1/payments/cms');
     });
 
-    it('동의자료 조회: GET /v1/custs/{custId}/agreements/{key}', async () => {
+    it('동의자료 등록: POST /v1/custs/{custId}/agreements — 동의자료 전용 호스트', async () => {
       const spy = mockFetch(200, { agreementFile: { agreementKey: 'KEY1', registerStatus: '등록', result: {} } });
 
-      await client.getAgreement('KEY1');
+      await client.uploadAgreement('M1', Buffer.from('file'), '전자서명', 'png');
 
-      const [url] = spy.mock.calls[0] as [string, RequestInit];
-      expect(url).toBe('https://add-test.hyosungcms.co.kr/v1/custs/testcustid/agreements/KEY1');
+      const [url, options] = spy.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('https://add-test.hyosungcms.co.kr/v1/custs/testcustid/agreements');
+      expect(options.method).toBe('POST');
     });
 
     it('동의자료 API는 custId가 없으면 빈 /custs// URL을 호출하지 않고 설정 오류를 던진다', async () => {
@@ -144,7 +145,7 @@ describe('CmsApiClient', () => {
       delete process.env.HYOSUNG_CMS_CUST_ID;
       const spy = jest.spyOn(global, 'fetch');
 
-      await expect(client.getAgreement('KEY1')).rejects.toMatchObject({
+      await expect(client.uploadAgreement('M1', Buffer.from('file'), '전자서명', 'png')).rejects.toMatchObject({
         code: 'CMS_PROVIDER_CONFIG_MISSING',
         providerMessage: 'HYOSUNG_CMS_CUST_ID is not configured',
       });

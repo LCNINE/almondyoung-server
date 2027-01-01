@@ -57,9 +57,12 @@ import { SellmateWaybillReader } from './sellmate-waybill/sellmate-waybill.reade
 import { SellmateWaybillService } from './sellmate-waybill/sellmate-waybill.service';
 import { OrderWorkViewController } from './order-work-view/order-work-view.controller';
 import { OrderWorkViewReader } from './order-work-view/order-work-view.reader';
+import { OrderCsCaseCountsReader } from './order-work-view/order-cs-case-counts.reader';
 import { SalesOrderDetailExtrasReader } from './services/sales-order-detail-extras.reader';
 import { SalesOrderListViewService } from './services/sales-order-list-view.service';
 import { SalesOrderSearchAccessService } from './services/sales-order-search-access.service';
+import { RelatedOrdersReader } from './related-orders/related-orders.reader';
+import { RelatedOrdersService } from './related-orders/related-orders.service';
 import { OrderWorkViewService } from './order-work-view/order-work-view.service';
 import { SalesOrderExportController } from './sales-order-export/sales-order-export.controller';
 import { SalesOrderExportManager } from './sales-order-export/sales-order-export.manager';
@@ -209,9 +212,12 @@ import { SalesOrderLookupService } from './internal/sales-order-lookup.service';
     SellmateWaybillReader,
     SellmateWaybillService,
     OrderWorkViewReader,
+    OrderCsCaseCountsReader,
     SalesOrderDetailExtrasReader,
     SalesOrderListViewService,
     SalesOrderSearchAccessService,
+    RelatedOrdersReader,
+    RelatedOrdersService,
     OrderWorkViewService,
     SalesOrderExportReader,
     SalesOrderExportManager,

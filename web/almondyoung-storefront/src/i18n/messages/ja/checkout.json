@@ -209,14 +209,10 @@
     "amountMinusWon": "-{amount}ウォン",
     "couponLabel": "クーポン",
     "notApplicable": "適用条件を満たしていません",
-    "available": "利用可能",
-    "availableCount": "利用可能 ({count})",
     "percentDiscount": "{value}% 割引",
     "amountDiscount": "{amount}ウォン 割引",
     "applying": "クーポン適用中...",
     "noCoupons": "利用可能なクーポンがありません",
-    "selectPlaceholder": "クーポンを選択してください ({count})",
-    "removeAria": "クーポン削除",
     "membershipDiscount": "メンバーシップ割引",
     "couponDiscount": "クーポン割引",
     "directInput": {
@@ -256,6 +252,12 @@
       "claimAndApplyFailed": "クーポンの発行に失敗しました。しばらくしてから再度お試しください。",
       "claimSuccessApplyFailed": "クーポンは発行されましたが、現在のカートに適用できませんでした。クーポン一覧でご確認のうえご利用ください。"
     },
+    "minOrder": "{amount}ウォン以上のご注文時",
+    "minOrderRemaining": "{minimum}ウォンまであと{amount}ウォンです",
+    "noCondition": "条件なし",
+    "usableCount": "使えるクーポン {count}枚",
+    "showAll": "すべてのクーポンを見る ({count})",
+    "selectTitle": "クーポンを選択",
     "maxCap": "最大{amount}ウォン",
     "quantityDiscount": "まとめ買い割引"
   },
@@ -304,6 +306,7 @@
       "enterEntrancePw": "共同玄関の暗証番号を入力してください。",
       "noItems": "決済する商品がありません。カートに戻って商品を選択してください。",
       "paymentInitFailed": "決済を開始できませんでした。しばらくしてからもう一度お試しください。",
+      "alreadyOrdered": "すでにご注文を受け付けています。入金口座とご注文状況は注文履歴でご確認ください。",
       "unknownError": "不明なエラー",
       "enterCustomMemo": "配送リクエストを入力してください。"
     },

@@ -189,6 +189,7 @@ describeIntegration('DemoRunRepository integration', () => {
       new OrderCollectionFailureService(dbService),
       dbService,
       {} as never,
+      {} as never,
     );
     const realService = new DemoRunService(new DemoRunRepository(dbService, orchestrator), catalogClient());
     const request = {

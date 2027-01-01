@@ -1,6 +1,13 @@
-import type { InboundReceiptLineDto } from '@/lib/types/dto/inventory';
+import type {
+  InboundLineStateDto,
+  InboundReceiptLineDto,
+  StockHolderDto,
+} from '@/lib/types/dto/inventory';
 
-export type ReceiptLineCancelRoute = 'purchase_order' | 'direct' | 'inbound_shipment';
+export type ReceiptLineCancelRoute =
+  | 'purchase_order'
+  | 'direct'
+  | 'inbound_shipment';
 
 /** 입고 라인의 취소가 어느 길로 가는지. 선적 입고는 이 화면에서 취소하지 않는다(core 가 409). */
 export function receiptLineCancelRoute(
@@ -11,9 +18,14 @@ export function receiptLineCancelRoute(
   return 'direct';
 }
 
-export const INBOUND_SHIPMENT_SOURCE_LABEL = '선적 입고';
 export const INBOUND_SHIPMENT_CANCEL_NOTICE =
-  '선적 입고는 물류 앱의 선적 상자 화면에서 취소해요';
+  '선적 상자 입고는 물류앱에서 상자째 취소해요';
+
+export const RESEND_NOTICE =
+  '앞 요청이 이미 처리됐을 수 있어요. 같은 수량으로 다시 누르면 두 번 처리되지 않아요';
+
+export const UNSURE_CLOSED =
+  '앞 요청의 결과를 확인하지 못했어요. 남은 수량을 확인한 뒤 다시 해 주세요';
 
 export function receiptLineName(
   line: Pick<InboundReceiptLineDto, 'skuName' | 'groupName'>
@@ -24,65 +36,83 @@ export function receiptLineName(
   return `${line.groupName} ${line.skuName}`;
 }
 
-type CancelTextLine = Pick<
-  InboundReceiptLineDto,
-  | 'quantity'
-  | 'putawayFromOriginQty'
-  | 'returnedQty'
-  | 'source'
-  | 'skuName'
-  | 'groupName'
-  | 'canCancel'
-  | 'cancelBlockReason'
->;
-
-export type ReceiptLineCancelText = {
-  subject: string;
-  effect: string | null;
-  blocked: string | null;
+/** 취소하거나 회송할 수 있는 수량 */
+export type LineLimit = {
+  max: number;
+  /** 입고존을 거치지 않고 선반으로 바로 받았다 */
+  onShelf: boolean;
+  heldBy: StockHolderDto[];
 };
 
 const count = (value: number) => `${value.toLocaleString('ko-KR')}개`;
 
-function cancelBlockedText(line: CancelTextLine): string | null {
-  const putaway = line.putawayFromOriginQty;
-  const returned = line.returnedQty;
+export const holdersText = (heldBy: StockHolderDto[]) =>
+  heldBy
+    .map(
+      ({ orderNo, quantity }) => `${orderNo ?? '번호 없음'}(${count(quantity)})`
+    )
+    .join(', ');
 
-  if (putaway > 0 && returned > 0) {
-    return `이미 ${count(putaway)}를 적치하고 ${count(returned)}를 회송해서 취소할 수 없어요`;
+export function limitText(
+  { max, onShelf }: LineLimit,
+  work: '취소' | '회송'
+): string {
+  if (max === 0) return `지금은 ${work}할 수 있는 수량이 없어요.`;
+
+  return `${onShelf ? '' : '아직 선반에 안 넣은 '}${count(max)}까지 ${work}할 수 있어요.`;
+}
+
+function cancelBlockedText(line: InboundLineStateDto): string | null {
+  const {
+    quantity,
+    putawayFromOriginQty: putaway,
+    returnedQty: returned,
+  } = line;
+
+  if (line.canceledQty >= quantity || line.cancelBlockReason === 'CANCELED') {
+    return '이미 취소한 입고예요';
   }
 
-  if (putaway > 0) return `이미 ${count(putaway)}를 적치해서 취소할 수 없어요`;
-  if (returned > 0) return `이미 ${count(returned)}를 회송해서 취소할 수 없어요`;
-  if (line.canCancel !== false) return null;
-  if (line.cancelBlockReason === 'ALREADY_CANCELED') return '이미 취소한 입고예요';
+  if (putaway + returned + line.canceledQty >= quantity) {
+    if (putaway > 0 && returned > 0) {
+      return `이미 ${count(putaway)}를 적치하고 ${count(returned)}를 회송해서 취소할 수 없어요`;
+    }
 
-  if (line.cancelBlockReason === 'INSUFFICIENT_ORIGIN_STOCK') {
+    return putaway > 0
+      ? `이미 ${count(putaway)}를 적치해서 취소할 수 없어요`
+      : `이미 ${count(returned)}를 회송해서 취소할 수 없어요`;
+  }
+
+  if (line.canCancel) return null;
+
+  if (line.cancelBlockReason === 'ORIGIN_STOCK_INCONSISTENT') {
     return '받은 자리에 재고가 모자라 취소할 수 없어요';
   }
 
   return '지금은 취소할 수 없는 입고예요';
 }
 
-function cancelEffectText(line: CancelTextLine): string | null {
-  const route = receiptLineCancelRoute(line.source);
-
-  if (route === 'inbound_shipment') return null;
-
-  if (route === 'purchase_order') {
-    return `재고에서 ${count(line.quantity)}가 빠지고, 발주는 다시 받을 수 있는 상태로 돌아가요.`;
-  }
-
-  return `재고에서 ${count(line.quantity)}가 빠져요.`;
-}
-
-export function receiptLineCancelText(line: CancelTextLine): ReceiptLineCancelText {
-  const name = receiptLineName(line);
-  const blocked = cancelBlockedText(line);
+/** 취소할 수 있는 수량이 하나도 없는 까닭과 할 일 */
+export function receiptLineCancelText(line: InboundLineStateDto): {
+  blocked: string | null;
+  hint: string | null;
+} {
+  const unlockable =
+    line.cancelBlockReason === 'ALREADY_PUTAWAY' &&
+    line.source !== 'inbound_shipment';
 
   return {
-    subject: name ? `${name} ${count(line.quantity)}` : count(line.quantity),
-    effect: blocked ? null : cancelEffectText(line),
-    blocked,
+    blocked: cancelBlockedText(line),
+    hint: unlockable
+      ? '오늘 적치한 것은 물류앱에서 적치를 취소한 뒤 입고를 취소할 수 있어요'
+      : null,
   };
 }
+
+export const cancelEffectText = (
+  source: InboundReceiptLineDto['source'],
+  quantity: number
+) =>
+  source === 'purchase_order'
+    ? `재고와 발주에서 받은 수량이 각각 ${count(quantity)} 줄어들어요.`
+    : `재고에서 ${count(quantity)}가 빠져요.`;

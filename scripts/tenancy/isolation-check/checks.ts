@@ -2,7 +2,7 @@ import * as ExcelJS from 'exceljs';
 import { DEFAULT_RETRY_POLICY } from '../../../libs/events/src/retry/retry-policy.types';
 import { calculateBackoffDelay } from '../../../libs/events/src/retry/retry.util';
 import { TokenRefused } from '../staff-token';
-import { expectOk, probe, waitFor } from './http';
+import { expectCreated, expectOk, probe, waitFor } from './http';
 import {
   fail,
   messageOf,
@@ -436,7 +436,7 @@ export function buildIsolationChecks(t: IsolationTarget): {
     part: 'write',
     fixedBy: FIXED_BY.coreRouting,
     run: async () => {
-      const made = (await expectOk('POST', core('/inventory/skus'), {
+      const made = (await expectCreated('POST', core('/inventory/skus'), {
         bearer: await two(),
         // 사입(physical) SKU 는 배송 프로필이 필요한데 배송 프로필엔 지우기 경로가 없다 — 직원 입력 전 DB 에 남지 않게 무제한으로 만든다.
         json: { name: `${state.stamp} SKU`, stockType: 'infinite' },

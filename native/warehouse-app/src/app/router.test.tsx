@@ -138,6 +138,34 @@ describe('router guard integration (스테이션)', () => {
     );
   });
 
+  it('반품에서 창고를 고르면 반품 화면으로 이어진다', async () => {
+    const { session, setAuthed } = makeStub();
+    setAuthed(true);
+    const api: ApiClient = {
+      request: (async (opts: { path: string }) =>
+        opts.path === '/inventory/warehouses'
+          ? [{ id: 'w1', name: '부천 물류창고', location: null }]
+          : opts.path.startsWith('/inventory/stocks/return-zone')
+            ? { items: [] }
+            : client.request(opts as never)) as unknown as ApiClient['request'],
+    };
+    const router = renderAppRouter(
+      ['/returns'],
+      session,
+      createMemoryPrefs(),
+      api
+    );
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /부천 물류창고/ })
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: '반품 0건' })
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/returns');
+  });
+
   it('sends an unauthenticated user to the login screen', async () => {
     const { session } = makeStub();
     renderApp(session);
@@ -161,6 +189,28 @@ describe('router guard integration (스테이션)', () => {
       await screen.findByRole('textbox', { name: '바코드' })
     ).toBeInTheDocument();
     expect(screen.queryByText('Almond WMS')).toBeNull();
+  });
+
+  it('4 를 누르면 겉 화면 없이 반품 화면이고, 반품 적치 화면은 그대로 열린다', async () => {
+    const { session, setAuthed } = makeStub();
+    setAuthed(true);
+    const router = renderApp(session);
+    await screen.findByRole('navigation', { name: '메뉴' });
+    fireEvent.keyDown(window, { key: '4' });
+
+    expect(
+      await screen.findByRole('heading', { name: '반품 0건' })
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/returns');
+    expect(screen.queryByRole('navigation', { name: '작업' })).toBeNull();
+
+    await act(() => router.navigate({ to: '/returns/putaway' }));
+
+    expect(router.state.location.pathname).toBe('/returns/putaway');
+    expect(
+      await screen.findByRole('navigation', { name: '작업' })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '반품 0건' })).toBeNull();
   });
 
   it('메뉴 화면에서 찍은 바코드의 숫자는 메뉴 번호로 받지 않는다', async () => {
@@ -254,20 +304,16 @@ it('예전 스테이션 작업에 기능키·아래 띠·더 보기로 모두 �
   for (const [title, path] of more) {
     fireEvent.click(screen.getByRole('button', { name: '더 보기' }));
     const panel = await screen.findByRole('dialog', { name: '더 보기' });
-    const row = within(panel).getByText(title).closest('li');
     fireEvent.click(
-      within(row as HTMLElement).getByRole('link', { name: '열기' })
+      within(panel).getByRole('link', { name: new RegExp(`^${title}`) })
     );
     await waitFor(() => expect(router.state.location.pathname).toBe(path));
   }
-  fireEvent.click(screen.getByRole('button', { name: /^설정/ }));
+  fireEvent.click(screen.getByRole('button', { name: /내 계정$/ }));
   fireEvent.click(
-    within(await screen.findByRole('dialog', { name: '설정' })).getByRole(
-      'link',
-      {
-        name: '설정',
-      }
-    )
+    within(
+      await screen.findByRole('dialog', { name: '계정과 창고' })
+    ).getByRole('link', { name: /^송장 프린터/ })
   );
   await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
 });
@@ -418,4 +464,14 @@ it('스테이션의 적치는 새 적치 화면, 이동 화면의 skuId 링크�
   expect(
     await screen.findByRole('heading', { name: '적치·이동' })
   ).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /반품으로 돌아가기/ })).toBeNull();
+
+  await router.navigate({
+    to: '/putaway',
+    search: { all: 1, from: 'returns' },
+  });
+  fireEvent.click(
+    await screen.findByRole('link', { name: '← 반품으로 돌아가기' })
+  );
+  await waitFor(() => expect(router.state.location.pathname).toBe('/returns'));
 });

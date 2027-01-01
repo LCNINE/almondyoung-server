@@ -4,6 +4,7 @@ import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { OutboundTenant } from '@app/tenancy';
 import { and, asc, desc, eq, inArray, or, type InferInsertModel } from 'drizzle-orm';
 import { type MergedSchema } from '../../../platform/database/merged-schema';
+import { requireTenantDatabase } from '../../../platform/tenancy/require-tenant-database';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
 import { BusinessLinkReferenceDto, CreateBusinessLinkDto } from '../../sales-order/dto/create-business-link.dto';
 import {
@@ -192,12 +193,7 @@ export class CsCasesService {
       const csOrderPair =
         (sourceType === CS_CASE_REF_TYPE && targetType === 'sales_order') ||
         (sourceType === 'sales_order' && targetType === CS_CASE_REF_TYPE);
-      if (csOrderPair) {
-        const tenantId = this.tenant?.tenantId();
-        if (!tenantId || this.dbService.currentDatabaseKey() !== tenantId) {
-          throw new ForbiddenException('Tenant database is required');
-        }
-      }
+      if (csOrderPair) requireTenantDatabase(this.dbService, this.tenant?.tenantId());
 
       const [csCase] = await trx.select().from(csCases).where(eq(csCases.id, id)).limit(1).for('update');
       if (!csCase) throw new NotFoundError(`CS Case ${id} not found`);

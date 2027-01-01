@@ -24,7 +24,7 @@ import {
   GetPriceSetRequestDto,
   VariantPriceSetDto,
 } from './dto';
-import { RequirePermission } from '@app/authorization';
+import { RequirePermission, User } from '@app/authorization';
 
 @ApiTags('Version Pricing')
 @Controller('versions/:versionId/pricing')
@@ -70,9 +70,10 @@ export class VersionPricingController {
   async replaceVersionRules(
     @Param('versionId') versionId: string,
     @Body() dto: ReplacePricingRulesDto,
+    @User() user: { userId: string },
   ): Promise<PricingRulesResponseDto> {
     try {
-      return await this.pricingService.replaceVersionRules(versionId, dto);
+      return await this.pricingService.replaceVersionRules(versionId, dto, undefined, user.userId);
     } catch (error) {
       if (error.message?.includes('not draft') || error.message?.includes('Only draft')) {
         throw new HttpException('Only draft versions can be modified', HttpStatus.BAD_REQUEST);
@@ -95,9 +96,9 @@ export class VersionPricingController {
   })
   @ApiResponse({ status: 400, description: 'Version is not draft' })
   @ApiResponse({ status: 404, description: 'Version not found' })
-  async deleteVersionRules(@Param('versionId') versionId: string): Promise<void> {
+  async deleteVersionRules(@Param('versionId') versionId: string, @User() user: { userId: string }): Promise<void> {
     try {
-      return await this.pricingService.deleteVersionRules(versionId);
+      return await this.pricingService.deleteVersionRules(versionId, undefined, user.userId);
     } catch (error) {
       if (error.message?.includes('not draft') || error.message?.includes('Only draft')) {
         throw new HttpException('Only draft versions can be modified', HttpStatus.BAD_REQUEST);

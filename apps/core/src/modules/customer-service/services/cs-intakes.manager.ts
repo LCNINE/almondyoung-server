@@ -1,9 +1,10 @@
-import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { DbService, InjectDb, TxFor } from '@app/db';
 import { BadRequestError, NotFoundError } from '@app/shared';
 import { OutboundTenant } from '@app/tenancy';
 import { and, asc, eq } from 'drizzle-orm';
 import { type MergedSchema } from '../../../platform/database/merged-schema';
+import { requireTenantDatabase } from '../../../platform/tenancy/require-tenant-database';
 import { wmsTables, type DbTx } from '../../inventory/schema/inventory.schema';
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import { CreateCsIntakeDto } from '../dto/create-cs-intake.dto';
@@ -25,10 +26,7 @@ export class CsIntakesManager {
       throw new BadRequestError('접수 상태를 선택해 주세요.');
     }
 
-    const tenantId = this.tenant.tenantId();
-    if (!tenantId || this.dbService.currentDatabaseKey() !== tenantId) {
-      throw new ForbiddenException('Tenant database is required');
-    }
+    const tenantId = requireTenantDatabase(this.dbService, this.tenant.tenantId());
 
     return this.dbService.run(async (tx) => {
       const [existing] = await tx.select().from(csCases).where(eq(csCases.id, dto.intakeId)).limit(1);

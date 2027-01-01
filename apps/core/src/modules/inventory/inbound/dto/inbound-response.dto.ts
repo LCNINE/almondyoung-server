@@ -211,6 +211,9 @@ export class InboundReceiptHistoryLineDto extends InboundReceiptLineDto {
   @ApiProperty({ description: '원위치 코드', nullable: true })
   originLocationCode: string | null;
 
+  @ApiProperty({ description: '원위치가 적치를 기다리는 시스템 자리인지' })
+  isStagingOrigin: boolean;
+
   @ApiProperty({ description: '조회 시점의 취소 가능 여부' })
   canCancel: boolean;
 
@@ -227,6 +230,18 @@ export class InboundReceiptHistoryLineDto extends InboundReceiptLineDto {
     ],
   })
   cancelBlockReason: InboundCancelBlockReason | null;
+
+  @ApiProperty({
+    description:
+      '취소할 수 있는 수량. 작업 중인 주문이 잡은 수량을 빼지 않은 값이라, 뺀 값은 입고 라인 상태 조회에서 확인한다',
+  })
+  cancelableQty: number;
+
+  @ApiProperty({
+    description:
+      '회송할 수 있는 수량. 작업 중인 주문이 잡은 수량을 빼지 않은 값이라, 뺀 값은 입고 라인 상태 조회에서 확인한다',
+  })
+  returnableQty: number;
 
   @ApiProperty({
     description: '선적 상자 입고 줄이면 그 상자 (줄 단위 취소 불가 — 상자 화면에서 취소)',

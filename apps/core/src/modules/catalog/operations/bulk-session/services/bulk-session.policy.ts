@@ -4,9 +4,9 @@ import { parseFieldPath } from './bulk-session.fields';
 import type { ConflictDecisionMap, FlatFields, PrefillRow } from './bulk-session.types';
 
 /**
- * `판매상태재정의`·`출시예정일` 은 **한 단위**다 — `upsertSalesVariantPolicy` 가 날짜를
- * override 키의 *존재*로 게이팅하므로(product-sku-mapping.service.ts:47-56) 둘을 따로
- * 다루면 날짜가 조용히 버려지거나(보내는 쪽) 지운 값이 되살아난다(거르는 쪽).
+ * `판매상태재정의`·`출시예정일` 은 **한 단위**다 — `toSalePolicyPatch` 는 override 없이 온 날짜를
+ * 저장된 override 가 출시 예정일 때만 반영하므로 둘을 따로 다루면 날짜가 조용히
+ * 버려지거나(보내는 쪽) 지운 값이 되살아난다(거르는 쪽).
  *
  * 이 목록을 아래 두 곳이 공유한다: `extractVariantPolicies`(둘 중 하나만 바뀌어도 둘 다 싣는다)
  * 와 `applyPolicyDecisions`(둘 중 하나만 skip 이어도 둘 다 뺀다). 두 벌이 되면 한쪽만
@@ -96,9 +96,9 @@ function toOverride(cell: string): 'manual_out_of_stock' | 'coming_soon' | null 
  * 차분에서 조합별 정책 패치를 뽑는다.
  *
  * **`판매상태재정의` 와 `출시예정일` 은 한 단위다.** 둘 중 하나라도 차분에 있으면 둘 다
- * **시트 행에서** 읽어 싣는다 — `upsertSalesVariantPolicy` 가 날짜를 override 키의
- * *존재*로 게이팅하므로(product-sku-mapping.service.ts:47-56) 날짜만 보내면 조용히
- * 버려진다. 차분에는 안 바뀐 키가 없으니 시트가 필요하다.
+ * **시트 행에서** 읽어 싣는다 — `toSalePolicyPatch` 는 override 없이 온 날짜를 저장된
+ * override 가 출시 예정일 때만 반영하므로 날짜만 보내면 조용히 버려질 수 있다.
+ * 해제는 키를 빼는 것이 아니라 null 로 보낸다. 차분에는 안 바뀐 키가 없으니 시트가 필요하다.
  *
  * **`선판매`·`항상판매` 의 빈칸은 지시 없음이다**(설계 스펙 §4.1) — Y/N 두 상태뿐인 칸을
  * 비우는 것은 해제가 아니다. 키를 만들지 않는다.
@@ -135,7 +135,7 @@ export function extractVariantPolicies(
     if (OVERRIDE_PAIR_KEYS.some((key) => keys.has(key))) {
       const cell = cells?.availabilityOverride ?? fields[`variant:${combo}.availabilityOverride`] ?? '';
       // 신규 행의 빈칸은 지시 없음이다(독스트링). 짝 칸을 통째로 만들지 않는다 — `출시예정일`
-      // 만 남겨 봤자 `upsertSalesVariantPolicy` 가 override 키의 존재로 게이팅해 버려진다.
+      // 만 남겨 봤자 저장된 출시 예정이 없어 `toSalePolicyPatch` 가 버린다.
       if (kind === 'update' || cell.trim() !== '') {
         const override = toOverride(cell);
         patch.availabilityOverride = override;

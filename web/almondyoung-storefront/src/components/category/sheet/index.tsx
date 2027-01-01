@@ -8,15 +8,14 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet"
-import { useScrollSpy } from "@/hooks/use-scroll-spy"
 import { listCategories } from "@/lib/api/medusa/categories"
 import { StoreProductCategoryTree } from "@/lib/types/medusa-category"
 import { AlertCircle, ArrowUpRight, ChevronRight } from "lucide-react"
 import { useTranslations } from "next-intl"
-import { useEffect, useMemo, useRef, useState, useTransition } from "react"
+import { useEffect, useState, useTransition } from "react"
 import LocalizedClientLink from "@/components/shared/localized-client-link"
-import { CategorySection } from "./category-section"
-import { SidebarTabs } from "./sidebar-tabs"
+import { CategoryList } from "./category-list"
+import { CategoryListSkeleton } from "./category-list-skeleton"
 
 const EXTERNAL_SHORTCUTS = [
   { key: "almondyoungPlay", href: "https://www.almondyoungplay.com/" },
@@ -36,10 +35,6 @@ export function CategorySheet({ trigger }: CategorySheetProps) {
   const tCategories = useTranslations("categories")
   const tQuickLinks = useTranslations("header.quickLinks")
 
-  const scrollRef = useRef<HTMLElement>(null)
-  const sectionIds = useMemo(() => categories.map((c) => c.id), [categories])
-  const activeId = useScrollSpy(sectionIds, scrollRef)
-
   useEffect(() => {
     if (!open || categories.length > 0) return
     startTransition(async () => {
@@ -53,13 +48,6 @@ export function CategorySheet({ trigger }: CategorySheetProps) {
       }
     })
   }, [open, categories.length])
-
-  const handleTabSelect = (id: string) => {
-    const root = scrollRef.current
-    if (!root) return
-    const el = root.querySelector<HTMLElement>(`[data-section-id="${id}"]`)
-    el?.scrollIntoView({ behavior: "smooth", block: "start" })
-  }
 
   const closeSheet = () => setOpen(false)
 
@@ -129,26 +117,9 @@ export function CategorySheet({ trigger }: CategorySheetProps) {
             </p>
           </div>
         ) : isPending && categories.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center">
-            <div className="h-6 w-24 animate-pulse rounded bg-gray-100" />
-          </div>
+          <CategoryListSkeleton />
         ) : (
-          <div className="flex flex-1 overflow-hidden">
-            <SidebarTabs
-              categories={categories}
-              activeId={activeId}
-              onSelect={handleTabSelect}
-            />
-            <main ref={scrollRef} className="flex-1 overflow-y-auto bg-white">
-              {categories.map((cat) => (
-                <CategorySection
-                  key={cat.id}
-                  category={cat}
-                  onNavigate={closeSheet}
-                />
-              ))}
-            </main>
-          </div>
+          <CategoryList categories={categories} onNavigate={closeSheet} />
         )}
       </SheetContent>
     </Sheet>

@@ -1,3 +1,4 @@
+import type { UploadedWaybillFacts } from '../../sales-order/sellmate-waybill/sellmate-shipped-lines';
 import type { OrderEditEffect } from '../order-edit.types';
 
 /** 취소 미리보기가 안내에 쓰는 사실만 모은 것 — 처리기가 DB 를 읽어 채운다 */
@@ -16,6 +17,18 @@ export interface CancelPreviewFacts {
   coreEstimate: number | null;
   livePrints: number;
   boxesInWork: number;
+  /** 임시: WMS 출고가 시작되면 지운다. 업로드 송장이 없으면 null */
+  uploadedWaybills: UploadedWaybillFacts | null;
+}
+
+/** 담긴 상품을 취소하려는 요청은 여기 오기 전에 거절된다(`sellmateShippedRefusal`) */
+function uploadedWaybillEffect({ unknownCount }: UploadedWaybillFacts): OrderEditEffect {
+  return unknownCount > 0
+    ? {
+        text: `셀메이트 송장 ${unknownCount}건은 담긴 상품을 알 수 없습니다. 고른 상품이 이미 나갔는지 확인하세요`,
+        tone: 'loss',
+      }
+    : { text: '고른 상품은 셀메이트 송장에 담겨 있지 않습니다', tone: 'neutral' };
 }
 
 /** 금액을 «1,234,567원» 으로 — Intl 을 쓰지 않는다 */
@@ -39,6 +52,7 @@ export function cancelEffects(facts: CancelPreviewFacts): OrderEditEffect[] {
   for (const line of facts.lines) {
     effects.push({ text: `${line.productName} ${line.quantity}개를 취소합니다`, tone: 'neutral' });
   }
+  if (facts.uploadedWaybills) effects.push(uploadedWaybillEffect(facts.uploadedWaybills));
 
   if (facts.route === 'free') {
     effects.push({ text: '더한 줄이라 돌려줄 돈이 없습니다', tone: 'neutral' });

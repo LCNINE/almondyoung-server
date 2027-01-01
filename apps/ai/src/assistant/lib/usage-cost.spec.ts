@@ -4,12 +4,12 @@ import { logUsage, model } from './openai';
 type Logged = Record<string, unknown>;
 
 /**
- * 응답이 밝히는 실제 모델명. 요청한 별칭(gpt-5)과 다른 날짜 스냅샷으로 풀린다 —
+ * 응답이 밝히는 실제 모델명. 요청한 별칭과 다른 날짜 스냅샷으로 풀린다 —
  * 그 차이를 로그로 볼 수 있어야 "정말 이 모델이 답했나" 를 확인할 수 있다.
  */
-const SERVED_MODEL = 'gpt-5-2025-08-07';
+const SERVED_MODEL = 'served-model-snapshot';
 
-function capture(usage: OpenAI.CompletionUsage, env: Record<string, string> = {}): Logged {
+function capture(usage: OpenAI.Responses.ResponseUsage, env: Record<string, string> = {}): Logged {
   const before = { ...process.env };
   Object.assign(process.env, env);
 
@@ -29,11 +29,11 @@ function capture(usage: OpenAI.CompletionUsage, env: Record<string, string> = {}
 
 const usage = (promptTokens: number, completionTokens: number, cached: number) =>
   ({
-    prompt_tokens: promptTokens,
-    completion_tokens: completionTokens,
+    input_tokens: promptTokens,
+    output_tokens: completionTokens,
     total_tokens: promptTokens + completionTokens,
-    prompt_tokens_details: { cached_tokens: cached },
-  }) as OpenAI.CompletionUsage;
+    input_tokens_details: { cached_tokens: cached },
+  }) as OpenAI.Responses.ResponseUsage;
 
 describe('logUsage 비용 계산', () => {
   it('단가가 없으면 금액을 지어내지 않는다', () => {

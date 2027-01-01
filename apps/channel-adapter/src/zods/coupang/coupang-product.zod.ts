@@ -19,7 +19,18 @@ export const CoupangUpdateStockResponseSchema = z.object({
 });
 
 // =================================================================
+// == 옵션 재고·가격·판매 상태 조회 (Get Vendor Item Inventory)
+// =================================================================
+
+export const CoupangVendorItemStockSchema = z.object({
+  amountInStock: z.number(),
+  salePrice: z.number(),
+  onSale: z.boolean(),
+});
+
+// =================================================================
 // == 타입 추출 (Type Exports)
 // =================================================================
 
 export type CoupangUpdateStockResponse = z.infer<typeof CoupangUpdateStockResponseSchema>;
+export type CoupangVendorItemStock = z.infer<typeof CoupangVendorItemStockSchema>;

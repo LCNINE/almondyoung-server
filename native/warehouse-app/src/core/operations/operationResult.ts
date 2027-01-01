@@ -56,7 +56,11 @@ export function validateOperationResult(
       integer(row.movedQuantity) &&
       typeof row.toCode === 'string' &&
       row.toCode.trim() !== '';
-  else if (path === '/inbound/cancel' || path === '/inbound/putaway/cancel')
+  else if (
+    path === '/inbound/cancel' ||
+    path === '/inbound/putaway/cancel' ||
+    path === '/inbound/putaway/undo'
+  )
     valid = object && row.success === true;
   else if (/^\/purchase-orders\/receipt-lines\/[^/]+\/cancel$/.test(path))
     valid =

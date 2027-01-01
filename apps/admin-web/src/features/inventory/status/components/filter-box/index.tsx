@@ -469,17 +469,22 @@ export function Select<T extends string>({
   label,
   value,
   options,
+  disabled,
+  className,
   onChange,
 }: {
   label: string;
   value: T;
   options: readonly Option<T>[];
+  disabled?: boolean;
+  className?: string;
   onChange: (value: T) => void;
 }) {
   return (
     <select
-      className={INPUT}
+      className={cn(INPUT, className)}
       aria-label={label}
+      disabled={disabled}
       value={value}
       onChange={(e) => {
         const next = options.find((item) => item.value === e.target.value);
@@ -501,6 +506,7 @@ export function DateRange({
   showLabel = true,
   from,
   to,
+  disabled,
   onFrom,
   onTo,
 }: {
@@ -508,6 +514,7 @@ export function DateRange({
   showLabel?: boolean;
   from: string | undefined;
   to: string | undefined;
+  disabled?: boolean;
   onFrom: (value: string | undefined) => void;
   onTo: (value: string | undefined) => void;
 }) {
@@ -518,6 +525,7 @@ export function DateRange({
         className={INPUT}
         type="date"
         aria-label={`${label} 시작`}
+        disabled={disabled}
         value={from ?? ''}
         onChange={(e) => onFrom(e.target.value || undefined)}
       />
@@ -526,6 +534,7 @@ export function DateRange({
         className={INPUT}
         type="date"
         aria-label={`${label} 끝`}
+        disabled={disabled}
         value={to ?? ''}
         onChange={(e) => onTo(e.target.value || undefined)}
       />

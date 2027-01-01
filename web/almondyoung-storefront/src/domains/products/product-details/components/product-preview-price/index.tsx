@@ -17,6 +17,7 @@ import {
 import { HttpTypes } from "@medusajs/types"
 import { Lock } from "lucide-react"
 import { useTranslations } from "next-intl"
+import { ProductShippingNotice } from "../product-shipping-notice"
 import QuantityDiscountOffer from "../quantity-discount-offer"
 
 interface Props {
@@ -165,6 +166,7 @@ function PriceSummary({
             ).toLocaleString(),
           })}
         </p>
+        <ProductShippingNotice product={product} />
       </div>
     )
   }
@@ -234,6 +236,8 @@ function PriceSummary({
             )}
         </div>
       )}
+
+      <ProductShippingNotice product={product} />
 
       {/* 비멤버에게 멤버십 가격 프로모션 (비공개 상품은 숫자 대신 안내 문구) */}
       {showMembershipPriceHiddenNotice ? (

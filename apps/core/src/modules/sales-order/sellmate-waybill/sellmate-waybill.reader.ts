@@ -1,10 +1,12 @@
 // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
 import { Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
-import { and, desc, eq, inArray, ne, notInArray, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, ne, notInArray, or } from 'drizzle-orm';
 import { loadOrdersWithActiveWmsWaybill } from '../../fulfillment/services/sellmate-handed-over-shipments';
+import { productOptionValueDisplays, variantOptionValues } from '../../catalog/schema/catalog.schema';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { extractDisplayOrderNo } from '../utils/display-order-no.util';
+import type { MatchableOrderLine } from './sellmate-waybill-items.rules';
 import type { SellmateWaybillCorrectionFacts } from './sellmate-waybill-correction.rules';
 import {
   judgeSellmateWaybillRows,
@@ -20,6 +22,7 @@ const W = wmsTables.sellmateWaybills;
 const U = wmsTables.sellmateWaybillUploads;
 const C = wmsTables.sellmateWaybillCorrections;
 const WB = wmsTables.waybills;
+const SOL = wmsTables.salesOrderLines;
 
 const RECENT_UPLOADS = 20;
 /** 이 상태의 WMS 송장 번호는 살아 있지 않다 — 정정·업로드 판정과 WMS 고유 인덱스가 같은 기준을 쓴다 */
@@ -105,9 +108,69 @@ export class SellmateWaybillReader {
       ordersByDisplayNo: new Map(
         orders.flatMap((o) => (o.displayOrderNo ? [[o.displayOrderNo, { id: o.id, status: o.status }] as const] : [])),
       ),
-      attachedPairs: new Set(attached.flatMap((w) => (w.voidedAt ? [] : [waybillPairKey(w.trackingNo, w.salesOrderId)]))),
+      attachedPairs: new Set(
+        attached.flatMap((w) => (w.voidedAt ? [] : [waybillPairKey(w.trackingNo, w.salesOrderId)])),
+      ),
       voidedPairs: new Set(attached.flatMap((w) => (w.voidedAt ? [waybillPairKey(w.trackingNo, w.salesOrderId)] : []))),
     };
+  }
+
+  /** 주문별 상품 줄과 옵션 이름 — 송장에 담긴 상품을 맞출 때 쓴다 */
+  async loadMatchableLines(trx: DbTx, salesOrderIds: string[]): Promise<Map<string, MatchableOrderLine[]>> {
+    if (salesOrderIds.length === 0) return new Map();
+
+    const lines = await trx
+      .select({ id: SOL.id, salesOrderId: SOL.salesOrderId, variantId: SOL.variantId, productName: SOL.productName })
+      .from(SOL)
+      .where(and(inArray(SOL.salesOrderId, salesOrderIds), isNotNull(SOL.channelOrderItemId)));
+    const variantIds = [...new Set(lines.map((line) => line.variantId))];
+    const options =
+      variantIds.length > 0
+        ? await trx
+            .selectDistinct({
+              variantId: variantOptionValues.variantId,
+              optionValueId: variantOptionValues.optionValueId,
+              name: productOptionValueDisplays.displayName,
+            })
+            .from(variantOptionValues)
+            .innerJoin(
+              productOptionValueDisplays,
+              eq(productOptionValueDisplays.optionValueId, variantOptionValues.optionValueId),
+            )
+            .where(
+              and(inArray(variantOptionValues.variantId, variantIds), eq(productOptionValueDisplays.locale, 'ko-KR')),
+            )
+        : [];
+    const namesByVariant = new Map<string, Map<string, string[]>>();
+
+    for (const option of options) {
+      const byValue = namesByVariant.get(option.variantId) ?? new Map<string, string[]>();
+      byValue.set(option.optionValueId, [...(byValue.get(option.optionValueId) ?? []), option.name]);
+      namesByVariant.set(option.variantId, byValue);
+    }
+
+    const byOrder = new Map<string, MatchableOrderLine[]>();
+
+    for (const line of lines) {
+      const optionNames = [...(namesByVariant.get(line.variantId)?.values() ?? [])];
+      const orderLines = byOrder.get(line.salesOrderId) ?? [];
+      orderLines.push({ id: line.id, productName: line.productName, optionNames });
+      byOrder.set(line.salesOrderId, orderLines);
+    }
+
+    return byOrder;
+  }
+
+  /** (번호, 주문) → 살아 있는 업로드 송장 id */
+  async loadLiveWaybillIds(trx: DbTx, salesOrderIds: string[]): Promise<Map<string, string>> {
+    if (salesOrderIds.length === 0) return new Map();
+
+    const rows = await trx
+      .select({ id: W.id, trackingNo: W.trackingNo, salesOrderId: W.salesOrderId })
+      .from(W)
+      .where(and(inArray(W.salesOrderId, salesOrderIds), isNull(W.voidedAt)));
+
+    return new Map(rows.map((row) => [waybillPairKey(row.trackingNo, row.salesOrderId), row.id]));
   }
 
   /** 정정 대상 행 — 같은 행을 두 정정이 동시에 고치지 않게 잠근다 */
@@ -136,7 +199,13 @@ export class SellmateWaybillReader {
   /** 정정 판정에 쓸 사실 — 대상 행 자신을 뺀 같은 번호 행, WMS 송장 번호 여부, 결과 주문의 WMS 송장 */
   async loadCorrectionFacts(
     trx: DbTx,
-    target: { id: string; salesOrderId: string; carrier: SellmateWaybillCorrectionFacts['target']['carrier']; trackingNo: string; voidedAt: Date | null },
+    target: {
+      id: string;
+      salesOrderId: string;
+      carrier: SellmateWaybillCorrectionFacts['target']['carrier'];
+      trackingNo: string;
+      voidedAt: Date | null;
+    },
     trackingNo: string,
     resultOrder: { id: string; status: string },
   ): Promise<SellmateWaybillCorrectionFacts> {
@@ -158,7 +227,10 @@ export class SellmateWaybillReader {
         trackingNo: target.trackingNo,
         voided: target.voidedAt !== null,
       },
-      sameTrackingRows: sameTrackingRows.map((row) => ({ salesOrderId: row.salesOrderId, voided: row.voidedAt !== null })),
+      sameTrackingRows: sameTrackingRows.map((row) => ({
+        salesOrderId: row.salesOrderId,
+        voided: row.voidedAt !== null,
+      })),
       trackingInWms: wms !== undefined,
       resultOrder: { ...resultOrder, hasActiveWmsWaybill: withWms.has(resultOrder.id) },
     };
@@ -201,7 +273,9 @@ export class SellmateWaybillReader {
         .orderBy(desc(C.createdAt));
       // 옮기기 이력이 «어느 주문으로 갔는지»를 번호로 보이게 — 담당자가 받은 주문을 다시 찾아 확인한다
       const orderIds = [
-        ...new Set(corrections.flatMap((row) => [row.fromSalesOrderId, row.toSalesOrderId]).filter((id): id is string => !!id)),
+        ...new Set(
+          corrections.flatMap((row) => [row.fromSalesOrderId, row.toSalesOrderId]).filter((id): id is string => !!id),
+        ),
       ];
       const orders =
         orderIds.length === 0

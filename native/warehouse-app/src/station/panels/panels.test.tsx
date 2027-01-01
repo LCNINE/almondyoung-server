@@ -19,14 +19,13 @@ import type { ApiClient } from '../../core/data/httpClient';
 import { AttentionPanel } from './AttentionPanel';
 import { BarPanel } from './BarPanel';
 import { MorePanel } from './MorePanel';
-import { SettingsPanel } from './SettingsPanel';
 
 const session = {
   bootstrap: async () => {},
   isAuthenticated: () => true,
   getAccessToken: async () => 'tok',
   login: async () => {},
-  logout: vi.fn(async () => {}),
+  logout: async () => {},
   subscribe: () => () => {},
 } satisfies Session;
 
@@ -75,6 +74,7 @@ describe('AttentionPanel', () => {
           { kind: 'cancel', shipmentId: 's-1', trackingNo: '910026121591' },
           { kind: 'short', shipmentId: 's-2', trackingNo: '910026121594' },
           { kind: 'refill', count: 2 },
+          { kind: 'print', count: 3 },
         ]}
         onGo={onGo}
       />
@@ -87,6 +87,11 @@ describe('AttentionPanel', () => {
     expect(rows[2]).toHaveTextContent('모자란 상품 채우기 2건');
     expect(
       within(rows[2]).getByRole('link', { name: '채우러 가기' })
+    ).toHaveAttribute('href', '/outbound');
+
+    expect(rows[3]).toHaveTextContent('CS 출력 요청 3건');
+    expect(
+      within(rows[3]).getByRole('link', { name: '뽑으러 가기' })
     ).toHaveAttribute('href', '/outbound');
 
     await user.click(
@@ -151,37 +156,6 @@ describe('MorePanel', () => {
       '/locations',
       '/movement',
     ]);
-  });
-});
-
-describe('SettingsPanel', () => {
-  it('창고 바꾸기는 창고 고르기를 연다', async () => {
-    const { user } = renderPanel(<SettingsPanel onGo={vi.fn()} />);
-
-    await user.click(
-      await screen.findByRole('button', { name: '바꾸기' })
-    );
-
-    expect(
-      screen.getByRole('dialog', { name: '작업 창고 선택' })
-    ).toBeInTheDocument();
-  });
-
-  it('프린터가 없으면 그 상태를 한 줄로 보이고 기기 설정으로 갈 수 있다', async () => {
-    renderPanel(<SettingsPanel onGo={vi.fn()} />);
-
-    expect(await screen.findByText('프린터 미설정')).toBeInTheDocument();
-    expect(
-      screen.getByRole('link', { name: '설정' })
-    ).toHaveAttribute('href', '/settings');
-  });
-
-  it('로그아웃을 누르면 로그아웃한다', async () => {
-    const { user } = renderPanel(<SettingsPanel onGo={vi.fn()} />);
-
-    await user.click(await screen.findByRole('button', { name: '로그아웃' }));
-
-    expect(session.logout).toHaveBeenCalled();
   });
 });
 

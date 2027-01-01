@@ -4,6 +4,11 @@ import { createServer, Server } from 'http';
 import jwt from 'jsonwebtoken';
 import { PROMOTION_META_MODULE } from '../../src/modules/promotion-meta';
 import {
+  handleAwaitingDepositProjection,
+  handleCaptureProjection,
+} from '../../src/api/hooks/payment-events/route';
+import orphanPaymentReconcile from '../../src/scripts/orphan-payment-reconcile';
+import {
   createRegionsWorkflow,
   createSalesChannelsWorkflow,
   createProductsWorkflow,
@@ -45,6 +50,7 @@ interface FakeIntent {
   status: string;
   refunded: number;
   canceled: boolean;
+  orderRejection?: string;
 }
 
 /** 실제 wallet 의 상태/규칙을 흉내내는 최소 스텁. */
@@ -54,6 +60,11 @@ class FakeWallet {
   calls: Array<{ path: string; method: string; intentId?: string }> = [];
   /** true 면 finalize-approval 이 PG 승인 거절(422)로 응답한다. */
   rejectApproval = false;
+  /** 환불 요청이 남길 행의 상태. 계좌 없는 가상계좌 환불은 PENDING + MANUAL(사람이 송금)이다. */
+  refundOutcome: { status: string; execution: 'AUTO' | 'MANUAL' } = { status: 'SUCCEEDED', execution: 'AUTO' };
+  refunds = new Map<string, Array<Record<string, unknown>>>();
+  /** true 면 토스가 계좌를 닫지 못해 취소가 실패한다. */
+  cancelFails = false;
   private seq = 0;
 
   async start(): Promise<void> {
@@ -80,6 +91,16 @@ class FakeWallet {
     this.intents.clear();
     this.calls = [];
     this.rejectApproval = false;
+    this.refundOutcome = { status: 'SUCCEEDED', execution: 'AUTO' };
+    this.refunds.clear();
+    this.cancelFails = false;
+  }
+
+  /** 입금 확인. 가상계좌는 입금되면 그대로 CAPTURED 가 된다. */
+  simulateDeposit(intentId: string): void {
+    const intent = this.intents.get(intentId)!;
+    intent.approved = true;
+    intent.status = 'CAPTURED';
   }
 
   /** 고객이 결제창을 완료한 상황. 실제 wallet 의 TossApproveService.approve 규칙과 동일하게 분기한다. */
@@ -161,6 +182,11 @@ class FakeWallet {
     }
 
     if (action === '/cancel') {
+      if (this.cancelFails) return { status: 409, payload: { error: 'BANK_TRANSFER_CANCEL_FAILED', message: 'toss' } };
+      if (intent.status === 'CAPTURED') {
+        return { status: 400, payload: { error: 'INTENT_NOT_CANCELABLE', message: intent.status } };
+      }
+      intent.orderRejection = body.orderRejection;
       intent.canceled = true;
       intent.status = 'CANCELED';
       return { status: 200, payload: { status: intent.status } };
@@ -168,8 +194,18 @@ class FakeWallet {
 
     if (action === '/refund') {
       intent.refunded += body.amount ?? 0;
-      return { status: 200, payload: { status: intent.status, refunded: intent.refunded } };
+      const row = {
+        id: `ref_${++this.seq}`,
+        amount: body.amount ?? 0,
+        reasonCode: body.reasonCode ?? null,
+        createdAt: new Date().toISOString(),
+        ...this.refundOutcome,
+      };
+      this.refunds.set(intent.id, [...(this.refunds.get(intent.id) ?? []), row]);
+      return { status: 200, payload: { intentId: intent.id, refunds: [row] } };
     }
+
+    if (action === '/refunds') return { status: 200, payload: this.refunds.get(intent.id) ?? [] };
 
     return { status: 404, payload: { error: 'NOT_FOUND', message: path } };
   }
@@ -225,7 +261,7 @@ medusaIntegrationTestRunner({
     };
 
     /** 카트 생성 → 결제 세션 생성 → 결제창 완료까지. 반환값의 intentId 로 wallet 상태를 관찰한다. */
-    const startCheckout = async (quantity: number) => {
+    const startCheckout = async (quantity: number, promoCodes: string[] = []) => {
       const cartRes = await api.post(
         '/store/carts',
         {
@@ -233,6 +269,7 @@ medusaIntegrationTestRunner({
           sales_channel_id: salesChannelId,
           email: 'buyer@deferred.test',
           items: [{ variant_id: variantId, quantity }],
+          ...(promoCodes.length ? { promo_codes: promoCodes } : {}),
         },
         storeHeaders,
       );
@@ -522,6 +559,285 @@ medusaIntegrationTestRunner({
       expect(res.data.cart_id).toBe(cartId);
       expect(wallet.intents.get(intentId)!.approved).toBe(true);
       expect(await orderIdForCart(cartId)).toBe(res.data.order_id);
+    });
+
+    /** #881 — 입금됐는데 주문이 입금대기로 멈추는 것을 막고, 그래도 생기면 백스톱이 드러낸다. */
+    describe('입금과 주문의 연결', () => {
+      const logger = { info: jest.fn(), warn: jest.fn(), debug: jest.fn(), error: jest.fn() };
+
+      const db = () => getContainer().resolve(ContainerRegistrationKeys.PG_CONNECTION) as any;
+
+      const collectionOf = async (cartId: string) => {
+        const query = getContainer().resolve(ContainerRegistrationKeys.QUERY);
+        const { data } = await query.graph({
+          entity: 'cart',
+          fields: ['id', 'payment_collection.id', 'payment_collection.payment_sessions.id'],
+          filters: { id: cartId },
+        });
+        const collection = (data[0] as any).payment_collection;
+        return { id: collection.id as string, sessionId: collection.payment_sessions[0]?.id as string };
+      };
+
+      const orderedWithDeposit = async () => {
+        const checkout = await startCheckout(1);
+        wallet.simulateAwaitingDeposit(checkout.intentId);
+        await handleAwaitingDepositProjection(getContainer(), checkout.intentId, 'msg_wait', logger);
+        expect(await orderIdForCart(checkout.cartId)).toBeTruthy();
+        return checkout;
+      };
+
+      const reconcile = () => orphanPaymentReconcile({ container: getContainer(), args: [] } as any);
+
+      /** 결제를 만든 지 hours 시간 지난 것으로 되돌린다. */
+      const age = async (cartId: string, hours: number) => {
+        const { id } = await collectionOf(cartId);
+        const at = new Date(Date.now() - hours * 3600_000);
+        await db()('payment_collection').where({ id }).update({ created_at: at });
+        await db()('payment_session').where({ payment_collection_id: id }).update({ created_at: at });
+      };
+
+      beforeEach(async () => {
+        jest.clearAllMocks();
+        // 앞 케이스가 남긴 결제가 훑기에 걸리면 집계가 섞인다.
+        const old = new Date(Date.now() - 60 * 24 * 3600_000);
+        await db()('payment_collection').update({ created_at: old });
+      });
+
+      it('무통장 주문이 만들어진 장바구니에서는 결제를 다시 시작할 수 없고, 원래 계좌 입금이 그대로 반영된다', async () => {
+        const { cartId, intentId } = await orderedWithDeposit();
+        const before = await collectionOf(cartId);
+
+        const res = await api
+          .post(
+            `/store/payment-collections/${before.id}/payment-sessions`,
+            { provider_id: 'pp_almond-payment_almond-payment' },
+            storeHeaders,
+          )
+          .catch((e: any) => e.response);
+
+        expect(res.status).toBe(400);
+        expect((await collectionOf(cartId)).sessionId).toBe(before.sessionId);
+        expect(wallet.intents.get(intentId)!.canceled).toBe(false);
+
+        wallet.simulateDeposit(intentId);
+        await handleCaptureProjection(getContainer(), intentId, 'msg_paid', logger);
+        const paymentModule = getContainer().resolve(Modules.PAYMENT);
+        const [payment] = await paymentModule.listPayments({ payment_session_id: before.sessionId });
+        expect(payment.captured_at).toBeTruthy();
+      });
+
+      it('0원 주문의 캡처 이벤트는 결제 행이 없어도 실패하지 않는다', async () => {
+        const cartRes = await api.post(
+          '/store/carts',
+          {
+            region_id: regionId,
+            sales_channel_id: salesChannelId,
+            email: 'free@deferred.test',
+            items: [{ variant_id: variantId, quantity: 1 }],
+          },
+          storeHeaders,
+        );
+        const cartId = cartRes.data.cart.id as string;
+        const cartModule = getContainer().resolve(Modules.CART);
+        const cartRow = await cartModule.retrieveCart(cartId, { relations: ['items'] });
+        await cartModule.updateLineItems(
+          (cartRow.items ?? []).map((item: any) => ({ id: item.id, requires_shipping: false, unit_price: 0 })),
+        );
+        const pcRes = await api.post('/store/payment-collections', { cart_id: cartId }, storeHeaders);
+        const sessionRes = await api.post(
+          `/store/payment-collections/${pcRes.data.payment_collection.id}/payment-sessions`,
+          { provider_id: 'pp_almond-payment_almond-payment' },
+          storeHeaders,
+        );
+        const intentId = sessionRes.data.payment_collection.payment_sessions[0].data.intentId as string;
+        wallet.simulateDeposit(intentId);
+        const completed = await api.post(`/store/carts/${cartId}/complete`, {}, storeHeaders);
+        expect(completed.data.type).toBe('order');
+
+        await expect(
+          handleCaptureProjection(getContainer(), intentId, 'msg_zero', logger),
+        ).resolves.toBeUndefined();
+      });
+
+      it('입금됐는데 주문의 결제가 다른 세션을 가리키면 백스톱이 세고 오류로 남긴다', async () => {
+        const { cartId, intentId } = await orderedWithDeposit();
+        const { id } = await collectionOf(cartId);
+        await db()('payment').where({ payment_collection_id: id }).update({ payment_session_id: 'payses_gone' });
+        wallet.simulateDeposit(intentId);
+        await age(cartId, 1);
+
+        const summary = await reconcile();
+
+        expect(summary).toMatchObject({ scanned: 1, unresolved: 1, captured: 0, failed: 0 });
+      });
+
+      it('입금 기한(72시간)에 가깝게 늦게 입금된 주문도 백스톱이 캡처한다', async () => {
+        const { cartId, intentId } = await orderedWithDeposit();
+        wallet.simulateDeposit(intentId);
+        await age(cartId, 90);
+
+        expect(await reconcile()).toMatchObject({ scanned: 1, captured: 1 });
+      });
+
+      it('이미 환불한 결제는 다음 회차에 주문으로 되살리지도, 다시 환불하지도 않는다', async () => {
+        const { cartId, intentId } = await startCheckout(1);
+        await setStock(0);
+        wallet.simulateDeposit(intentId);
+        await age(cartId, 1);
+
+        expect(await reconcile()).toMatchObject({ recovered: 0, refunded: 1 });
+
+        await setStock(5); // 재고가 돌아와도 돈은 이미 돌려줬다
+        expect(await reconcile()).toMatchObject({ recovered: 0, refunded: 0, failed: 0 });
+        expect(await orderIdForCart(cartId)).toBeNull();
+        expect(wallet.callsTo('/refund')).toBe(1);
+      });
+
+      it('주문 생성이 롤백돼 결제 행만 취소로 남은 경우도 환불 대상으로 본다', async () => {
+        const { cartId, intentId } = await startCheckout(1);
+        const { id, sessionId } = await collectionOf(cartId);
+        await db()('payment').insert({
+          id: `pay_rolled_back_${Date.now()}`,
+          amount: 10000,
+          raw_amount: JSON.stringify({ value: '10000', precision: 20 }),
+          currency_code: 'krw',
+          provider_id: 'pp_almond-payment_almond-payment',
+          data: JSON.stringify({ intentId }),
+          payment_collection_id: id,
+          payment_session_id: sessionId,
+          canceled_at: new Date(),
+        });
+        await setStock(0);
+        wallet.simulateDeposit(intentId);
+        await age(cartId, 1);
+
+        expect(await reconcile()).toMatchObject({ scanned: 1, refunded: 1 });
+      });
+
+      it('사람이 송금해야 하는 환불은 환불 완료로 세지 않는다', async () => {
+        const { cartId, intentId } = await startCheckout(1);
+        await setStock(0);
+        wallet.simulateDeposit(intentId);
+        wallet.refundOutcome = { status: 'PENDING', execution: 'MANUAL' };
+        await age(cartId, 1);
+
+        expect(await reconcile()).toMatchObject({ refunded: 0, manualRefund: 1, failed: 0 });
+      });
+
+      it('wallet 이 거절한 환불은 실패로 센다', async () => {
+        const { cartId, intentId } = await startCheckout(1);
+        await setStock(0);
+        wallet.simulateDeposit(intentId);
+        wallet.refundOutcome = { status: 'FAILED', execution: 'AUTO' };
+        await age(cartId, 1);
+
+        expect(await reconcile()).toMatchObject({ refunded: 0, manualRefund: 0, failed: 1 });
+      });
+    });
+
+    /** #1937 — 계좌는 발급됐는데 주문을 만들 수 없으면, 고객이 입금하기 전에 계좌를 닫는다. */
+    describe('입금 전에 주문이 거절된 무통장 결제', () => {
+      const logger = { info: jest.fn(), warn: jest.fn(), debug: jest.fn(), error: jest.fn() };
+      let seq = 0;
+
+      const awaitingDeposit = (intentId: string) =>
+        handleAwaitingDepositProjection(getContainer(), intentId, `msg_reject_${intentId}`, logger);
+
+      const cartMetadata = async (cartId: string) =>
+        (await getContainer().resolve(Modules.CART).retrieveCart(cartId)).metadata;
+
+      const couponCheckout = async () => {
+        const code = `REJECT${++seq}`;
+        const promo = await api.post(
+          '/admin/promotions',
+          {
+            code,
+            type: 'standard',
+            is_automatic: false,
+            status: 'active',
+            application_method: { type: 'percentage', value: 10, target_type: 'order', currency_code: 'krw' },
+            additional_data: { visibility: 'public' },
+          },
+          adminHeaders,
+        );
+        const checkout = await startCheckout(1, [code]);
+        wallet.simulateAwaitingDeposit(checkout.intentId);
+        return { ...checkout, promotionId: promo.data.promotion.id as string };
+      };
+
+      const couponEnds: Record<string, (promotionId: string) => Promise<unknown>> = {
+        만료: async (promotionId) => {
+          const meta = getContainer().resolve(PROMOTION_META_MODULE) as any;
+          const row = await meta.getByPromotionId(promotionId);
+          return meta.updatePromotionMetas([{ id: row.id, ends_at: new Date(Date.now() - 1000) }]);
+        },
+        비활성화: (promotionId) => api.post(`/admin/promotions/${promotionId}`, { status: 'inactive' }, adminHeaders),
+        '캠페인 종료': async (promotionId) => {
+          const promotions = getContainer().resolve(Modules.PROMOTION) as any;
+          const [campaign] = await promotions.createCampaigns([
+            { name: 'ended', campaign_identifier: `ended-${seq}`, ends_at: new Date(Date.now() - 1000) },
+          ]);
+          return promotions.updatePromotions([{ id: promotionId, campaign_id: campaign.id }]);
+        },
+        삭제: (promotionId) => api.delete(`/admin/promotions/${promotionId}`, adminHeaders),
+      };
+
+      it.each(Object.keys(couponEnds))('쿠폰 %s → 계좌를 닫고 쿠폰 때문이라고 알린다', async (how) => {
+        const { cartId, intentId, promotionId } = await couponCheckout();
+        await couponEnds[how](promotionId);
+
+        await awaitingDeposit(intentId);
+
+        expect(wallet.intents.get(intentId)).toMatchObject({ canceled: true, orderRejection: 'COUPON' });
+        expect(await orderIdForCart(cartId)).toBeNull();
+        expect(await reservationCount()).toBe(0);
+      });
+
+      it('주문이 만들어진 뒤 쿠폰이 꺼지면 주문과 입금 처리는 그대로다', async () => {
+        const { cartId, intentId, promotionId } = await couponCheckout();
+        await awaitingDeposit(intentId);
+        await couponEnds['비활성화'](promotionId);
+
+        await awaitingDeposit(intentId); // 같은 이벤트가 다시 와도
+        wallet.simulateDeposit(intentId);
+        await handleCaptureProjection(getContainer(), intentId, 'msg_paid_after', logger);
+
+        expect(wallet.intents.get(intentId)!.canceled).toBe(false);
+        expect(await orderIdForCart(cartId)).toBeTruthy();
+      });
+
+      it('재고 부족 → 계좌를 닫고, 카트는 카드로 다시 살 수 있게 입금대기 표식만 지운다', async () => {
+        const { cartId, intentId } = await startCheckout(1);
+        await getContainer().resolve(Modules.CART).updateCarts(cartId, { metadata: { source_cart_id: 'cart_src' } });
+        wallet.simulateAwaitingDeposit(intentId);
+        await setStock(0);
+
+        await awaitingDeposit(intentId);
+
+        expect(wallet.intents.get(intentId)).toMatchObject({ canceled: true, orderRejection: 'OUT_OF_STOCK' });
+        const metadata = await cartMetadata(cartId);
+        expect(metadata?.source_cart_id).toBe('cart_src');
+        expect(metadata?.bank_transfer_status ?? null).toBeNull();
+      });
+
+      it('그사이 입금됐으면 취소하지 않고 끝낸다', async () => {
+        const { intentId } = await startCheckout(1);
+        await setStock(0);
+        wallet.simulateDeposit(intentId);
+
+        await expect(awaitingDeposit(intentId)).resolves.toBeUndefined();
+
+        expect(wallet.intents.get(intentId)!.canceled).toBe(false);
+      });
+
+      it('계좌를 닫지 못하면 실패로 남겨 다시 시도하게 한다', async () => {
+        const { intentId } = await startCheckout(1);
+        wallet.simulateAwaitingDeposit(intentId);
+        await setStock(0);
+        wallet.cancelFails = true;
+
+        await expect(awaitingDeposit(intentId)).rejects.toThrow(/BANK_TRANSFER_CANCEL_FAILED/);
+      });
     });
 
     /**

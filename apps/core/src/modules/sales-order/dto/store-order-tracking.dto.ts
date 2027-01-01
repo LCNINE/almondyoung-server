@@ -78,6 +78,14 @@ export type StoreOrderTrackingStatus = (typeof STORE_ORDER_TRACKING_STATUSES)[nu
 export const STORE_SHIPMENT_SOURCES = ['wms', 'legacy', 'print', 'sellmate_upload'] as const;
 export type StoreShipmentSource = (typeof STORE_SHIPMENT_SOURCES)[number];
 
+export class StoreParcelItemDto {
+  @ApiProperty({ example: '속눈썹 영양제' })
+  productName: string;
+
+  @ApiProperty({ example: 1 })
+  quantity: number;
+}
+
 export class StoreShipmentDto {
   @ApiProperty({ description: '이 배송 묶음의 유일 키 — 목록 key 는 이것으로 쓴다' })
   legId: string;
@@ -113,7 +121,10 @@ export class StoreShipmentDto {
   @ApiPropertyOptional({ description: '택배사 배송조회 URL' })
   trackingUrl: string | null;
 
-  @ApiProperty({ description: '출고 상태. unknown = 송장은 있으나 택배사 사건이 아직 없어 배송 상태를 모른다', example: 'in_transit' })
+  @ApiProperty({
+    description: '출고 상태. unknown = 송장은 있으나 택배사 사건이 아직 없어 배송 상태를 모른다',
+    example: 'in_transit',
+  })
   status: string;
 
   @ApiPropertyOptional({ description: '출고일시' })
@@ -133,6 +144,9 @@ export class StoreShipmentDto {
 
   @ApiProperty({ description: '재출고와 회수를 포함한 출고 시도 이력', type: [StoreDispatchAttemptDto] })
   dispatchAttempts: StoreDispatchAttemptDto[];
+
+  @ApiPropertyOptional({ type: [StoreParcelItemDto], description: '업로드 송장에 담긴 상품. 모르면 생략' })
+  parcelItems?: StoreParcelItemDto[];
 }
 
 export class StoreOrderTrackingResponseDto {
@@ -152,6 +166,9 @@ export class StoreOrderTrackingResponseDto {
 
   @ApiProperty({ description: '출고 정보 목록', type: [StoreShipmentDto] })
   shipments: StoreShipmentDto[];
+
+  @ApiPropertyOptional({ description: '아직 보내지 않은 상품이 남아 있다(업로드 송장에 담긴 상품으로 판단)' })
+  hasUnshippedItems?: boolean;
 }
 
 export class StoreReturnProgressResponseDto {
@@ -165,7 +182,8 @@ export class StoreReturnProgressResponseDto {
   waybillNo: string | null;
 
   @ApiProperty({
-    description: '회수 상태 — none: 회수 접수 전·없음, requested: 회수 접수됨, picked_up: 기사님이 가져감, cancelled: 회수 취소',
+    description:
+      '회수 상태 — none: 회수 접수 전·없음, requested: 회수 접수됨, picked_up: 기사님이 가져감, cancelled: 회수 취소',
     enum: ['none', 'requested', 'picked_up', 'cancelled'],
   })
   pickupStatus: 'none' | 'requested' | 'picked_up' | 'cancelled';

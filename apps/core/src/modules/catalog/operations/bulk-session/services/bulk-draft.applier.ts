@@ -17,8 +17,8 @@ import { UpsertPurchaseConstraintDto } from '../../../core/products/dto/purchase
 import { type ModifyOptionDisplayDto } from '../../../catalog.types';
 import { buildVersionData, type ImageResolver } from './bulk-draft.fields';
 import { buildOptionAdd, buildOptionModify, checkCreateStructure } from './bulk-draft.options';
-import { applyPriceChanges, toReplaceDto } from './bulk-draft.pricing';
-import { extractSimplePrices } from './form-export.pricing-judge';
+import { applyPriceChanges, findPriceRefusal, toPriceCells, toReplaceDto, touchesPrice } from './bulk-draft.pricing';
+import { extractSimplePrices, hadPriceCells } from './form-export.pricing-judge';
 import { applyDecisions } from './bulk-session.diff';
 import { ADDONS_FIELD, parseFieldPath, QUANTITY_DISCOUNT_FIELD } from './bulk-session.fields';
 import { parseCanonicalQuantityDiscount } from './bulk-quantity-discount';
@@ -162,32 +162,32 @@ export class BulkDraftApplier {
     //    없으면 조회 자체를 안 한다(combos.resolveCreated 와 같은 이유·같은 패턴). 정책 경로가
     //    이미 빠진 맵을 보므로, 정책만 바뀐 조합은 여기서 자동으로 손대지 않는 쪽이 된다.
     const touchesVariant = Object.keys(versionFields).some((path) => parseFieldPath(path)?.scope === 'variant');
-    const variantIdByCombo = touchesVariant
-      ? await this.combos.resolveExisting(masterId, draft.id, tx)
-      : new Map<string, string>();
+    const writesPrice = touchesPrice(versionFields) && hadPriceCells(input.baseSnapshot);
+    const variantIdByCombo =
+      touchesVariant || writesPrice
+        ? await this.combos.resolveExisting(masterId, draft.id, tx)
+        : new Map<string, string>();
     const cowMap = await this.applyVariantCodes(masterId, draft.id, versionFields, variantIdByCombo, tx);
 
     // ⑤ 가격. 두 경우에 **아예 손대지 않는다**:
-    //   (a) 얼린 판정이 false — replace 를 부르는 순간 복합 룰이 단순 override 로 뭉개진다(F9)
+    //   (a) 양식에 가격이 찍혀 나가지 않았다 — 그 칸은 값이 아니다
     //   (b) 이 행이 가격 칸을 하나도 안 건드렸다 — `_copyMappings` 가 복사한 룰이 이미 정답이다.
-    //       부르면 같은 룰을 지웠다 다시 만드는 왕복일 뿐이고, 더 나쁘게는 all_variants 판매가
-    //       룰이 없는 상품에서 `toReplaceDto` 가 throw 해 가격과 무관한 수정(브랜드만 바꾼 행)이
-    //       실패한다(Task 5 리뷰 — toReplaceDto 는 basePrice 가 null 이면 항상 throw 한다).
+    //       부르면 같은 룰을 지웠다 다시 만드는 왕복일 뿐이다.
+    // 써도 되는지는 이 draft 에 복사된 룰로 다시 정한다. replace 는 복합 룰을 단순 override 로 뭉개므로
+    // 양식을 받은 뒤 복합 룰이 생긴 상품은 행을 실패시킨다. 값만 다르면 사람이 고른 충돌 결정을 따른다.
     // 수량할인을 바꾼 행은 복사된 옛 표를 먼저 지운다. 가격 교체(replaceVersionRules)가 저장된 표를 새 가격으로
     // 다시 검사하므로, 가격과 표를 함께 바꾼 행이 «옛 표 × 새 가격»으로 잘못 거부되지 않게 한다. 새 표는 가격 뒤에 새 가격으로 검사된다.
     const quantityDiscount = this.readQuantityDiscount(versionFields);
     if (quantityDiscount !== undefined) await this.quantityDiscounts.deleteForVersion(masterId, draft.id, tx);
 
-    const touchesPrice = Object.keys(versionFields).some(
-      (path) =>
-        path === 'product.basePrice' ||
-        path === 'product.membershipPrice' ||
-        /^variant:.*\.(basePrice|membershipPrice)$/.test(path),
-    );
-    if (input.baseSnapshot.pricingEditable !== false && touchesPrice) {
+    if (writesPrice) {
       // 포크한 draft 의 룰을 읽는다(active 가 아니라) — _copyMappings 가 이미 복사했으므로
       // 값은 같지만, replace 대상과 "지금 이 draft 에 실제로 달린 것"을 일치시킨다.
-      const current = extractSimplePrices(await this.pricing.getVersionRules(draft.id, tx));
+      const rules = await this.pricing.getVersionRules(draft.id, tx);
+      const refusal = findPriceRefusal(input.baseSnapshot, toPriceCells(rules, cowMap), versionFields);
+      if (refusal) throw new BadRequestError(refusal);
+
+      const current = extractSimplePrices(rules);
       const { prices, errors: priceErrors } = applyPriceChanges(current, versionFields, cowMap);
       if (priceErrors.length > 0) throw new BadRequestError(formatRowErrors(priceErrors));
       await this.pricing.replaceVersionRules(draft.id, toReplaceDto(prices), tx);
@@ -196,7 +196,13 @@ export class BulkDraftApplier {
     if (quantityDiscount) {
       // 수정 행의 조합은 내보낼 때 쓴 옵션값 id 조합이다. 이 버전에 없는 조합은 조용히 버리지 않고 행을 실패시킨다.
       const live = new Set((await this.combos.resolveExisting(masterId, draft.id, tx)).keys());
-      await this.saveQuantityDiscount(masterId, draft.id, quantityDiscount, (combo) => (live.has(combo) ? combo : undefined), tx);
+      await this.saveQuantityDiscount(
+        masterId,
+        draft.id,
+        quantityDiscount,
+        (combo) => (live.has(combo) ? combo : undefined),
+        tx,
+      );
     }
 
     await this.applyConstraintUpdate(masterId, draft.id, versionFields, tx);
@@ -447,11 +453,18 @@ export class BulkDraftApplier {
     toIdKey: (combo: string) => string | undefined,
     tx: DbTransaction,
   ): Promise<void> {
-    const missing = input.variantOverrides.filter((o) => toIdKey(o.combination) === undefined).map((o) => o.combination);
+    const missing = input.variantOverrides
+      .filter((o) => toIdKey(o.combination) === undefined)
+      .map((o) => o.combination);
     if (missing.length > 0) {
-      throw new BadRequestError(`수량할인의 조합이 이 상품에 없습니다: ${missing.join(', ')}. 조합 시트의 «조합» 값을 그대로 붙여 넣어 주세요.`);
+      throw new BadRequestError(
+        `수량할인의 조합이 이 상품에 없습니다: ${missing.join(', ')}. 조합 시트의 «조합» 값을 그대로 붙여 넣어 주세요.`,
+      );
     }
-    const variantOverrides = input.variantOverrides.map((o) => ({ ...o, combination: toIdKey(o.combination) ?? o.combination }));
+    const variantOverrides = input.variantOverrides.map((o) => ({
+      ...o,
+      combination: toIdKey(o.combination) ?? o.combination,
+    }));
     await this.quantityDiscounts.upsertForDraft(masterId, versionId, { ...input, variantOverrides }, tx);
   }
 

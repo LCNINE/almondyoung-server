@@ -50,7 +50,6 @@ import { resumeHref } from "@/domains/almond-template/lib/edit-link"
 import { PrintFileNotice, PrintSourceButtons } from "./print-source"
 import { useTranslations } from "next-intl"
 import ProductPreviewPrice from "../product-preview-price"
-import { ProductShippingNotice } from "../product-shipping-notice"
 import CartAddedModal from "./cart-added-modal"
 import { showCartAddedToast } from "@/components/shared/cart-added-toast"
 import { isTimeSaleProduct } from "@/lib/utils/time-sale"
@@ -803,7 +802,6 @@ export default function ProductActions({
             product={product}
             focusVariant={focusItem?.variant}
           />
-          <ProductShippingNotice product={product} className="pb-2" />
 
           <Separator />
 

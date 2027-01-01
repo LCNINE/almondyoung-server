@@ -7,7 +7,7 @@ describe('shipment dispatch provider translations', () => {
       data: { successProductOrderIds: ['100000001'], failProductOrderInfos: [] },
       traceId: 'trace-1',
     });
-    const adapter = new NaverSmartstoreAdapter({ dispatchOrders } as any, {} as any, {} as any);
+    const adapter = new NaverSmartstoreAdapter({ dispatchOrders } as any, {} as any);
 
     const result = await adapter.executeCommand({
       type: 'dispatch.ship',
@@ -31,7 +31,7 @@ describe('shipment dispatch provider translations', () => {
 
   it('rejects a Naver dispatch without external line IDs before a provider call', async () => {
     const dispatchOrders = jest.fn();
-    const adapter = new NaverSmartstoreAdapter({ dispatchOrders } as any, {} as any, {} as any);
+    const adapter = new NaverSmartstoreAdapter({ dispatchOrders } as any, {} as any);
 
     const result = await adapter.executeCommand({
       type: 'dispatch.ship',
@@ -52,7 +52,7 @@ describe('shipment dispatch provider translations', () => {
         },
       ],
     });
-    const adapter = new NaverSmartstoreAdapter({ getOrderDetails } as any, {} as any, {} as any);
+    const adapter = new NaverSmartstoreAdapter({ getOrderDetails } as any, {} as any);
 
     await expect(
       adapter.reconcileCommand({
@@ -358,5 +358,91 @@ describe('shipment dispatch provider translations', () => {
         tracking: { companyCode: 'HANJIN', number: 'TRACK-2' },
       }),
     ).resolves.toEqual(expect.objectContaining({ applied: true }));
+  });
+
+  describe('택배사 코드 (#1136)', () => {
+    const naverShip = (companyCode: string) => ({
+      type: 'dispatch.ship' as const,
+      orderId: '1000000001',
+      items: [{ orderItemId: '100000001', quantity: 1 }],
+      tracking: { companyCode, number: 'TRACK-1' },
+      dispatchedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    });
+
+    it.each([
+      ['KDEXP', 'KDEXP'],
+      ['CJGLS', 'CJGLS'],
+    ])('네이버에 %s 를 %s 로 보낸다', async (companyCode, deliveryCompanyCode) => {
+      const dispatchOrders = jest.fn().mockResolvedValue({
+        data: { successProductOrderIds: ['100000001'], failProductOrderInfos: [] },
+        traceId: 'trace-1',
+      });
+      const adapter = new NaverSmartstoreAdapter({ dispatchOrders } as any, {} as any);
+
+      await adapter.executeCommand(naverShip(companyCode));
+
+      expect(dispatchOrders).toHaveBeenCalledWith([expect.objectContaining({ deliveryCompanyCode })]);
+    });
+
+    it('네이버: 표에 없는 택배사면 마켓을 부르지 않고 «다시 보내도 안 됨»으로 실패한다', async () => {
+      const dispatchOrders = jest.fn();
+      const adapter = new NaverSmartstoreAdapter({ dispatchOrders } as any, {} as any);
+
+      const result = await adapter.executeCommand(naverShip('EPOST'));
+
+      expect(result.success).toBe(false);
+      expect(result.errors).toEqual([{ message: expect.stringContaining('EPOST'), retryable: false }]);
+      expect(dispatchOrders).not.toHaveBeenCalled();
+    });
+
+    it('네이버: 표에 없는 택배사가 CJ대한통운으로 등록돼 있어도 «반영됨»으로 읽지 않는다', async () => {
+      const getOrderDetails = jest.fn().mockResolvedValue({
+        data: [
+          {
+            productOrder: { productOrderId: '100000001', productOrderStatus: 'DELIVERING' },
+            delivery: { deliveryCompanyCode: 'CJGLS', trackingNumber: 'TRACK-1' },
+          },
+        ],
+      });
+      const adapter = new NaverSmartstoreAdapter({ getOrderDetails } as any, {} as any);
+
+      await expect(adapter.reconcileCommand(naverShip('DAESIN'))).resolves.toEqual(
+        expect.objectContaining({ applied: false }),
+      );
+    });
+
+    it('쿠팡에 CJGLS 를 OTHER 가 아니라 CJGLS 로 보낸다', async () => {
+      const { adapter, uploadInvoices } = makeCoupang([liveItem(3002)]);
+
+      await adapter.executeCommand({ ...shipCommand, tracking: { companyCode: 'CJGLS', number: 'TRACK-2' } });
+
+      expect(uploadInvoices).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orderSheetInvoiceApplyDtos: [expect.objectContaining({ deliveryCompanyCode: 'CJGLS' })],
+        }),
+      );
+    });
+
+    it.each([
+      { ...shipCommand, tracking: { companyCode: 'LOTTE', number: 'TRACK-2' } },
+      { type: 'dispatch.update_tracking' as const, orderId: '9001', tracking: { companyCode: 'LOTTE', number: 'T' } },
+      {
+        type: 'return.register_collection_invoice' as const,
+        claimId: '7001',
+        collectionType: 'RETURN' as const,
+        tracking: { companyCode: 'LOTTE', number: 'T' },
+      },
+      { type: 'exchange.upload_invoice' as const, claimId: '7001', tracking: { companyCode: 'LOTTE', number: 'T' } },
+    ])('쿠팡 $type: 표에 없는 택배사면 마켓을 부르지 않는다', async (command) => {
+      const call = jest.fn();
+      const client = new Proxy({}, { get: () => call });
+      const adapter = new CoupangAdapter(client as any, client as any, client as any);
+
+      const result = await adapter.executeCommand(command);
+
+      expect(result.success).toBe(false);
+      expect(result.errors).toEqual([{ message: expect.stringContaining('LOTTE'), retryable: false }]);
+      expect(call).not.toHaveBeenCalled();
+    });
   });
 });

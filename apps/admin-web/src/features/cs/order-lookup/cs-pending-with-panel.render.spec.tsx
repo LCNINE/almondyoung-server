@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   pendingRequests,
   rememberPending,
@@ -99,6 +100,9 @@ jest.mock('@/features/order/one-order-direct/direct-delivery-dialog', () => ({
   DirectDeliveryDialog: () => null,
 }));
 jest.mock('./cs-ship-hold-dialog', () => ({ CsShipHoldDialog: () => null }));
+jest.mock('./order-shortage-notice', () => ({
+  OrderShortageNotice: () => null,
+}));
 jest.mock('sonner', () => ({
   toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() },
 }));
@@ -214,7 +218,11 @@ it('CS 목록에서 다시 하기 후 전송 성공하면 옛 안내를 없앤�
     isError: false,
     refetch: jest.fn(),
   });
-  render(<Together />);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Together />
+    </QueryClientProvider>
+  );
 
   await userEvent.click(
     within(screen.getByRole('status')).getByRole('button', {
@@ -237,7 +245,11 @@ it('같은 상자 분할 패널을 열어도 옛 안내는 남고 패널이 보�
     idempotencyKey: 'old-key',
     sentAt: Date.now() - 60_000,
   });
-  render(<Together />);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Together />
+    </QueryClientProvider>
+  );
 
   expect(screen.getAllByRole('status')).toHaveLength(1);
   await userEvent.click(screen.getByRole('button', { name: '분할' }));

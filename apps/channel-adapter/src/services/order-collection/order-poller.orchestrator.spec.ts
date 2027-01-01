@@ -16,8 +16,12 @@ import {
 import { OrderProcessingStageError } from './order-processing-stage.error';
 import { NaverOrderSource } from './naver-order.source';
 import { ChannelOrderTranslator } from './channel-order.translator';
-import { TranslatingOrderProvider } from './translating-order.provider';
-import { coupangRateLimiter } from '../../adapters/coupang/clients/coupang-rate-limiter';
+import { createOrderProvider, TranslatingOrderProvider } from './translating-order.provider';
+import { CoupangOrderSource } from './coupang-order.source';
+import { CollectedOrderReader } from './collected-order.reader';
+import { MarketOrderTracker } from '../market-stock/market-order-tracker';
+import { InMemoryMarketStock } from '../market-stock/testing/in-memory-market-stock';
+import { CoupangRateLimiter, coupangRateLimiter } from '../../adapters/coupang/clients/coupang-rate-limiter';
 
 describe('OrderPollerOrchestrator', () => {
   it('ingests a virtual provider through the transactional mapping and typed outbox path without polling Core', async () => {
@@ -41,6 +45,7 @@ describe('OrderPollerOrchestrator', () => {
       makeFailureService() as any,
       db as any,
       salesChannels as any,
+      makeMarketOrderTracker() as any,
     );
 
     const result = await orchestrator.ingestProvider(provider);
@@ -82,6 +87,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -127,6 +133,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -179,6 +186,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -228,6 +236,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -297,6 +306,7 @@ describe('OrderPollerOrchestrator', () => {
       makeFailureService() as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -347,6 +357,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -395,6 +406,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -431,6 +443,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -474,6 +487,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -514,6 +528,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -574,6 +589,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -618,6 +634,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -656,6 +673,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await Promise.all([orchestrator.poll(), orchestrator.poll()]);
@@ -699,6 +717,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -750,6 +769,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await Promise.all([orchestrator.poll(), orchestrator.poll()]);
@@ -777,6 +797,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -815,6 +836,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -864,6 +886,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -901,6 +924,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -935,6 +959,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -975,6 +1000,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -1011,6 +1037,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -1041,6 +1068,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -1080,6 +1108,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     const result = await orchestrator.replayFailure('failure_1');
@@ -1133,6 +1162,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     const result = await orchestrator.replayFailure('failure_1');
@@ -1218,6 +1248,7 @@ describe('OrderPollerOrchestrator', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -1270,6 +1301,7 @@ describe('OrderPollerOrchestrator — 주문 단위 격리 (#1016 1번 행)', ()
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa']) as any,
+      makeMarketOrderTracker() as any,
     );
     return { orchestrator, syncStatus, failures, db };
   }
@@ -1566,6 +1598,7 @@ describe('OrderPollerOrchestrator — 처리 실패 되살리기 (#1016 1번 행
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa']) as any,
+      makeMarketOrderTracker() as any,
     );
     const eventTypes = () => outbox.enqueue.mock.calls.map(([event]) => event.eventType);
     return { orchestrator, provider, syncStatus, outbox, failures, eventTypes };
@@ -1789,6 +1822,7 @@ describe('OrderPollerOrchestrator — 식별 실패 replay 의 lifecycle (#1016 
       failures as any,
       makeDb() as any,
       makeSalesChannelClient(['medusa']) as any,
+      makeMarketOrderTracker() as any,
     );
     const eventTypes = () => outbox.enqueue.mock.calls.map(([event]) => event.eventType);
     return { orchestrator, provider, failures, eventTypes };
@@ -1858,6 +1892,7 @@ describe('OrderPollerOrchestrator — 채널 활성 게이트 (#654)', () => {
       makeFailureService() as any,
       makeDb() as any,
       makeSalesChannelClient([]) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -1882,6 +1917,7 @@ describe('OrderPollerOrchestrator — 채널 활성 게이트 (#654)', () => {
       makeFailureService() as any,
       makeDb() as any,
       makeSalesChannelClient([]) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -1910,6 +1946,7 @@ describe('OrderPollerOrchestrator — 채널 활성 게이트 (#654)', () => {
       makeFailureService() as any,
       makeDb() as any,
       makeSalesChannelClient(['medusa']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -1937,6 +1974,7 @@ describe('OrderPollerOrchestrator — 채널 활성 게이트 (#654)', () => {
       makeFailureService() as any,
       makeDb() as any,
       makeSalesChannelClient(new Error('core unreachable')) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -1961,6 +1999,7 @@ describe('OrderPollerOrchestrator — 채널 활성 게이트 (#654)', () => {
       makeFailureService() as any,
       makeDb() as any,
       client as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -1992,6 +2031,7 @@ describe('OrderPollerOrchestrator — 채널 활성 게이트 (#654)', () => {
       failures as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -2015,6 +2055,7 @@ describe('OrderPollerOrchestrator — 채널 활성 게이트 (#654)', () => {
       makeFailureService() as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -2057,6 +2098,7 @@ describe('OrderPollerOrchestrator — 채널 활성 게이트 (#654)', () => {
       makeFailureService() as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -2096,6 +2138,7 @@ describe('OrderPollerOrchestrator — 채널 활성 게이트 (#654)', () => {
       makeFailureService() as any,
       db as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -2131,6 +2174,7 @@ describe('OrderPollerOrchestrator — 채널 활성 게이트 (#654)', () => {
       makeFailureService() as any,
       makeDb() as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -2157,6 +2201,7 @@ describe('OrderPollerOrchestrator — 채널 활성 게이트 (#654)', () => {
       makeFailureService() as any,
       makeDb() as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -2183,6 +2228,7 @@ describe('OrderPollerOrchestrator — 채널 활성 게이트 (#654)', () => {
       makeFailureService() as any,
       makeDb() as any,
       makeSalesChannelClient(['medusa', 'naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -2212,6 +2258,7 @@ describe('OrderPollerOrchestrator.syncOrder — 즉시 끌어오기 (#1016 5번 
       failures as any,
       db as any,
       salesChannels as any,
+      makeMarketOrderTracker() as any,
     );
     const eventTypes = () => outbox.enqueue.mock.calls.map(([event]) => event.eventType);
     return { orchestrator, provider, syncStatus, outbox, hashes, failures, eventTypes };
@@ -2357,12 +2404,13 @@ describe('OrderPollerOrchestrator.syncOrder — 즉시 끌어오기 (#1016 5번 
 
 describe('OrderPollerOrchestrator — 네이버 취소요청 관측 (마켓 고객 취소요청 승인)', () => {
   const naverDetail = (overrides: Record<string, unknown> = {}) => ({
-    // 결제 시각을 UTC 로 둔다 — 네이버 +09:00 `createdAt` 이 OrderCreated 계약을 못 통과하는 것은 별건이다(위 «네이버 +09:00 시각» 스펙).
-    order: { orderId: 'ord-1', paymentDate: '2026-08-18T15:00:00.000Z', ordererName: '홍길동' },
+    // 네이버 결제 시각은 +09:00 이다 — 그대로 실으면 OrderCreated 계약을 못 통과해 네이버 주문이 하나도 안 들어온다.
+    order: { orderId: 'ord-1', paymentDate: '2026-08-19T00:00:00.000+09:00', ordererName: '홍길동' },
     productOrder: {
       productOrderId: 'po-1',
       productOrderStatus: 'PAYED',
       productId: 'prd-1',
+      itemNo: 'opt-1',
       productName: '세럼',
       quantity: 2,
       unitPrice: 10000,
@@ -2423,6 +2471,7 @@ describe('OrderPollerOrchestrator — 네이버 취소요청 관측 (마켓 고�
       failures as any,
       db as any,
       makeSalesChannelClient(['naver']) as any,
+      makeMarketOrderTracker() as any,
     );
     return {
       orchestrator,
@@ -2451,6 +2500,7 @@ describe('OrderPollerOrchestrator — 네이버 취소요청 관측 (마켓 고�
 
     expect(enqueued.map((event) => event.eventType)).toEqual(['OrderCreated', 'ChannelCancelRequested']);
     const created = enqueued[0].payload;
+    expect(created.createdAt).toBe('2026-08-18T15:00:00.000Z');
     expect(enqueued[1].payload).toEqual({
       orderId: created.orderId,
       salesChannel: 'naver',
@@ -2470,7 +2520,7 @@ describe('OrderPollerOrchestrator — 네이버 취소요청 관측 (마켓 고�
     const { orchestrator, failures, enqueued, next } = setupNaver([
       naverDetail(),
       {
-        ...naverDetail({ claimStatus: 'CANCEL_DONE', claimId: 'cl-1' }),
+        ...naverDetail({ claimStatus: 'CANCEL_DONE', claimId: 'cl-1', initialQuantity: 2, remainQuantity: 1 }),
         currentClaim: { cancel: { requestQuantity: 1 } },
       },
     ]);
@@ -2523,6 +2573,7 @@ describe('OrderPollerOrchestrator — 네이버 취소요청 관측 (마켓 고�
       failures as any,
       db as any,
       makeSalesChannelClient(['naver']) as any,
+      makeMarketOrderTracker() as any,
     );
 
     await orchestrator.poll();
@@ -2552,7 +2603,12 @@ describe('OrderPollerOrchestrator — 수집 커밋 뒤 acknowledgeCollected 훅
 
   function setup(
     fetchResult: object | object[],
-    options: { acknowledge?: jest.Mock | null; failOnEnqueueFor?: string } = {},
+    options: {
+      acknowledge?: jest.Mock | null;
+      failOnEnqueueFor?: string;
+      unacknowledged?: jest.Mock;
+      collected?: string[];
+    } = {},
   ) {
     const acknowledge =
       options.acknowledge === undefined ? jest.fn().mockResolvedValue(undefined) : options.acknowledge;
@@ -2560,6 +2616,7 @@ describe('OrderPollerOrchestrator — 수집 커밋 뒤 acknowledgeCollected 훅
       channel: 'medusa',
       fetchOrders: fetchOrdersMock(fetchResult),
       ...(acknowledge ? { acknowledgeCollected: acknowledge } : {}),
+      ...(options.unacknowledged ? { listUnacknowledged: options.unacknowledged } : {}),
     };
     const syncStatus = makeSyncStatus();
     const failures = makeFailureService();
@@ -2574,8 +2631,9 @@ describe('OrderPollerOrchestrator — 수집 커밋 뒤 acknowledgeCollected 훅
       outbox as any,
       makeHashService() as any,
       failures as any,
-      makeDb() as any,
+      makeDb({ collected: options.collected }) as any,
       makeSalesChannelClient(['medusa']) as any,
+      makeMarketOrderTracker() as any,
     );
     return { orchestrator, syncStatus, acknowledge };
   }
@@ -2665,7 +2723,33 @@ describe('OrderPollerOrchestrator — 수집 커밋 뒤 acknowledgeCollected 훅
     jest.restoreAllMocks();
   });
 
-  it('훅이 없는 provider(Medusa·Naver)는 전과 같다', async () => {
+  it('채널에 접수되지 않은 채 남은 주문은 우리가 수집한 것만 다시 넘긴다', async () => {
+    const { orchestrator, acknowledge } = setup(
+      { orders: [order('A', '00')], failures: [], lifecycleEvents: [] },
+      { unacknowledged: jest.fn().mockResolvedValue(['A', 'B', 'not-ours']), collected: ['B', 'C'] },
+    );
+
+    await orchestrator.poll();
+
+    expect(acknowledge).toHaveBeenCalledTimes(1);
+    expect(acknowledge).toHaveBeenCalledWith(['A', 'B']);
+  });
+
+  it('남은 주문을 못 읽어도 이번 주기에 수집한 주문은 넘긴다', async () => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { orchestrator, syncStatus, acknowledge } = setup(
+      { orders: [order('A', '00')], failures: [], lifecycleEvents: [] },
+      { unacknowledged: jest.fn().mockRejectedValue(new Error('naver down')) },
+    );
+
+    await orchestrator.poll();
+
+    expect(acknowledge).toHaveBeenCalledWith(['A']);
+    expect(syncStatus.recordSyncFailure).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
+  });
+
+  it('훅이 없는 provider(Medusa)는 전과 같다', async () => {
     const { orchestrator, syncStatus } = setup(
       { orders: [order('A', '00')], failures: [], lifecycleEvents: [] },
       { acknowledge: null },
@@ -2674,6 +2758,386 @@ describe('OrderPollerOrchestrator — 수집 커밋 뒤 acknowledgeCollected 훅
     await orchestrator.poll();
 
     expect(syncStatus.recordSyncComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('OrderPollerOrchestrator — 마켓이 판 수량 기록 (#1246)', () => {
+  const ORDER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const collectable = (minute: string) =>
+    makeOrder(`2026-12-31T01:${minute}:00.000Z`, { externalOrderId: 'A', orderId: ORDER_ID });
+  const marketOrder = (externalOrderId: string, unsettledQuantity: number) => ({
+    externalOrderId,
+    lines: [{ channelItemId: `item-${externalOrderId}`, unsettledQuantity }],
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  function setup(
+    fetchOrders: jest.Mock,
+    options: {
+      channel?: 'naver' | 'medusa' | 'coupang';
+      failEnqueue?: boolean;
+      acknowledge?: jest.Mock;
+      readMarketOrder?: jest.Mock;
+    } = {},
+  ) {
+    for (const level of ['warn', 'error'] as const) {
+      jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined);
+    }
+    const channel = options.channel ?? 'naver';
+    const db = makeDb();
+    const syncStatus = makeSyncStatus();
+    const store = new InMemoryMarketStock(db.mappings);
+    const hashes = makeHashService();
+    const tracker = new MarketOrderTracker(store as any, { lookup: jest.fn() } as any, hashes as any);
+    const failures = makeFailureService();
+    const fetchOrderForSync = jest.fn();
+    const observe = jest.spyOn(tracker, 'observe');
+    const requestResend = jest.spyOn(tracker, 'requestResend');
+    const orchestrator = new OrderPollerOrchestrator(
+      [
+        {
+          channel,
+          fetchOrders,
+          fetchOrderForSync,
+          ...(options.acknowledge ? { acknowledgeCollected: options.acknowledge } : {}),
+          ...(options.readMarketOrder ? { readMarketOrder: options.readMarketOrder } : {}),
+        } as ChannelOrderProvider,
+      ],
+      syncStatus as any,
+      {
+        enqueue: jest.fn(async () => {
+          if (options.failEnqueue) throw new Error('contract violation');
+        }),
+      } as any,
+      hashes as any,
+      failures as any,
+      db as any,
+      makeSalesChannelClient([channel]) as any,
+      tracker,
+    );
+    const caughtUp = () => syncStatus.recordSyncComplete.mock.calls.at(-1)?.[2].caughtUp;
+    return {
+      orchestrator,
+      syncStatus,
+      db,
+      store,
+      tracker,
+      observe,
+      requestResend,
+      caughtUp,
+      failures,
+      fetchOrderForSync,
+    };
+  }
+
+  it('새 주문을 수집한 주기에 줄이 남고 매핑도 생긴다 — 순서가 바뀌면 «이미 core 에 들어간 주문»으로 보인다', async () => {
+    const { orchestrator, db, store, caughtUp } = setup(
+      jest.fn().mockResolvedValue({
+        orders: [collectable('00')],
+        failures: [],
+        marketOrders: [marketOrder('A', 2)],
+        caughtUp: true,
+      }),
+    );
+
+    await orchestrator.poll();
+
+    expect(db.mappings.has('naver:A')).toBe(true);
+    expect(store.lines.get('A')).toEqual([{ channelItemId: 'item-A', quantity: 2 }]);
+    expect(caughtUp()).toBe(true);
+  });
+
+  it('격리된 주문의 줄도 남는다', async () => {
+    const failure = makeFailure('2026-12-31T01:00:00.000Z');
+    const { orchestrator, store } = setup(
+      jest.fn().mockResolvedValue({
+        orders: [],
+        failures: [failure],
+        marketOrders: [marketOrder(failure.externalOrderId, 3)],
+        caughtUp: true,
+      }),
+    );
+
+    await orchestrator.poll();
+
+    expect([...store.lines.keys()]).toEqual([failure.externalOrderId]);
+  });
+
+  it('이미 수집된 주문에 새 변화가 있으면 그 상품을 다시 보내게 하고, 없으면 하지 않는다', async () => {
+    const changed = collectable('01');
+    changed.changes = { ...changed.changes, totalAmount: changed.changes.totalAmount + 1 };
+    const cycle = (order: OrderFetchItem) => ({
+      orders: [order],
+      failures: [],
+      marketOrders: [marketOrder('A', 2)],
+      caughtUp: true,
+    });
+    const { orchestrator, store } = setup(
+      jest
+        .fn()
+        .mockResolvedValueOnce(cycle(collectable('00')))
+        .mockResolvedValueOnce(cycle(collectable('00')))
+        .mockResolvedValueOnce(cycle(changed)),
+    );
+
+    await orchestrator.poll();
+    store.resend.clear();
+    await orchestrator.poll();
+    expect([...store.resend]).toEqual([]);
+    await orchestrator.poll();
+    expect([...store.resend]).toEqual(['item-A']);
+  });
+
+  it('수집기가 덜 읽었다고 하면 따라잡지 않은 것이다', async () => {
+    const { orchestrator, caughtUp } = setup(
+      jest.fn().mockResolvedValue({ orders: [], failures: [], marketOrders: [], caughtUp: false }),
+    );
+
+    await orchestrator.poll();
+
+    expect(caughtUp()).toBe(false);
+  });
+
+  const unread = (externalOrderId: string): OrderProcessingFailureItem => ({
+    externalOrderId,
+    sourceUpdatedAt: '2026-12-31T01:05:00.000Z',
+    stage: 'fetch',
+    error: 'naver 500',
+    input: {},
+  });
+  const read = (orders: OrderFetchItem[], processingFailures: OrderProcessingFailureItem[]) =>
+    jest.fn().mockResolvedValue({ orders, failures: [], processingFailures, marketOrders: [], caughtUp: true });
+
+  it('못 읽은 주문 하나 때문에 채널 전체의 재고 전송을 멈추지 않는다', async () => {
+    const { orchestrator, caughtUp } = setup(read([], [unread('X')]));
+
+    await orchestrator.poll();
+
+    expect(caughtUp()).toBe(true);
+  });
+
+  it('여러 주문을 못 읽고 하나도 처리하지 못했으면 따라잡지 않은 것이다', async () => {
+    const { orchestrator, caughtUp } = setup(read([], [unread('X'), unread('Y')]));
+
+    await orchestrator.poll();
+
+    expect(caughtUp()).toBe(false);
+  });
+
+  it('읽었지만 해석하지 못한 주문은 못 읽은 주문으로 세지 않는다', async () => {
+    const untranslated = (id: string): OrderProcessingFailureItem => ({ ...unread(id), stage: 'translate' });
+    const { orchestrator, caughtUp } = setup(read([], [untranslated('X'), untranslated('Y')]));
+
+    await orchestrator.poll();
+
+    expect(caughtUp()).toBe(true);
+  });
+
+  it('못 읽은 주문이 있어도 처리된 주문이 있으면 따라잡은 것이다', async () => {
+    const { orchestrator, caughtUp, db } = setup(read([collectable('00')], [unread('X'), unread('Y')]));
+
+    await orchestrator.poll();
+
+    expect(db.mappings.has('naver:A')).toBe(true);
+    expect(caughtUp()).toBe(true);
+  });
+
+  it('적재에 실패한 주문은 수량을 남겼으므로 따라잡은 것이다', async () => {
+    const second = makeOrder('2026-12-31T01:01:00.000Z', {
+      externalOrderId: 'B',
+      orderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    });
+    const { orchestrator, store, caughtUp, failures } = setup(
+      jest.fn().mockResolvedValue({
+        orders: [collectable('00'), second],
+        failures: [],
+        marketOrders: [marketOrder('A', 2), marketOrder('B', 1)],
+        caughtUp: true,
+      }),
+      { failEnqueue: true },
+    );
+
+    await orchestrator.poll();
+
+    expect(failures.recordProcessingFailure).toHaveBeenCalledTimes(2);
+    expect([...store.lines.keys()]).toEqual(['A', 'B']);
+    expect(caughtUp()).toBe(true);
+  });
+
+  it('기록에 실패하면 주문을 처리하지 않고 주기를 실패로 끝낸다 — 수집만 앞서가면 팔린 수량을 빼지 못한다', async () => {
+    const { orchestrator, syncStatus, db, observe } = setup(
+      jest.fn().mockResolvedValue({
+        orders: [collectable('00')],
+        failures: [],
+        marketOrders: [marketOrder('A', 2)],
+        caughtUp: true,
+      }),
+    );
+    observe.mockRejectedValue(new Error('db down'));
+
+    await orchestrator.poll();
+
+    expect(db.mappings.size).toBe(0);
+    expect(syncStatus.recordSyncComplete).not.toHaveBeenCalled();
+    expect(syncStatus.recordSyncFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it('다시 보낼 표시를 채널 접수 처리보다 먼저 남긴다 — 접수 중에 내려가면 다음 주기는 바뀐 것이 없다고 본다', async () => {
+    const acknowledge = jest.fn().mockResolvedValue(undefined);
+    const { orchestrator, requestResend } = setup(
+      jest.fn().mockResolvedValue({
+        orders: [collectable('00')],
+        failures: [],
+        marketOrders: [marketOrder('A', 2)],
+        caughtUp: true,
+      }),
+      { acknowledge },
+    );
+
+    await orchestrator.poll();
+
+    expect(requestResend.mock.invocationCallOrder[0]).toBeLessThan(acknowledge.mock.invocationCallOrder[0]);
+  });
+
+  describe('채널 목록에서 사라진 주문', () => {
+    const departed = () =>
+      jest.fn(async (externalOrderId: string) => ({
+        externalOrderId,
+        lines: [{ channelItemId: `item-${externalOrderId}`, unsettledQuantity: 2, onlyIfCollected: true as const }],
+      }));
+    const held = (externalOrderId: string) => [{ channelItemId: `item-${externalOrderId}`, quantity: 2 }];
+
+    it('하나씩 조회해 줄을 지우고 번호를 남긴다', async () => {
+      const readMarketOrder = departed();
+      const { orchestrator, store } = setup(read([], []), { channel: 'coupang', readMarketOrder });
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+      const log = jest.spyOn(Logger.prototype, 'log');
+      store.lines.set('Y', held('Y'));
+
+      await orchestrator.poll();
+
+      expect(store.lines.size).toBe(0);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('core 재고를 손으로 맞춘다: Y'));
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('1건의 줄을 지웠다: Y'));
+    });
+
+    it('목록에는 있는데 읽지 못한 주문은 사라진 것이 아니다', async () => {
+      const readMarketOrder = departed();
+      const { orchestrator, store } = setup(read([], [unread('X')]), { channel: 'coupang', readMarketOrder });
+      store.lines.set('X', held('X'));
+      store.lines.set('Y', held('Y'));
+
+      await orchestrator.poll();
+
+      expect(readMarketOrder.mock.calls).toEqual([['Y']]);
+      expect([...store.lines.keys()]).toEqual(['X']);
+    });
+
+    it('정리에 실패해도 주기는 성공이다', async () => {
+      const { orchestrator, syncStatus, tracker } = setup(read([], []), {
+        channel: 'coupang',
+        readMarketOrder: departed(),
+      });
+      const settle = jest.spyOn(tracker, 'settleVanished').mockRejectedValue(new Error('db down'));
+
+      await orchestrator.poll();
+
+      expect(settle).toHaveBeenCalledTimes(1);
+      expect(syncStatus.recordSyncComplete).toHaveBeenCalledTimes(1);
+      expect(syncStatus.recordSyncFailure).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('주기 밖에서 되살린 주문', () => {
+    const quiet = () => jest.fn().mockResolvedValue({ orders: [], failures: [], marketOrders: [], caughtUp: true });
+    const processingRow = {
+      id: 'processing_A',
+      channel: 'naver',
+      externalOrderId: 'A',
+      reason: ORDER_COLLECTION_PROCESSING_FAILED,
+      status: 'quarantined',
+      attemptCount: 1,
+      sourceUpdatedAt: new Date('2026-12-31T01:00:00.000Z'),
+    };
+    const identificationRow = { ...processingRow, id: 'failure_A', reason: CHANNEL_PRODUCT_IDENTIFICATION_FAILED };
+    const synced = (unsettledQuantity: number, overrides: { eligibleForOrderCreation?: boolean } = {}) => ({
+      outcome: { kind: 'order', order: { ...collectable('00'), ...overrides } },
+      lifecycle: [],
+      marketOrder: marketOrder('A', unsettledQuantity),
+    });
+
+    it('자동 재시도가 수집한 주문의 수량도 남긴다 — 안 남기면 core 가 만들 때까지 아무도 빼지 않는다', async () => {
+      const { orchestrator, store, failures, fetchOrderForSync } = setup(quiet());
+      failures.findRetryableProcessingFailures.mockResolvedValue([processingRow] as never);
+      fetchOrderForSync.mockResolvedValue(synced(2));
+
+      await orchestrator.poll();
+
+      expect(store.lines.get('A')).toEqual([{ channelItemId: 'item-A', quantity: 2 }]);
+    });
+
+    it('자동 재시도가 취소로 끝난 것을 보면 남긴 줄을 지운다 — 안 지우면 그 수량이 영영 묶인다', async () => {
+      const { orchestrator, store, failures, fetchOrderForSync } = setup(quiet());
+      store.lines.set('A', [{ channelItemId: 'item-A', quantity: 2 }]);
+      failures.findRetryableProcessingFailures.mockResolvedValue([processingRow] as never);
+      fetchOrderForSync.mockResolvedValue(synced(0, { eligibleForOrderCreation: false }));
+
+      await orchestrator.poll();
+
+      expect(store.lines.size).toBe(0);
+      expect([...store.resend]).toEqual(['item-A']);
+    });
+
+    it('즉시 끌어오기로 새 변화가 나가면 그 상품을 다시 보내게 한다', async () => {
+      const { orchestrator, store, fetchOrderForSync } = setup(quiet());
+      fetchOrderForSync.mockResolvedValueOnce(synced(2));
+      await orchestrator.syncOrder('naver', 'A');
+      store.lines.clear(); // core 가 주문을 만들어 정리됐다
+      store.resend.clear();
+      const changed = synced(2);
+      changed.outcome.order.changes = { ...changed.outcome.order.changes, totalAmount: 1 };
+      fetchOrderForSync.mockResolvedValueOnce(changed);
+
+      await orchestrator.syncOrder('naver', 'A');
+
+      expect([...store.resend]).toEqual(['item-A']);
+    });
+
+    it('식별 실패 격리를 풀 때 취소돼 있으면 남긴 줄을 지운다', async () => {
+      const { orchestrator, store, failures, fetchOrderForSync } = setup(quiet());
+      store.lines.set('A', [{ channelItemId: 'item-A', quantity: 2 }]);
+      failures.findById.mockResolvedValue(identificationRow);
+      fetchOrderForSync.mockResolvedValue(synced(0, { eligibleForOrderCreation: false }));
+
+      await orchestrator.replayFailure('failure_A');
+
+      expect(store.lines.size).toBe(0);
+    });
+
+    it('식별 실패 격리를 풀어 수집하면 지금 수량을 남기고 다시 보내게 한다', async () => {
+      const { orchestrator, store, requestResend, failures, fetchOrderForSync } = setup(quiet());
+      failures.findById.mockResolvedValue(identificationRow);
+      fetchOrderForSync.mockResolvedValue(synced(1));
+
+      await orchestrator.replayFailure('failure_A');
+
+      expect(store.lines.get('A')).toEqual([{ channelItemId: 'item-A', quantity: 1 }]);
+      expect(requestResend).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('마켓 주문을 내지 않는 채널(Medusa)은 기록하지 않는다', async () => {
+    const { orchestrator, observe, requestResend, caughtUp } = setup(
+      jest.fn().mockResolvedValue({ orders: [collectable('00')], failures: [] }),
+      { channel: 'medusa' },
+    );
+
+    await orchestrator.poll();
+
+    expect(observe).not.toHaveBeenCalled();
+    expect(requestResend).not.toHaveBeenCalled();
+    expect(caughtUp()).toBe(false);
   });
 });
 
@@ -2705,6 +3169,7 @@ describe('OrderPollerOrchestrator — 겹친 주기 막기·주기 로그 (#1245
       makeFailureService() as any,
       makeDb({ lockedElsewhere }) as any,
       makeSalesChannelClient(['coupang', 'medusa']) as any,
+      makeMarketOrderTracker() as any,
     );
   }
 
@@ -3280,6 +3745,14 @@ function makeSyncStatus(initialLastSyncAt: Date | null = null) {
   };
 }
 
+/** 마켓 주문을 내지 않는 provider(Medusa)의 스펙용 — 불리면 `not.toHaveBeenCalled` 가 잡는다. */
+function makeMarketOrderTracker() {
+  return {
+    observe: jest.fn().mockResolvedValue(undefined),
+    requestResend: jest.fn().mockResolvedValue(undefined),
+  };
+}
+
 function makeHashService() {
   const hashes = new Map<string, string>();
   const key = (source: string, resourceType: string, resourceId: string) => `${source}:${resourceType}:${resourceId}`;
@@ -3350,6 +3823,116 @@ function makeFailureService() {
     findAllOpenByExternalOrderId: jest.fn().mockResolvedValue([]),
   };
 }
+
+describe('OrderPollerOrchestrator — 쿠팡 즉시취소가 몰린 날 (#2081)', () => {
+  const NOW = new Date('2026-11-11T03:00:00.000Z');
+  const orderIds = (prefix: string, count: number) =>
+    Array.from({ length: count }, (_, index) => `${prefix}${String(index + 1).padStart(17, '0')}`);
+  const COLLECTED = orderIds('2', 20);
+  const NEVER_COLLECTED = orderIds('3', 20);
+  /** 팔린 수량만 남겨 둔 채 취소 접수 조회 범위를 벗어난 주문 */
+  const VANISHED = orderIds('4', 4);
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
+    for (const level of ['log', 'warn', 'error'] as const) {
+      jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined);
+    }
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('여러 주기를 돌려도 쿠팡 호출이 멈추지 않고, 수집한 주문의 취소가 한 번씩 core 로 간다', async () => {
+    const limiter = new CoupangRateLimiter({ perSecond: 2 });
+    const pauses: string[] = [];
+    const lookups: string[] = [];
+    const orderClient = {
+      getAllOrderSheetsByStatus: async () => [],
+      acknowledgeOrdersheets: jest.fn(),
+      getSingleOrderSheetByOrderId: async (orderId: string) => {
+        await limiter.acquire({ waitWhilePaused: false }).catch((error: unknown) => {
+          pauses.push(orderId);
+          throw error;
+        });
+        lookups.push(orderId);
+        limiter.recordError();
+        throw Object.assign(new Error('쿠팡 400: 해당 주문이 취소 또는 반품 되었습니다.'), { status: 400 });
+      },
+    };
+    const returnClient = {
+      getReturnRequests: async ({ cancelType }: { cancelType?: string }) => ({
+        data:
+          cancelType === 'CANCEL'
+            ? [...COLLECTED, ...NEVER_COLLECTED].map((orderId, index) => ({
+                receiptId: String(500 + index),
+                orderId,
+                receiptStatus: 'CANCEL_REQUEST',
+                createdAt: '2026-11-11T10:00:00',
+                cancelCountSum: 1,
+                returnItems: [{ vendorItemId: 300 + index, cancelCount: 1 }],
+              }))
+            : [],
+      }),
+    };
+    const db = makeDb();
+    for (const channelOrderId of COLLECTED) {
+      db.mappings.set(`coupang:${channelOrderId}`, {
+        salesChannel: 'coupang',
+        channelOrderId,
+        wmsOrderId: `wms_${channelOrderId}`,
+      });
+    }
+    const store = new InMemoryMarketStock(db.mappings);
+    for (const orderId of VANISHED) store.lines.set(orderId, [{ channelItemId: `item-${orderId}`, quantity: 1 }]);
+    const hashes = makeHashService();
+    const failures = makeFailureService();
+    const enqueue = jest
+      .fn<Promise<void>, [{ eventType: string; payload: { externalOrderId?: string } }, unknown]>()
+      .mockResolvedValue(undefined);
+    const source = new CoupangOrderSource(
+      orderClient,
+      returnClient,
+      new CollectedOrderReader(store as any, hashes as any),
+    );
+    const orchestrator = new OrderPollerOrchestrator(
+      [createOrderProvider(source, new ChannelOrderTranslator({ resolve: jest.fn() } as any))],
+      makeSyncStatus() as any,
+      { enqueue } as any,
+      hashes as any,
+      failures as any,
+      db as any,
+      makeSalesChannelClient(['coupang']) as any,
+      new MarketOrderTracker(store as any, { lookup: jest.fn() } as any, hashes as any),
+    );
+    // 같은 시간에 재고 전송도 거절당하고 있다 — 거절 뒤 2초를 쉰다.
+    const stockRefusals = setInterval(() => limiter.recordError(), 2_000);
+
+    for (let cycle = 0; cycle < 3; cycle++) {
+      let finished = false;
+      const poll = orchestrator.poll().then(() => {
+        finished = true;
+      });
+      while (!finished) await jest.advanceTimersByTimeAsync(1_000);
+      await poll;
+    }
+    clearInterval(stockRefusals);
+
+    expect(pauses).toEqual([]);
+    expect(failures.recordProcessingFailure).not.toHaveBeenCalled();
+    const cancelledOrderIds = enqueue.mock.calls
+      .filter(([event]) => event.eventType === 'OrderCancelled')
+      .map(([event]) => event.payload.externalOrderId);
+    expect(cancelledOrderIds).toEqual(COLLECTED);
+    expect([...lookups].sort()).toEqual([...COLLECTED, ...VANISHED]);
+    // 취소된 상품의 재고를 다시 보낸다 — 수집했든 아니든.
+    expect([...store.resend]).toEqual(
+      expect.arrayContaining([...COLLECTED, ...NEVER_COLLECTED].map((_, index) => String(300 + index))),
+    );
+  });
+});
 
 function makeDb(
   options: {

@@ -41,7 +41,14 @@ export interface WalletRefundListItem {
   status: WalletRefundStatus;
   execution: 'AUTO' | 'MANUAL';
   amount: number;
+  createdAt?: string;
 }
+
+/** 전액 환불을 기다리는 쪽이 보는 상태. `not_sent` 는 기다리기 시작한 뒤로 Wallet 에 새 환불이 없다는 뜻이다 */
+export type RefundWaitState = 'completed' | 'pending' | 'failed' | 'not_sent' | 'unknown';
+
+/** 두 서버의 시계 차이. 이만큼은 «뒤에 생긴 환불»로 본다 */
+const CLOCK_SKEW_MS = 60_000;
 
 /** 고객 주문 목록이 wallet 을 기다리며 멈추지 않게 — 넘으면 «모름»(수동 송금은 «아직»으로 보인다) */
 const LIST_TIMEOUT_MS = 2_000;
@@ -63,7 +70,13 @@ function toListItem(value: unknown): WalletRefundListItem | null {
   ) {
     return null;
   }
-  return { id: r.id, status: r.status, execution: r.execution, amount: r.amount };
+  return {
+    id: r.id,
+    status: r.status,
+    execution: r.execution,
+    amount: r.amount,
+    ...(typeof r.createdAt === 'string' ? { createdAt: r.createdAt } : {}),
+  };
 }
 
 /**
@@ -157,6 +170,21 @@ export class WalletRefundClient {
       );
       return 'unknown';
     }
+  }
+
+  /** `since` 뒤에 보낸 전액 환불이 어디까지 갔는가. 만든 시각을 모르는 환불은 뒤에 생긴 것으로 본다 */
+  async refundWaitState(intentId: string, since: Date): Promise<RefundWaitState> {
+    const state = await this.fulfillmentRefundState(intentId);
+    if (state === 'fully_refunded') return 'completed';
+    if (state === 'pending_refund') return 'pending';
+    if (state === 'unknown') return 'unknown';
+
+    const refunds = await this.listRefundsByIntent(intentId);
+    if (!refunds) return 'unknown';
+    if (refunds.some((refund) => refund.status === 'PENDING')) return 'pending';
+    const from = since.getTime() - CLOCK_SKEW_MS;
+    const sent = refunds.some((refund) => !refund.createdAt || !(Date.parse(refund.createdAt) < from));
+    return sent ? 'failed' : 'not_sent';
   }
 
   async refundByIntent(

@@ -37,6 +37,8 @@ it.each([
   '.shelfbtn',
   '.shelfnew',
   '.shelflog',
+  '.swapbox',
+  '.swapcombo',
 ])('%s 는 레이어 안에 있고 움직임 규칙에 갇혀 있지 않다', (selector) => {
   const names = atRulesOf(selector);
 

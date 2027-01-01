@@ -1,4 +1,4 @@
-import { IAM_STREAM } from '@packages/event-contracts/streams';
+import { IAM_STREAM, INTERIOR_STREAM } from '@packages/event-contracts/streams';
 import { Module } from '@nestjs/common';
 import { EventsModule, LONG_OUTBOX_MAX_RETRIES, LONG_OUTBOX_RETRY_DELAYS_SECONDS } from '@app/events';
 import {
@@ -22,6 +22,7 @@ import { NoticesModule } from './core/notices/notices.module';
 import { InteriorToursModule } from './core/interior-tours/interior-tours.module';
 import { SitePopupsModule } from './core/site-popups/site-popups.module';
 import { TopNoticesModule } from './core/top-notices/top-notices.module';
+import { SeasonThemesModule } from './core/season-themes/season-themes.module';
 import { AiPromptsModule } from './core/ai-prompts/ai-prompts.module';
 
 // Operations modules
@@ -36,7 +37,7 @@ import { DashboardModule } from './analytics/dashboard/dashboard.module';
 @Module({
   imports: [
     EventsModule.forApp({
-      publishes: [PRODUCT_STREAM, IAM_STREAM],
+      publishes: [PRODUCT_STREAM, INTERIOR_STREAM, IAM_STREAM],
       serviceName: 'almondyoung',
       enableDLQ: true,
       enableOutbox: true,
@@ -68,6 +69,7 @@ import { DashboardModule } from './analytics/dashboard/dashboard.module';
     InteriorToursModule,
     SitePopupsModule,
     TopNoticesModule,
+    SeasonThemesModule,
     AiPromptsModule,
     // Operations
     BulkModule,
@@ -88,6 +90,7 @@ import { DashboardModule } from './analytics/dashboard/dashboard.module';
     InteriorToursModule,
     SitePopupsModule,
     TopNoticesModule,
+    SeasonThemesModule,
     AiPromptsModule,
   ],
 })

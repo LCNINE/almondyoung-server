@@ -26,10 +26,12 @@ import {
 import {
   ApiError,
   ConflictError,
+  NetworkError,
   type ApiClient,
 } from '../../core/data/httpClient';
 import { OPERATION_ABANDONED_MESSAGE } from '../../core/data/errorMessage';
 import type { Session } from '../../core/auth/session';
+import type { WorkPermissions } from '../../core/operations/OperationContext';
 import { QuickInboundScreen } from './QuickInboundScreen';
 import { scanHid } from '../../core/hardware/scan/__fixtures__/hid';
 import { playInboundSaved, playInboundSaveFailed } from './saveFeedback';
@@ -125,7 +127,9 @@ function ScanButton({ code }: { code: string }) {
 
 async function renderScreen(
   calls: Call[],
-  restored?: Partial<ReturnType<typeof receiptFixture>>,
+  restored?: Partial<ReturnType<typeof receiptFixture>> & {
+    groupName?: string;
+  },
   withNeighbor = false,
   hold?: {
     check?: Promise<void>;
@@ -137,6 +141,9 @@ async function renderScreen(
     savedScans?: string[];
     waiting?: Array<{ skuId: string; orders: number; qty: number }>;
     ready?: unknown[];
+    /** ln-1 이 저장된 회차에서 빠졌다. 줄 상태 조회의 답을 정한다 */
+    left?: () => unknown;
+    permissions?: WorkPermissions;
   }
 ) {
   const qc = new QueryClient({
@@ -160,7 +167,8 @@ async function renderScreen(
     request: (async (o: Call) => {
       calls.push(o);
       if (o.path.includes('/inbound/lines/valid-neighbor/')) return neighbor;
-      if (o.path.startsWith('/inbound/lines/')) return current;
+      if (o.path.startsWith('/inbound/lines/'))
+        return hold?.left ? hold.left() : current;
       if (o.path.startsWith('/inbound/receipts?'))
         return {
           serverTime: new Date().toISOString(),
@@ -174,7 +182,7 @@ async function renderScreen(
               status: current.receiptStatus,
               totalQuantity: current.quantity,
               lines: [
-                { ...current, id: current.lineId },
+                ...(hold?.left ? [] : [{ ...current, id: current.lineId }]),
                 ...(withNeighbor ? [{ ...neighbor, id: neighbor.lineId }] : []),
               ],
             },
@@ -240,7 +248,7 @@ async function renderScreen(
       throw new Error(`GET ${o.path} → 404`);
     }) as unknown as ApiClient['request'],
   };
-  const runtime = createTestWorkRuntime(client);
+  const runtime = createTestWorkRuntime(client, undefined, hold?.permissions);
   // 화면이 저장된 작업·이전 입고 결과를 읽는 동안을 붙잡는다 — 그 사이 받은 스캔을 본다.
   if (hold?.check) {
     const get = runtime.store.get.bind(runtime.store);
@@ -1045,6 +1053,181 @@ for (const returned of [3, 10]) {
       ).not.toBeInTheDocument();
   });
 }
+
+it('일부만 취소한 입고는 남은 수량으로 보이고 이어서 적치하거나 취소한다', async () => {
+  await renderScreen([], { quantity: 10, canceledQty: 3, pendingQty: 7 });
+
+  expect(await screen.findByText('3개 취소함')).toBeInTheDocument();
+  expect(screen.getByText(/1종 7개/)).toBeInTheDocument();
+  expect(screen.getByText('7')).toBeInTheDocument();
+  expect(screen.queryByText('취소됨')).toBeNull();
+  expect(screen.getByRole('button', { name: '적치' })).toBeEnabled();
+  expect(
+    screen.getByRole('button', { name: '코튼셔츠 잘못 입고 · 취소' })
+  ).toBeEnabled();
+});
+
+it('일부 취소하고 나머지를 모두 적치한 입고는 완료다', async () => {
+  await renderScreen([], {
+    quantity: 10,
+    canceledQty: 3,
+    putawayFromOriginQty: 7,
+    pendingQty: 0,
+    canPutaway: false,
+    putawayBlockReason: 'NOTHING_PENDING',
+    canCancel: false,
+    cancelBlockReason: 'ALREADY_PUTAWAY',
+  });
+
+  expect(await screen.findByText('완료')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /잘못 입고 · 취소/ })).toBeNull();
+});
+
+it('취소하고 회송하고 적치해 남은 수량이 없으면 완료다', async () => {
+  await renderScreen([], {
+    quantity: 10,
+    canceledQty: 3,
+    returnedQty: 2,
+    putawayFromOriginQty: 5,
+    pendingQty: 0,
+    canPutaway: false,
+    putawayBlockReason: 'NOTHING_PENDING',
+    canCancel: false,
+    cancelBlockReason: 'ALREADY_PUTAWAY',
+  });
+
+  expect(await screen.findByText('완료')).toBeInTheDocument();
+  expect(screen.queryByText(/잔여/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /잘못 입고 · 취소/ })).toBeNull();
+});
+
+it('다른 창고로 옮겨진 줄은 끝난 것으로 보고 남은 줄은 이어서 한다', async () => {
+  const calls: Call[] = [];
+  await renderScreen(calls, { quantity: 10, pendingQty: 10 }, true, {
+    left: () => {
+      throw new ApiError('x', 403, 'RECEIPT_LINE_WAREHOUSE_MISMATCH');
+    },
+  });
+
+  expect(await screen.findByText('다른 창고로 옮겨졌어요')).toBeInTheDocument();
+  expect(screen.getByText(/1종 4개/)).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: '적치' })).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: /잘못 입고/ })).toHaveLength(1);
+  expect(screen.queryByText(/입고 상태를 확인하지 못했어요/)).toBeNull();
+  await waitFor(() =>
+    expect(calls.map((call) => call.path)).toContain(
+      '/ready-shipments?warehouseId=w-1&receiptLineIds=valid-neighbor'
+    )
+  );
+
+  await userEvent.click(screen.getByRole('button', { name: '적치' }));
+  expect(await screen.findByRole('dialog', { name: '적치' })).toHaveTextContent(
+    '정상 이웃 상품'
+  );
+  expect(calls.every((call) => !call.method || call.method === 'GET')).toBe(
+    true
+  );
+});
+
+it('모두 옮겨진 입고면 새 입고를 시작할 수 있다', async () => {
+  const calls: Call[] = [];
+  await renderScreen(calls, { quantity: 10, pendingQty: 10 }, false, {
+    left: () => {
+      throw new ApiError('x', 403, 'RECEIPT_LINE_WAREHOUSE_MISMATCH');
+    },
+  });
+
+  await screen.findByText('다른 창고로 옮겨졌어요');
+  await userEvent.click(screen.getByRole('button', { name: '새 입고 시작' }));
+
+  expect(await screen.findByText('담은 상품')).toBeInTheDocument();
+  expect(calls.some((call) => call.path === '/inbound/simple')).toBe(false);
+});
+
+it('옮겼다가 이 창고로 되돌아온 줄은 이어서 적치한다', async () => {
+  await renderScreen([], { quantity: 10, pendingQty: 10 }, false, {
+    left: () =>
+      receiptFixture({ receiptId: 'r-2', canceledQty: 3, pendingQty: 7 }),
+  });
+
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '적치' })).toBeEnabled()
+  );
+  expect(screen.getByText('3개 취소함')).toBeInTheDocument();
+  expect(screen.queryByText('다른 창고로 옮겨졌어요')).toBeNull();
+});
+
+it.each([
+  ['연결이 끊김', new NetworkError('offline')],
+  [
+    '조회 권한이 없음',
+    new ApiError('x', 403, 'FORBIDDEN', undefined, undefined, [
+      'inventory.stock.read',
+    ]),
+  ],
+  ['까닭을 모르는 403', new ApiError('x', 403, 'FORBIDDEN')],
+  ['코드 없는 403', new ApiError('x', 403)],
+  ['줄을 찾지 못함', new ApiError('x', 404, 'NOT_FOUND')],
+])('줄을 읽지 못하면 옮겨졌다고 하지 않는다. %s', async (_name, error) => {
+  await renderScreen([], { quantity: 10, pendingQty: 10 }, true, {
+    left: () => {
+      throw error;
+    },
+  });
+
+  expect(
+    await screen.findByText(/입고 상태를 확인하지 못했어요/)
+  ).toBeInTheDocument();
+  expect(screen.queryByText('다른 창고로 옮겨졌어요')).toBeNull();
+  expect(screen.getByRole('button', { name: '새 입고 시작' })).toBeDisabled();
+});
+
+it('조회 권한만 있으면 잘못 입고 · 취소가 보이지 않는다', async () => {
+  await renderScreen([], {}, false, {
+    permissions: { inboundShipmentOperate: false },
+  });
+
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '적치' })).toBeEnabled()
+  );
+  expect(screen.queryByRole('button', { name: /잘못 입고/ })).toBeNull();
+});
+
+it('취소 버튼 이름은 상품명과 옵션명을 함께 읽는다', async () => {
+  await renderScreen([], {
+    groupName: '여름 셔츠',
+    quantity: 10,
+    canceledQty: 0,
+    returnedQty: 0,
+    putawayFromOriginQty: 0,
+    pendingQty: 10,
+    canPutaway: true,
+    putawayBlockReason: null,
+    canCancel: true,
+    cancelBlockReason: null,
+  });
+
+  expect(
+    await screen.findByRole('button', {
+      name: '여름 셔츠 코튼셔츠 잘못 입고 · 취소',
+    })
+  ).toBeInTheDocument();
+});
+
+it('모두 취소한 입고는 취소됨이다', async () => {
+  await renderScreen([], {
+    quantity: 10,
+    canceledQty: 10,
+    pendingQty: 0,
+    canPutaway: false,
+    putawayBlockReason: 'CANCELED',
+    canCancel: false,
+    cancelBlockReason: 'CANCELED',
+  });
+
+  expect(await screen.findByText('취소됨')).toBeInTheDocument();
+  expect(screen.queryByText('10개 취소함')).toBeNull();
+});
 
 it('restores a malformed receipt as visible blocked guidance without a mutation', async () => {
   const calls: Call[] = [];

@@ -1790,6 +1790,7 @@ async function withShipmentLabels<T extends { shipmentId: string }>(
     .select({
       shipmentId: wmsTables.shipmentLines.shipmentId,
       displayOrderNo: wmsTables.salesOrders.displayOrderNo,
+      channelOrderId: wmsTables.salesOrders.channelOrderId,
       skuName: wmsTables.skus.name,
     })
     .from(wmsTables.shipmentLines)
@@ -1812,10 +1813,11 @@ async function withShipmentLabels<T extends { shipmentId: string }>(
     .orderBy(asc(wmsTables.shipmentLines.createdAt));
   return rows.map((row) => {
     const own = lines.filter((line) => line.shipmentId === row.shipmentId);
+    const order = own.find((line) => line.displayOrderNo ?? line.channelOrderId);
     const names = own.map((line) => line.skuName);
     return {
       ...row,
-      displayOrderNo: own.find((line) => line.displayOrderNo)?.displayOrderNo ?? null,
+      displayOrderNo: order?.displayOrderNo ?? order?.channelOrderId ?? null,
       itemSummary: names.length > 1 ? `${names[0]} 외 ${names.length - 1}건` : (names[0] ?? ''),
     };
   });

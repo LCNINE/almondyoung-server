@@ -16,6 +16,7 @@ import {
 } from '../../../catalog/schema/catalog.schema';
 import { stockSummary, wmsTables } from '../../schema/inventory.schema';
 import { inSellableWarehouse } from '../../shared/availability/sellable-warehouses';
+import { StockKeyRef } from '../../shared/ports/stock-allocation.port';
 import {
   calculateProductSellableQuantity,
   ProductSellableQuantityInput,
@@ -30,6 +31,12 @@ import { lockProductVariants } from './product-variant-lock';
 type MergedTx = TxFor<MergedSchema>;
 
 export type SoldOutState = 'none' | 'partial' | 'all';
+
+export type OnHandChange = StockKeyRef & { delta: number; transferredFrom?: string };
+
+export interface RecalculateOptions {
+  onHandChanges?: OnHandChange[];
+}
 
 // 목록의 품절 배지로 집계할 '실제 품절' 사유. 설정 미완(매칭없음 등)/판매기간/비활성은 제외.
 // 품절 판정 사유의 단일 정의 — 재고 통계(stock-valuation)도 이 목록을 쓴다.
@@ -58,7 +65,15 @@ export class ProductSellableQuantityService {
     return projection;
   }
 
-  async getByVariantIds(variantIds: string[], tx?: AnyTx): Promise<ProductSellableQuantityResult[]> {
+  /**
+   * `soldBySku` 는 이미 팔렸지만 예약되지 않은 SKU 수량이다. 주면 가용 수량에서 뺀 뒤 계산한다 — 외부 마켓에 보낼
+   * 수량만 쓴다(#1246). 안 주면 투영·이벤트와 같은 값이다.
+   */
+  async getByVariantIds(
+    variantIds: string[],
+    tx?: AnyTx,
+    options: { soldBySku?: ReadonlyMap<string, number> } = {},
+  ): Promise<ProductSellableQuantityResult[]> {
     const uniqueVariantIds = [...new Set(variantIds.filter(Boolean))];
 
     if (uniqueVariantIds.length === 0) {
@@ -254,7 +269,12 @@ export class ProductSellableQuantityService {
           linksByMatchingId.set(link.productMatchingId, links);
         }
 
-        const availableBySkuId = new Map(stockRows.map((stock) => [stock.skuId, Number(stock.availableQuantity ?? 0)]));
+        const availableBySkuId = new Map(
+          stockRows.map((stock) => [
+            stock.skuId,
+            Math.max(0, Number(stock.availableQuantity ?? 0) - (options.soldBySku?.get(stock.skuId) ?? 0)),
+          ]),
+        );
 
         return uniqueVariantIds
           .map((variantId) => {
@@ -381,6 +401,7 @@ export class ProductSellableQuantityService {
   async recalculateAndPublishForVariant(
     variantId: string,
     tx?: AnyTx,
+    options: RecalculateOptions = {},
   ): Promise<{ projection: ProductSellableQuantityResult | null; published: boolean }> {
     return this.dbService.run(
       async (trx) => {
@@ -400,20 +421,20 @@ export class ProductSellableQuantityService {
           where: eq(wmsTables.productSellableQuantityProjections.variantId, variantId),
         });
 
-        if (previous && previous.stockBoundQuantity <= 0 && projection.stockBoundQuantity > 0) {
-          await trx
-            .update(wmsTables.salesVariantPolicies)
-            .set({ restockDate: null, restockApproximate: false, updatedAt: new Date() })
-            .where(eq(wmsTables.salesVariantPolicies.variantId, variantId));
-        }
-
         // 입고로 실재고가 붙는 순간 출시예정 플래그를 걷는다 (ADR-0028). 남겨두면 두 가지가 샌다 —
         // 선판매·항상판매가 계속 눌린 채로 있고, 나중에 진짜 품절됐을 때 "곧 출시 예정"이 되살아난다.
         // void 매칭은 실재고가 없어 여기 걸리지 않으므로 관리자가 직접 체크를 풀어야 한다.
-        if (projection.availabilityOverride === 'coming_soon' && projection.stockBoundQuantity > 0) {
+        if (projection.masterId && (await this.hasReceivedFirstStock(variantId, options.onHandChanges ?? [], trx))) {
           await trx
             .update(wmsTables.salesVariantPolicies)
-            .set({ availabilityOverride: null, comingSoonDate: null, updatedAt: new Date() })
+            .set({
+              restockDate: null,
+              restockApproximate: false,
+              ...(projection.availabilityOverride === 'coming_soon'
+                ? { availabilityOverride: null, comingSoonDate: null }
+                : {}),
+              updatedAt: new Date(),
+            })
             .where(eq(wmsTables.salesVariantPolicies.variantId, variantId));
           projection = await this.getByVariantId(variantId, trx);
         }
@@ -491,9 +512,78 @@ export class ProductSellableQuantityService {
     );
   }
 
+  private async hasReceivedFirstStock(variantId: string, changes: OnHandChange[], tx: MergedTx): Promise<boolean> {
+    if (!changes.some((change) => change.delta > 0)) {
+      return false;
+    }
+
+    const links = await tx
+      .select({ skuId: wmsTables.productVariantSkuLinks.skuId, quantity: wmsTables.productVariantSkuLinks.quantity })
+      .from(wmsTables.productVariantSkuLinks)
+      .innerJoin(
+        wmsTables.productMatchings,
+        eq(wmsTables.productVariantSkuLinks.productMatchingId, wmsTables.productMatchings.id),
+      )
+      .where(
+        and(
+          eq(wmsTables.productMatchings.variantId, variantId),
+          eq(wmsTables.productMatchings.status, 'matched'),
+          eq(wmsTables.productMatchings.strategy, 'variant'),
+        ),
+      );
+    const linkedSkuIds = new Set(links.map((link) => link.skuId));
+    const linkedChanges = changes.filter((change) => linkedSkuIds.has(change.skuId));
+
+    if (!linkedChanges.some((change) => change.delta > 0)) {
+      return false;
+    }
+
+    const sellableRows = await tx
+      .select({ id: wmsTables.warehouses.id })
+      .from(wmsTables.warehouses)
+      .where(inSellableWarehouse(wmsTables.warehouses.id));
+    const sellableIds = new Set(sellableRows.map((row) => row.id));
+    const addedBySku = new Map<string, number>();
+
+    for (const change of linkedChanges) {
+      const wasSellable = change.transferredFrom !== undefined && sellableIds.has(change.transferredFrom);
+
+      if (sellableIds.has(change.warehouseId) && !wasSellable) {
+        addedBySku.set(change.skuId, (addedBySku.get(change.skuId) ?? 0) + change.delta);
+      }
+    }
+
+    if (![...addedBySku.values()].some((added) => added > 0)) {
+      return false;
+    }
+
+    const onHandRows = await tx
+      .select({
+        skuId: wmsTables.stockLedgers.skuId,
+        onHand: sql<number>`COALESCE(SUM(${wmsTables.stockLedgers.qty}), 0)::int`,
+      })
+      .from(wmsTables.stockLedgers)
+      .where(
+        and(
+          inArray(wmsTables.stockLedgers.skuId, [...linkedSkuIds]),
+          eq(wmsTables.stockLedgers.stockState, 'ON_HAND'),
+          inSellableWarehouse(wmsTables.stockLedgers.warehouseId),
+        ),
+      )
+      .groupBy(wmsTables.stockLedgers.skuId);
+    const onHandBySku = new Map(onHandRows.map((row) => [row.skuId, row.onHand]));
+    const setsOf = (quantityOf: (skuId: string) => number) =>
+      Math.min(...links.map((link) => Math.floor(quantityOf(link.skuId) / Math.max(1, link.quantity))));
+    const now = setsOf((skuId) => onHandBySku.get(skuId) ?? 0);
+    const before = setsOf((skuId) => (onHandBySku.get(skuId) ?? 0) - (addedBySku.get(skuId) ?? 0));
+
+    return before <= 0 && now > 0;
+  }
+
   async recalculateAndPublishForVariants(
     variantIds: string[],
     tx?: AnyTx,
+    options: RecalculateOptions = {},
   ): Promise<Array<{ projection: ProductSellableQuantityResult | null; published: boolean }>> {
     const uniqueVariantIds = [...new Set(variantIds.filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
@@ -505,7 +595,7 @@ export class ProductSellableQuantityService {
       async (trx) => {
         const results: Array<{ projection: ProductSellableQuantityResult | null; published: boolean }> = [];
         for (const variantId of uniqueVariantIds) {
-          results.push(await this.recalculateAndPublishForVariant(variantId, trx));
+          results.push(await this.recalculateAndPublishForVariant(variantId, trx, options));
         }
         return results;
       },
@@ -533,13 +623,14 @@ export class ProductSellableQuantityService {
     );
   }
 
-  async recalculateAndPublishForSku(skuId: string, tx?: AnyTx) {
-    return this.recalculateAndPublishForSkus([skuId], tx);
+  async recalculateAndPublishForSku(skuId: string, tx?: AnyTx, options: RecalculateOptions = {}) {
+    return this.recalculateAndPublishForSkus([skuId], tx, options);
   }
 
   async recalculateAndPublishForSkus(
     skuIds: string[],
     tx?: AnyTx,
+    options: RecalculateOptions = {},
   ): Promise<Array<{ projection: ProductSellableQuantityResult | null; published: boolean }>> {
     const uniqueSkuIds = [...new Set(skuIds.filter(Boolean))];
     if (uniqueSkuIds.length === 0) return [];
@@ -558,6 +649,7 @@ export class ProductSellableQuantityService {
         return this.recalculateAndPublishForVariants(
           rows.map((row) => row.variantId),
           trx,
+          options,
         );
       },
       tx as MergedTx | undefined,

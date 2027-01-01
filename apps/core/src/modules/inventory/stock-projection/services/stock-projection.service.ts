@@ -5,11 +5,15 @@ import { GetStockQueryDto } from '../dto/get-stock-query.dto';
 import { GetStockSummaryListQueryDto } from '../dto/stock-summary-list.dto';
 import { GetStockSummaryByGroupQueryDto } from '../dto/stock-summary-by-group.dto';
 import { InboundPipelineResponseDto } from '../dto/inbound-pipeline.dto';
-import { StockEventListQueryDto } from '../dto/stock-event-list.dto';
+import { StockEventEditListQueryDto } from '../dto/stock-event-edit-list.dto';
+import { CancelStockEventDto, StockEventListQueryDto } from '../dto/stock-event-list.dto';
 import { StockProjectionReader } from './stock-projection.reader';
+import { ShelfOccupantsQuery } from './shelf-occupants';
 import { StockProjectionManager } from './stock-projection.manager';
 import { InboundPipelineReader } from './inbound-pipeline.reader';
 import { ExpectedArrivalsReader } from './expected-arrivals.reader';
+import { StockEventListReader } from './stock-event-list.reader';
+import { StockEventEditListReader } from './stock-event-edit-list.reader';
 
 @Injectable()
 export class StockProjectionService {
@@ -19,6 +23,8 @@ export class StockProjectionService {
     private readonly inboundPipeline: InboundPipelineReader,
     private readonly expectedArrivals: ExpectedArrivalsReader,
     @InjectTypedDb<typeof wmsSchema>() private readonly dbService: DbService<typeof wmsSchema>,
+    private readonly eventList: StockEventListReader,
+    private readonly eventEditList: StockEventEditListReader,
   ) {}
 
   getCurrentStock(query: GetStockQueryDto, tx?: DbTx) {
@@ -61,6 +67,10 @@ export class StockProjectionService {
     return this.reader.getWarehouseShelves(warehouseId, tx);
   }
 
+  getShelfOccupants(query: ShelfOccupantsQuery, tx?: DbTx) {
+    return this.reader.getShelfOccupants(query, tx);
+  }
+
   getLocationHistory(locationId: string, limit: number, tx?: DbTx) {
     return this.reader.getLocationHistory(locationId, limit, tx);
   }
@@ -69,8 +79,12 @@ export class StockProjectionService {
     return this.reader.getHistory(skuId, warehouseId, startDate, endDate);
   }
 
-  listWarehouseEvents(query: StockEventListQueryDto, tx?: DbTx) {
-    return this.reader.listWarehouseEvents(query, tx);
+  listWarehouseEvents(query: StockEventListQueryDto, options: { includeCost: boolean }, tx?: DbTx) {
+    return this.eventList.listWarehouseEvents(query, options, tx);
+  }
+
+  listStockEventEdits(query: StockEventEditListQueryDto, options: { includeCost: boolean }, tx?: DbTx) {
+    return this.eventEditList.listStockEventEdits(query, options, tx);
   }
 
   getSkuSummary(skuId: string, tx?: DbTx) {
@@ -92,7 +106,7 @@ export class StockProjectionService {
     return this.expectedArrivals.listByWarehouse(warehouseId, opts, tx);
   }
 
-  cancelEvent(eventId: string, reason?: string) {
-    return this.manager.cancelEvent(eventId, reason);
+  cancelEvent(eventId: string, dto?: CancelStockEventDto, actorId?: string, tx?: DbTx) {
+    return this.manager.cancelEvent(eventId, dto, actorId, tx);
   }
 }

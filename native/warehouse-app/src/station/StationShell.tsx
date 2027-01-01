@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
 } from 'react';
 import {
   Link,
@@ -42,13 +43,12 @@ import {
 import type { ToneSink } from './feedback/soundPlayer';
 import { FunctionKeyBar } from './FunctionKeyBar';
 import { BatchProgressProvider } from './status/batchProgress';
-import { useStationTrouble } from './status/useStationStatus';
 import { BottomBar, type BarPanelKey } from './BottomBar';
 import { MobileTabBar, MobileTopRow } from './MobileTabBar';
 import { AttentionPanel } from './panels/AttentionPanel';
 import { BarPanel } from './panels/BarPanel';
 import { MorePanel } from './panels/MorePanel';
-import { SettingsPanel } from './panels/SettingsPanel';
+import { AccountPanel } from './account/AccountPanel';
 import { STATION_TABS } from './tabs';
 import { useWorkCounts } from './work/useWorkCounts';
 import { modalOpen, useStationKeyCapture } from './useStationKeys';
@@ -89,7 +89,6 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
   const worker = useWorkerIdentity();
   const workerName = worker.status === 'ready' ? worker.identity.name : null;
   const counts = useWorkCounts(warehouseId);
-  const trouble = useStationTrouble();
   const [panel, setPanel] = useState<BarPanelKey | null>(null);
   const closePanel = useCallback(() => setPanel(null), []);
 
@@ -188,7 +187,10 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
   );
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#eceef1] text-[#18181b] print:h-auto print:overflow-visible print:bg-white">
+    <div
+      style={{ '--toast-bottom': `${barHeight + 16}px` } as CSSProperties}
+      className="flex h-screen flex-col overflow-hidden bg-[#eceef1] text-[#18181b] print:h-auto print:overflow-visible print:bg-white"
+    >
       {mobile && (
         <div className="contents" inert={inert}>
           <MobileTopRow
@@ -213,6 +215,8 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
         <FunctionKeyBar />
         {panel === 'attention' && (
           <BarPanel
+            bare
+            className="w-[400px]"
             label="먼저 볼 것"
             bottom={barHeight + 12}
             onClose={closePanel}
@@ -222,6 +226,7 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
         )}
         {panel === 'more' && (
           <BarPanel
+            bare
             label="더 보기"
             bottom={barHeight + 12}
             onClose={closePanel}
@@ -230,13 +235,18 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
           </BarPanel>
         )}
         {panel === 'settings' && (
-          <BarPanel label="설정" bottom={barHeight + 12} onClose={closePanel}>
-            <SettingsPanel onGo={closePanel} />
+          <BarPanel
+            bare
+            label="계정과 창고"
+            bottom={barHeight + 12}
+            onClose={closePanel}
+          >
+            <AccountPanel hasStation onGo={closePanel} />
             {developer.enabled && (
               <Link
                 to="/diagnostics"
                 onClick={closePanel}
-                className="mt-3 flex items-center gap-2 text-sm text-[#3f3f46]"
+                className="flex min-h-11 items-center gap-2 px-3 text-sm text-[#3f3f46]"
               >
                 <Wrench className="h-4 w-4" aria-hidden />
                 개발자 진단
@@ -254,7 +264,6 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
             onToggle={(next) => setPanel((now) => (now === next ? null : next))}
             warehouseName={warehouseName}
             workerName={workerName}
-            trouble={trouble}
             notice={<BoxChecks compact keys />}
           />
         )}

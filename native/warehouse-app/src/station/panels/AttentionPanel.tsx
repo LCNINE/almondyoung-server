@@ -65,16 +65,14 @@ export function AttentionPanel({
 
   if (items === null)
     return (
-      <p className="py-3 text-base text-[#3f3f46]">
-        급한 일을 확인하지 못했어요
-      </p>
+      <p className="m-0 px-3 py-4 text-base">급한 일을 확인하지 못했어요</p>
     );
 
   if (items.length === 0)
-    return <p className="py-3 text-base text-[#3f3f46]">먼저 볼 일이 없어요</p>;
+    return <p className="m-0 px-3 py-4 text-base">먼저 볼 일이 없어요</p>;
 
   return (
-    <ul>
+    <ul className="px-3 [&>li:first-child]:border-t-0">
       {items.map((item, i) =>
         item.kind === 'refill' ? (
           <PanelRow
@@ -84,6 +82,25 @@ export function AttentionPanel({
             action={
               <PanelLink to="/outbound" primary={i === 0} onGo={onGo}>
                 채우러 가기
+              </PanelLink>
+            }
+          />
+        ) : item.kind === 'print' ? (
+          <PanelRow
+            key="print"
+            title={
+              item.count === null
+                ? 'CS 출력 요청을 확인하지 못했어요'
+                : `CS 출력 요청 ${item.count}건`
+            }
+            sub={
+              item.count === null
+                ? '출고 화면에서 다시 확인해 주세요'
+                : '송장을 다시 뽑아 달라고 했어요'
+            }
+            action={
+              <PanelLink to="/outbound" primary={i === 0} onGo={onGo}>
+                {item.count === null ? '확인하러 가기' : '뽑으러 가기'}
               </PanelLink>
             }
           />

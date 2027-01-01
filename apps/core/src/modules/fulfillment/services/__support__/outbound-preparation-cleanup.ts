@@ -110,6 +110,15 @@ export async function cleanupPreparationFixture(
   await tx.delete(wmsTables.outboundBatches).where(eq(wmsTables.outboundBatches.id, f.batchId));
   for (const extra of extras) await deleteExtraBox(tx, extra);
   await tx.delete(wmsTables.stockReservations).where(eq(wmsTables.stockReservations.shipmentLineId, f.shipmentLineId));
+  const operationIds = (
+    await tx
+      .delete(wmsTables.shipmentOperationMembers)
+      .where(eq(wmsTables.shipmentOperationMembers.shipmentId, f.shipmentId))
+      .returning({ id: wmsTables.shipmentOperationMembers.operationId })
+  ).map((row) => row.id);
+  if (operationIds.length) {
+    await tx.delete(wmsTables.shipmentOperations).where(inArray(wmsTables.shipmentOperations.id, operationIds));
+  }
   await tx.delete(wmsTables.waybills).where(eq(wmsTables.waybills.shipmentId, f.shipmentId));
   await tx.delete(wmsTables.shipmentLines).where(eq(wmsTables.shipmentLines.id, f.shipmentLineId));
   await tx.delete(wmsTables.shipments).where(eq(wmsTables.shipments.id, f.shipmentId));

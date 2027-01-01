@@ -30,6 +30,7 @@ import { OrderProgressModule } from './modules/fulfillment/order-progress/order-
 import { OrderStepsModule } from './modules/fulfillment/order-steps/order-steps.module';
 import { CoreEventFailuresModule } from './modules/event-failures/event-failures.module';
 import { OrderReconcileModule } from './modules/fulfillment/order-reconcile/order-reconcile.module';
+import { RefundWaitModule } from './modules/fulfillment/refund-wait/refund-wait.module';
 import { LibraryModule } from './modules/library/library.module';
 import { CustomerServiceModule } from './modules/customer-service/customer-service.module';
 import { ArchiveModule } from './modules/archive/archive.module';
@@ -81,6 +82,7 @@ import { coreRequestTenantProviders } from './platform/tenancy/core-request-tena
     OrderProgressModule,
     OrderStepsModule,
     OrderReconcileModule,
+    RefundWaitModule,
     CoreEventFailuresModule,
     LibraryModule,
     CustomerServiceModule,

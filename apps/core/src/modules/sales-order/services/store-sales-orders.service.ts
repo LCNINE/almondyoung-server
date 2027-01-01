@@ -22,6 +22,7 @@ import { PrintNeedsPartialCancelError } from '../../print-order/services/print-o
 import { type PrintOrderRow } from '../../print-order/schema/print-order.schema';
 import {
   StoreOrderTrackingResponseDto,
+  StoreParcelItemDto,
   StoreReturnProgressResponseDto,
   StoreShipmentDto,
   type StoreOrderTrackingStatus,
@@ -46,10 +47,17 @@ import { readParcelClaimEligibility } from '../line-quantities/parcel-claim-elig
 import { hasExchangeableParcel } from '../internal/return-eligibility';
 import { printLineSql } from '../../product-matching/line-composition/line-resolved.sql';
 import { selfCancelBlock, SelfCancelBlock } from './self-cancel-block';
+import { lineRemainingSql } from '../line-quantities/line-quantities.sql';
+import { partialShipmentOf, type ShippedOrderItem } from '../sellmate-waybill/sellmate-waybill-items.rules';
 import { CARRIER_CODE_ALIASES, CARRIER_NAME_BY_CODE } from '../../fulfillment/waybill/carrier/carrier-names';
 import type { RequestChannel } from '../../fulfillment/shipment/shipment-operation-reasons';
 
 type SalesOrderRow = typeof inventoryTables.salesOrders.$inferSelect;
+
+/** 송장 업로드를 시작한 날. 그 전에 나간 주문은 송장이 없어도 보낸 주문이다 */
+const WAYBILL_UPLOAD_STARTED_AT = new Date('2026-12-04T00:00:00+09:00');
+
+type CustomerFulfillment = { status: StoreFulfillmentStatus; shippedItems?: ShippedOrderItem[] };
 
 type AdminCancelResult =
   | { status: string; refundStatus: string; refundEstimateAmount?: number; manualReason?: string | null }
@@ -212,11 +220,11 @@ export class StoreSalesOrdersService {
    */
   async printStatusByWalletIntent(
     intentId: string,
-  ): Promise<{ hasActivePrint: boolean; channelOrderId: string | null }> {
+  ): Promise<{ hasActivePrint: boolean; channelOrderId: string | null; salesOrderId: string | null }> {
     const so = await this.findMedusaOrderIdByIntent(intentId);
-    if (!so) return { hasActivePrint: false, channelOrderId: null };
+    if (!so) return { hasActivePrint: false, channelOrderId: null, salesOrderId: null };
     const rows = await this.printOrders.forSalesOrder(so.id);
-    return { hasActivePrint: rows.some(isLivePrint), channelOrderId: so.channelOrderId };
+    return { hasActivePrint: rows.some(isLivePrint), channelOrderId: so.channelOrderId, salesOrderId: so.id };
   }
 
   private async findMedusaOrderIdByIntent(
@@ -441,7 +449,12 @@ export class StoreSalesOrdersService {
       phaseInput.printInProduction === true &&
       !(await this.printOrders.hasActiveNonPrintLine(so.id));
     const progress = shipmentProgressOf(phaseInput);
-    const shipmentProgress: ShipmentProgressDto | undefined = progress.total > 0 ? progress : undefined;
+    const hasLiveUpload = preloadedHasLiveUpload ?? (await this.loadLiveSellmateUploadOrderIds([so.id])).has(so.id);
+    const customerFulfillment = await this.customerFulfillmentOf(so, fulfillmentStatus, hasLiveUpload);
+    // 출고로 처리했지만 아직 송장이 없는 주문
+    const awaitingWaybill = fulfillmentStatus === 'shipping' && customerFulfillment.status === 'preparing';
+    const shipmentProgress: ShipmentProgressDto | undefined =
+      progress.total > 0 && !awaitingWaybill ? progress : undefined;
     const isChannelOrder = so.salesChannel !== 'medusa';
     // 채널 주문의 정산 상태가 환불 배지를 정한다(#1016 36번 재설계 판정 5) — 정산이 할 말이 없으면 null 이고 아래 도출을 쓴다
     const settlementRefund = so.salesChannel === 'medusa' ? await this.channelSettlementRefundStatus(so) : null;
@@ -560,12 +573,14 @@ export class StoreSalesOrdersService {
     }
 
     const cancelUnavailableReason =
-      so.status === 'timeout' ? undefined : await this.cancelUnavailableReasonOf(so, foRows, phaseInput, phase);
+      so.status === 'timeout'
+        ? undefined
+        : await this.cancelUnavailableReasonOf(so, foRows, phaseInput, phase, hasLiveUpload);
 
     if (so.status === 'timeout') {
       // 아무 액션 없음
     } else if (cancelUnavailableReason === 'already_shipped') {
-      availableActions.push('track');
+      if (!awaitingWaybill) availableActions.push('track');
       availableActions.push('receipt');
       // claimStatus 는 진행 중 반품 예정 기록이 있는지만 말한다(K8 PR 10 N5). 반품 버튼은 그것과 무관하게 청구 가능한
       // 배송완료 소포(claimable > 0)가 있으면 낸다 — Medusa 는 한 주문에 반품 여럿을 받고(K8 PR 3), 진행 중 반품이 잡은
@@ -605,18 +620,18 @@ export class StoreSalesOrdersService {
       orderId: so.id,
       channelOrderId: so.channelOrderId,
       orderStatus: so.status,
-      fulfillmentStatus: await this.customerFulfillmentStatus(
-        so,
-        fulfillmentStatus,
-        preloadedHasLiveUpload ?? (await this.loadLiveSellmateUploadOrderIds([so.id])).has(so.id),
-      ),
+      fulfillmentStatus: customerFulfillment.status,
+      shippedItems: customerFulfillment.shippedItems,
       printInProduction,
       shipmentProgress,
       refundStatus,
       refundSummary,
       claimStatus,
       availableActions,
-      cancelUnavailableReason,
+      cancelUnavailableReason:
+        awaitingWaybill && cancelUnavailableReason === 'already_shipped'
+          ? 'already_processing'
+          : cancelUnavailableReason,
       // 현재는 결제확인된 주문(authorized/captured)만 수집되므로 walletIntentId가 있으면 항상 paid.
       // 무통장입금 도입 시 Wallet intent status를 확인해 'awaiting_payment'로 분기한다.
       paymentStatus: so.walletIntentId ? 'paid' : undefined,
@@ -629,8 +644,9 @@ export class StoreSalesOrdersService {
     foRows: PhaseFoRow[],
     phaseInput: FulfillmentPhaseInput,
     phase: OrderFulfillmentPhase,
+    hasLiveUpload: boolean,
   ): Promise<StoreCancelUnavailableReason | undefined> {
-    const block = await this.selfCancelBlockOf(so, foRows, phaseInput, phase);
+    const block = await this.selfCancelBlockOf(so, foRows, phaseInput, phase, hasLiveUpload);
 
     if (block) return block.reason;
 
@@ -651,6 +667,7 @@ export class StoreSalesOrdersService {
     foRows: PhaseFoRow[],
     phaseInput: FulfillmentPhaseInput,
     phase: OrderFulfillmentPhase,
+    hasLiveUpload: boolean,
   ): Promise<SelfCancelBlock | null> {
     return selfCancelBlock(
       {
@@ -659,6 +676,7 @@ export class StoreSalesOrdersService {
         // 사다리의 «나간 것» — FO 없이 셀메이트로 나간 주문(SO shipped)도 잡는다(P4). FO·상자만 보면 그 주문의
         // 인쇄 제외 취소가 라인 범위 부분취소로 판매주문 shipped 가드를 지나간다
         anyShipped: phase.anyShipped,
+        hasLiveUploadedWaybill: hasLiveUpload,
         hasForwarded: phase.hasForwarded,
         pickingStarted: isPickingStarted(foRows),
         // 상자가 복구 중이면 예약 재계산이 FO 를 recovery_required 로 투영해 loadFulfillmentPhaseInput 이 상자 상태를 읽어 온다
@@ -697,6 +715,7 @@ export class StoreSalesOrdersService {
       foRows,
       await this.loadFulfillmentPhaseInput(so.id, foRows),
       await this.loadFulfillmentPhase(so.id),
+      (await this.loadLiveSellmateUploadOrderIds([so.id])).has(so.id),
     );
 
     if (block) throw new BadRequestException(block.message);
@@ -748,17 +767,85 @@ export class StoreSalesOrdersService {
   }
 
   /**
-   * 고객에게 내는 진행 단계 — 사다리 단계에 «배송 상태 확인 중» 하나만 덧씌운다. 살아 있는 셀메이트 업로드 송장이 있고
-   * 배송조회 전체가 unknown 인 주문만 unknown 이다(배송조회와 같은 판정을 써서 두 화면이 갈리지 않게). 취소가 우선이고,
-   * 업로드 송장이 없는 주문·관리자·통계의 단계는 바꾸지 않는다.
+   * 고객에게 내는 진행 단계 — 관리자·통계의 사다리 단계는 바꾸지 않고 고객 응답에만 덧씌운다. 취소가 우선이다.
+   * - 출고로 처리했는데 송장이 없다 → preparing
+   * - 업로드 송장에 담긴 상품이 주문보다 적다 → partially_shipping
+   * - 업로드 송장만 있어 배송조회 전체가 unknown 이다 → unknown
    */
-  private async customerFulfillmentStatus(
+  private async customerFulfillmentOf(
     so: SalesOrderRow,
     storePhase: StoreFulfillmentStatus,
     hasLiveUpload: boolean,
-  ): Promise<StoreFulfillmentStatus> {
-    if (!hasLiveUpload || storePhase === 'canceled' || so.status === 'cancelled') return storePhase;
-    return (await this.buildTrackingView(so)).status === 'unknown' ? 'unknown' : storePhase;
+  ): Promise<CustomerFulfillment> {
+    if (storePhase === 'canceled' || so.status === 'cancelled') return { status: storePhase };
+
+    if (!hasLiveUpload) {
+      if (storePhase !== 'shipping' || !mayAwaitWaybill(so)) return { status: storePhase };
+
+      return { status: hasTrackingNumber(await this.buildTrackingView(so)) ? storePhase : 'preparing' };
+    }
+
+    const view = await this.buildTrackingView(so);
+    const shippedItems = (await this.loadUploadedParcels(so.id, view))?.partial;
+
+    if (shippedItems) return { status: 'partially_shipping', shippedItems };
+
+    return { status: view.status === 'unknown' ? 'unknown' : storePhase };
+  }
+
+  // 임시: WMS 출고가 시작되면 지운다. 업로드 송장에 담긴 상품과, 일부만 보냈으면 상품별 보낸 수량
+  private async loadUploadedParcels(
+    salesOrderId: string,
+    view: Pick<StoreOrderTrackingResponseDto, 'shipments'>,
+  ): Promise<{ itemsByWaybill: Map<string, StoreParcelItemDto[]>; partial: ShippedOrderItem[] | null } | null> {
+    const waybillIds = view.shipments.flatMap((s) => (s.source === 'sellmate_upload' ? [s.legId] : []));
+    if (waybillIds.length === 0) return null;
+
+    const I = inventoryTables.sellmateWaybillItems;
+    const L = inventoryTables.salesOrderLines;
+    const items = await this.db.db
+      .select({
+        waybillId: I.waybillId,
+        salesOrderLineId: I.salesOrderLineId,
+        quantity: I.quantity,
+        productName: L.productName,
+      })
+      .from(I)
+      .innerJoin(L, eq(L.id, I.salesOrderLineId))
+      .where(inArray(I.waybillId, waybillIds));
+    if (items.length === 0) return null;
+
+    const itemsByWaybill = new Map<string, StoreParcelItemDto[]>();
+
+    for (const item of items) {
+      const parcel = itemsByWaybill.get(item.waybillId) ?? [];
+      parcel.push({ productName: item.productName, quantity: item.quantity });
+      itemsByWaybill.set(item.waybillId, parcel);
+    }
+
+    // 다른 경로로 나간 상자가 섞이면 남은 상품을 단정하지 않는다. 인쇄물은 따로 나가므로 비교에서 뺀다
+    const onlyUploads = view.shipments.every(
+      (s) => s.source === 'sellmate_upload' || s.source === 'print' || !s.trackingNumber,
+    );
+    if (!onlyUploads) return { itemsByWaybill, partial: null };
+
+    const lines = await this.db.db
+      .select({ id: L.id, channelOrderItemId: L.channelOrderItemId, remaining: lineRemainingSql(L.quantity, L.id) })
+      .from(L)
+      .where(
+        and(
+          eq(L.salesOrderId, salesOrderId),
+          sql`NOT ${printLineSql()}`,
+          sql`${L.requiresShipping} IS DISTINCT FROM false`,
+          sql`${L.fulfillmentKind} IS DISTINCT FROM 'digital'`,
+        ),
+      );
+    const partial = partialShipmentOf(
+      lines.flatMap(({ channelOrderItemId, ...line }) => (channelOrderItemId ? [{ ...line, channelOrderItemId }] : [])),
+      waybillIds.map((id) => ({ items: items.filter((item) => item.waybillId === id) })),
+    );
+
+    return { itemsByWaybill, partial };
   }
 
   // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
@@ -871,12 +958,29 @@ export class StoreSalesOrdersService {
 
   async getTrackingByChannelOrder(channelOrderId: string, customerId: string): Promise<StoreOrderTrackingResponseDto> {
     const so = await this.findSoOrThrow({ channelOrderId, salesChannel: 'medusa' }, customerId);
-    return this.buildTrackingView(so);
+    return this.customerTrackingView(so);
   }
 
   async getTracking(orderId: string, customerId: string): Promise<StoreOrderTrackingResponseDto> {
     const so = await this.findSoOrThrow({ id: orderId }, customerId);
-    return this.buildTrackingView(so);
+    return this.customerTrackingView(so);
+  }
+
+  private async customerTrackingView(so: SalesOrderRow): Promise<StoreOrderTrackingResponseDto> {
+    const view = await this.buildTrackingView(so);
+
+    if (view.status === 'shipping' && mayAwaitWaybill(so) && !hasTrackingNumber(view)) {
+      return { ...view, status: 'preparing', shipments: [] };
+    }
+
+    const uploaded = await this.loadUploadedParcels(so.id, view);
+    if (!uploaded) return view;
+
+    return {
+      ...view,
+      shipments: view.shipments.map((s) => ({ ...s, parcelItems: uploaded.itemsByWaybill.get(s.legId) })),
+      hasUnshippedItems: uploaded.partial !== null,
+    };
   }
 
   private async buildTrackingView(so: SalesOrderRow): Promise<StoreOrderTrackingResponseDto> {
@@ -1213,6 +1317,14 @@ export class StoreSalesOrdersService {
 
 // ── Module-level helpers ───────────────────────────────────────────────────
 
+function mayAwaitWaybill(so: Pick<SalesOrderRow, 'status' | 'salesChannel' | 'createdAt'>): boolean {
+  return so.status === 'shipped' && so.salesChannel === 'medusa' && so.createdAt >= WAYBILL_UPLOAD_STARTED_AT;
+}
+
+function hasTrackingNumber(view: Pick<StoreOrderTrackingResponseDto, 'shipments'>): boolean {
+  return view.shipments.some((shipment) => shipment.trackingNumber !== '');
+}
+
 /**
  * 고객 안내용 환불 summary를 조립한다.
  * 내부 에러/provider 정보는 포함하지 않는다.
@@ -1352,7 +1464,9 @@ function buildPrintShipments(rows: PrintOrderRow[]): StoreShipmentDto[] {
 // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
 // 셀메이트가 보낸 송장은 택배사 사건이 들어오기 전까지 배송 상태를 모른다 — 올린 시각을 출고 시각으로, 판매주문 상태를
 // 이 송장의 배송 상태로 옮기지 않는다. 출고주문이 아니므로 fulfillmentOrderId 는 옛 소비자의 목록 key 로만 남긴다
-export function buildSellmateShipments(rows: Array<{ id: string; carrier: string; trackingNo: string }>): StoreShipmentDto[] {
+export function buildSellmateShipments(
+  rows: Array<{ id: string; carrier: string; trackingNo: string }>,
+): StoreShipmentDto[] {
   return rows.map((row) => ({
     legId: row.id,
     source: 'sellmate_upload' as const,

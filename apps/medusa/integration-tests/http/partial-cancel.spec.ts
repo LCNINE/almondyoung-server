@@ -739,9 +739,22 @@ medusaIntegrationTestRunner({
         // 할인 6,000 across → A 몫 6,000 × 30,000 / 105,000 = 1,714.2857…
         // A 줄을 빼면 차액 −(30,000 − 1,714.2857) = −28,285.714… → owed = round = 28,286 (|차액| 보다 크다)
         // 상계 = min(30,000, 28,286, floor(28,285.714) = 28,285) = 28,285, 환불 = 28,286 − 28,285 = 1
+        // 새 주문의 할인은 정수로 나뉘지만 예전 주문에는 소수 할인이 남아 있어, 결제 직전에 소수로 되돌려 놓는다
+        const splitIntoFractions = async (cartId: string) => {
+          const cartModule = getContainer().resolve(Modules.CART);
+          const cart = await cartModule.retrieveCart(cartId, { relations: ['items', 'items.adjustments'] });
+          await cartModule.upsertLineItemAdjustments(
+            cart.items.map((item: any) => ({
+              id: item.adjustments[0].id,
+              item_id: item.id,
+              amount: (6000 * num(item.unit_price) * num(item.quantity)) / 105000,
+            })),
+          );
+        };
         const { orderId, intentId } = await placeOrder(ctx, c, wallet, {
           lines: [{ variant: 'A', quantity: 1 }, { variant: 'B', quantity: 2 }, { variant: 'C', quantity: 1 }, { variant: 'D', quantity: 1 }],
           promoCode: 'PC6000',
+          beforePayment: splitIntoFractions,
         });
         await project(orderId, intentId, 30000, 'wr-37-frac');
         const o = await loadOrder(getContainer(), orderId);

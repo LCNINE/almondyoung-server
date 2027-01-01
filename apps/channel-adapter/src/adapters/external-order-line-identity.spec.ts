@@ -15,7 +15,6 @@ function naverAdapter(): NaverSmartstoreAdapter {
   return new NaverSmartstoreAdapter(
     {} as unknown as ConstructorParameters<typeof NaverSmartstoreAdapter>[0],
     {} as unknown as ConstructorParameters<typeof NaverSmartstoreAdapter>[1],
-    {} as unknown as ConstructorParameters<typeof NaverSmartstoreAdapter>[2],
   );
 }
 

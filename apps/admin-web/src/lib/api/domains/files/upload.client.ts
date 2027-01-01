@@ -73,6 +73,8 @@ type UploadFileOptions = {
    * 그대로 나간다.
    */
   compress?: CompressOptions | false;
+  signal?: AbortSignal;
+  send?: <T>(request: () => Promise<T>) => Promise<T>;
 };
 
 /**
@@ -82,6 +84,14 @@ type UploadFileOptions = {
 export class UploadRejectedError extends Error {
   // 화면 쪽 오류 문구(errorMessageOf)가 이 이름으로 «검증 거부»를 알아본다 — 빌드가 클래스명을 줄여도 남게 명시한다
   name = 'UploadRejectedError';
+}
+
+class ProxyRejectedError extends Error {}
+
+const REJECTED_STATUSES = [400, 403, 413, 415];
+
+export function isUploadRejection(error: unknown): boolean {
+  return error instanceof UploadRejectedError || error instanceof ProxyRejectedError;
 }
 
 async function readServerErrorMessage(res: Response): Promise<string | null> {
@@ -109,7 +119,7 @@ type PresignResponse = {
 
 async function uploadDirect(
   file: File,
-  { contextId, isPublic, metadata }: Omit<UploadFileOptions, 'compress'>
+  { contextId, isPublic, metadata, signal }: Omit<UploadFileOptions, 'compress' | 'send'>
 ): Promise<FileUploadResponse> {
   const presignRes = await fetchWithRefresh('/api/proxy/file/files/upload/presign', {
     method: 'POST',
@@ -123,6 +133,7 @@ async function uploadDirect(
       ...(isPublic !== undefined ? { isPublic } : {}),
       ...(metadata !== undefined ? { metadata } : {}),
     }),
+    signal,
   });
 
   if (!presignRes.ok) {
@@ -142,6 +153,7 @@ async function uploadDirect(
     method: 'PUT',
     headers: presign.headers,
     body: file,
+    signal,
   });
 
   if (!putRes.ok) {
@@ -153,6 +165,7 @@ async function uploadDirect(
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
     body: JSON.stringify({ fileId: presign.fileId }),
+    signal,
   });
 
   if (!confirmRes.ok) {
@@ -167,7 +180,7 @@ async function uploadDirect(
 
 async function uploadViaProxy(
   file: File,
-  { contextId, isPublic, metadata }: Omit<UploadFileOptions, 'compress'>
+  { contextId, isPublic, metadata, signal }: Omit<UploadFileOptions, 'compress' | 'send'>
 ): Promise<FileUploadResponse> {
   const formData = new FormData();
   formData.append('file', file);
@@ -183,10 +196,13 @@ async function uploadViaProxy(
     method: 'POST',
     body: formData, // Content-Type(multipart boundary)은 브라우저가 자동 설정 — 직접 지정 금지
     credentials: 'include', // 인증 쿠키 → forward.ts 가 file-service 로 전달
+    signal,
   });
 
   if (!res.ok) {
-    throw new Error(`파일 업로드에 실패했습니다. (status: ${res.status})`);
+    const message = `파일 업로드에 실패했습니다. (status: ${res.status})`;
+
+    throw REJECTED_STATUSES.includes(res.status) ? new ProxyRejectedError(message) : new Error(message);
   }
 
   return (await res.json()) as FileUploadResponse;
@@ -194,17 +210,21 @@ async function uploadViaProxy(
 
 export async function uploadFileToFileService(
   file: File,
-  { contextId, isPublic, metadata, compress }: UploadFileOptions
+  { contextId, isPublic, metadata, compress, signal, send = (request) => request() }: UploadFileOptions
 ): Promise<FileUploadResponse> {
-  let toUpload = file;
-  if (compress !== false) {
-    ({ file: toUpload } = await compressImageForUpload(file, compress));
-  }
+  const toUpload = compress === false ? file : (await compressImageForUpload(file, compress)).file;
 
+  return send(() => uploadReady(toUpload, { contextId, isPublic, metadata, signal }));
+}
+
+async function uploadReady(
+  toUpload: File,
+  { contextId, isPublic, metadata, signal }: Omit<UploadFileOptions, 'compress' | 'send'>
+): Promise<FileUploadResponse> {
   try {
-    return await uploadDirect(toUpload, { contextId, isPublic, metadata });
+    return await uploadDirect(toUpload, { contextId, isPublic, metadata, signal });
   } catch (e) {
-    if (e instanceof UploadRejectedError) {
+    if (e instanceof UploadRejectedError || signal?.aborted) {
       throw e;
     }
 
@@ -219,7 +239,7 @@ export async function uploadFileToFileService(
       );
     }
 
-    return uploadViaProxy(toUpload, { contextId, isPublic, metadata });
+    return uploadViaProxy(toUpload, { contextId, isPublic, metadata, signal });
   }
 }
 

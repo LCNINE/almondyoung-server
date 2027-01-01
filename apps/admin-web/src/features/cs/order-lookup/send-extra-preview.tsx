@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { lineLabel } from './line-label';
 import { useReportOrderWorkStatus } from './order-work-status';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -25,6 +26,7 @@ import {
 type SourceLine = {
   id?: string;
   productName?: string;
+  optionText?: string;
   quantity: number;
   unitPrice?: number;
   totalPrice?: number;
@@ -178,6 +180,11 @@ export function SendExtraPreview({
   const [reasonKind, setReasonKind] = useState<ExtraReason>('missing');
   const [picked, setPicked] = useState<PickedLine[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // 옵션은 줄을 고른 뒤에 다 읽힐 수 있어 고를 때의 이름을 그대로 쓰지 않는다
+  const pickedName = (item: PickedLine) => {
+    const source = lines.find((line) => line.id === item.id);
+    return source ? lineLabel(source) : item.name;
+  };
   const [workReason, setWorkReason] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [pending, setPending] = useState<PendingSendExtra | null>(null);
@@ -556,7 +563,7 @@ export function SendExtraPreview({
                   ...current,
                   {
                     id: source.id!,
-                    name: source.productName ?? '상품',
+                    name: lineLabel(source),
                     quantity: 1,
                     maxQuantity: source.quantity,
                   },
@@ -580,7 +587,7 @@ export function SendExtraPreview({
                     value={line.id}
                     disabled={picked.some((item) => item.id === line.id)}
                   >
-                    {line.productName ?? '상품'} · 주문 {line.quantity}개
+                    {lineLabel(line)} · 주문 {line.quantity}개
                   </option>
                 ))}
             </select>
@@ -602,7 +609,7 @@ export function SendExtraPreview({
               key={line.id}
               className="flex flex-wrap items-center gap-2 rounded-md border border-gray-200 p-2 text-sm"
             >
-              <span className="min-w-0 flex-1">{line.name}</span>
+              <span className="min-w-0 flex-1">{pickedName(line)}</span>
               <label>
                 수량
                 <input
@@ -688,8 +695,8 @@ export function SendExtraPreview({
         >
           <p className="font-medium">
             {preview.allowed
-              ? 'Core 미리보기: 현재 조건에서 가능'
-              : 'Core 미리보기: 거절'}
+              ? '미리보기: 지금 할 수 있습니다'
+              : '미리보기: 지금은 할 수 없습니다'}
           </p>
           {preview.refusal && (
             <>

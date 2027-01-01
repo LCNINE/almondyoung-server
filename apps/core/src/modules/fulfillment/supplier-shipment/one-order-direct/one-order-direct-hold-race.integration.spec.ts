@@ -23,7 +23,7 @@ import { seedDirectSupplier } from '../../order-progress/__support__/order-progr
 import { DirectDeliveryNotEligibleError } from './one-order-direct.errors';
 import { OneOrderDirectManager } from './one-order-direct.manager';
 
-const DATABASE_URL = process.env.STOCK_HOLD_TEST_DATABASE_URL;
+const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 const actor = { id: randomUUID(), roles: ['master'] };
 

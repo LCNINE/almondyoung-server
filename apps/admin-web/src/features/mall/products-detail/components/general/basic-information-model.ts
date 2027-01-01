@@ -65,6 +65,12 @@ export const PRODUCT_INFO_FIELDS: Array<{
   },
   { key: 'manufacturer', label: '제조사', placeholder: '예: 미곤아카데미' },
   { key: 'material', label: '소재', placeholder: '예: 티타늄 합금' },
+  {
+    key: 'usage',
+    label: '사용방법',
+    placeholder: '예: ① 깨끗이 씻은 손톱에 얇게 발라요',
+    multiline: true,
+  },
 ];
 
 export type BasicInformationFormValues = {
@@ -174,6 +180,28 @@ export function parseMoney(value: string): number | null {
 
 export function parseSeoKeywords(value: string): string[] {
   return uniqueNonEmpty(value.split(/[,\n]/));
+}
+
+export function listNewSeoKeywords(text: string, words: string[]): string[] {
+  const seen = new Set(
+    parseSeoKeywords(text).map((word) => word.toLowerCase())
+  );
+
+  return uniqueNonEmpty(words).filter((word) => {
+    const key = word.toLowerCase();
+    const isNew = !seen.has(key);
+    seen.add(key);
+
+    return isNew;
+  });
+}
+
+export function addSeoKeywords(text: string, words: string[]): string {
+  const added = listNewSeoKeywords(text, words);
+
+  return added.length > 0
+    ? [...parseSeoKeywords(text), ...added].join(', ')
+    : text;
 }
 
 export function formatSelectedCategories(

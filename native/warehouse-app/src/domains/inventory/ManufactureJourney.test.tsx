@@ -191,9 +191,8 @@ function scan(code: string) {
 async function openManufactureTab() {
   await userEvent.click(await screen.findByRole('button', { name: '더 보기' }));
   const panel = await screen.findByRole('dialog', { name: '더 보기' });
-  const row = within(panel).getByText('제조 완료 등록').closest('li');
   await userEvent.click(
-    within(row as HTMLElement).getByRole('link', { name: '열기' })
+    within(panel).getByRole('link', { name: /^제조 완료 등록/ })
   );
   await screen.findByText('만든 상품의 바코드를 찍으세요');
 }
@@ -339,11 +338,10 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
       await screen.findByRole('button', { name: '더 보기' })
     );
     await userEvent.click(
-      within(
-        within(await screen.findByRole('dialog', { name: '더 보기' }))
-          .getByText('제조 완료 등록')
-          .closest('li') as HTMLElement
-      ).getByRole('link', { name: '열기' })
+      within(await screen.findByRole('dialog', { name: '더 보기' })).getByRole(
+        'link',
+        { name: /^제조 완료 등록/ }
+      )
     );
 
     expect(await screen.findByPlaceholderText('상품명·코드 검색')).toHaveValue(

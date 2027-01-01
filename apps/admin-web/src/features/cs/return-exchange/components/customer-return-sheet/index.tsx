@@ -44,7 +44,7 @@ import {
   settlementHeadline,
   RETURN_PICKUP_STATUS_LABELS,
   RETURN_REASON_LABELS,
-  statusLabel,
+  currentStatusLabel,
 } from '../../customer-return-labels';
 import { formatKstDate, formatKstDateTime, formatWon } from '../format';
 import { CustomerReturnActionDialog } from '../customer-return-action-dialog';
@@ -152,6 +152,8 @@ function Body({
   const actions = availableCustomerReturnActions(view);
   const { settlement, settlementOutcome, prepayment, csResolution, pickup } =
     view;
+  const retrying =
+    view.status === 'refund_pending' && settlement?.state === 'in_progress';
   const failure =
     settlement &&
     (settlement.state === 'refused' || settlement.state === 'stalled')
@@ -173,7 +175,7 @@ function Body({
           </Link>
           <Badge variant="outline">{kindLabel(view.kind)}</Badge>
           <Badge variant="secondary">
-            {statusLabel(view.kind, view.status)}
+            {currentStatusLabel(view.kind, view.status, retrying)}
           </Badge>
         </div>
         {customerName && <div>{customerName}</div>}
@@ -289,6 +291,16 @@ function Body({
             <div>미도착 닫음 · {csResolution.missing.memo}</div>
           )}
         </section>
+      )}
+
+      {retrying && (
+        <p className="rounded border border-amber-200 bg-amber-50 p-2 text-amber-900">
+          {view.kind === 'exchange'
+            ? '교환 정산이 아직 끝나지 않아 자동으로 다시 시도하고 있어요. 계속 안 되면 «확인 필요»에 올라와요.'
+            : settlement?.refundMode === 'manual'
+              ? '계좌 송금 건의 환불 처리가 아직 끝나지 않아 자동으로 다시 시도하고 있어요. 이미 송금했다면 다시 보내지 마세요. 계속 안 되면 «확인 필요»에 올라와요.'
+              : '환불이 아직 끝나지 않아 자동으로 다시 시도하고 있어요. 두 번 환불될 수 있으니 따로 송금하지 마세요. 계속 안 되면 «확인 필요»에 올라와요.'}
+        </p>
       )}
 
       {failure && (

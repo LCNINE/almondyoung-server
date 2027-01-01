@@ -50,6 +50,10 @@ const FULFILLMENT_STATUS_MAP: Record<
   not_created: null,
   preparing: { label: "상품 준비 중", color: "bg-indigo-100 text-indigo-600" },
   shipping: { label: "배송 중", color: "bg-green-100 text-green-600" },
+  partially_shipping: {
+    label: "일부 상품 배송 중",
+    color: "bg-green-100 text-green-600",
+  },
   delivered: { label: "배송 완료", color: "bg-green-100 text-green-700" },
   canceled: { label: "출고 취소", color: "bg-gray-100 text-gray-400" },
   unknown: { label: "배송 중", color: "bg-green-100 text-green-600" },

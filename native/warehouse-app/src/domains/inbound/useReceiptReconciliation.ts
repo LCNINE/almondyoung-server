@@ -19,7 +19,7 @@ async function prepareReceiptRead(runtime: WorkRuntime, reconcile: boolean) {
 export function useReceiptReconciliation(input: {
   lineId: string | null;
   warehouseId: string | null;
-  expectedSource: ReceiptSource;
+  expectedSource?: ReceiptSource;
 }) {
   return useReceiptLineState(input.lineId, input.warehouseId, {
     expectedSource: input.expectedSource,

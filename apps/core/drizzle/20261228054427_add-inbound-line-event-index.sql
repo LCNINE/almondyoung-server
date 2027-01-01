@@ -1,0 +1,1 @@
+CREATE INDEX "idx_inbound_lines_event" ON "inbound_receipt_lines" USING btree ("event_id");

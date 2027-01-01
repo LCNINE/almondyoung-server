@@ -6,6 +6,7 @@ import {
   text,
   integer,
   boolean,
+  doublePrecision,
   jsonb,
   timestamp,
   bigint,
@@ -191,6 +192,7 @@ export const productMasterVersions = pgTable(
     seoKeywords: text('seo_keywords').array(), // SEO 키워드
     // 고지훈 임시 시연용수정 - 상품 상세설명 (HTML 에디터용)
     descriptionHtml: text('description_html'), // 상품 상세설명 HTML (단일 필드)
+    descriptionLayout: varchar('description_layout', { length: 20 }).$type<'photo'>(), // 상세설명 모양. NULL 이면 글을 그대로, 'photo' 면 사진 중심으로 그린다
     isWholesaleOnly: boolean('is_wholesale_only').default(false).notNull(), // 도매회원 전용
     isMembershipOnly: boolean('is_membership_only').default(false).notNull(), // 멤버십가 공개 제한 — 비회원에게 멤버십가 숫자를 숨김 (상품 노출/구매 제한 아님; 구매 제한은 purchaseConstraint 사용)
     hideMembershipPriceForNonMembers: boolean('hide_membership_price_for_non_members').default(false).notNull(), // 멤버십가 공개 제한 canonical field
@@ -1162,6 +1164,8 @@ export const interiorTourContacts = pgTable(
       .$defaultFn(() => uuidv7()),
     name: varchar('name', { length: 50 }).notNull(),
     phone: varchar('phone', { length: 20 }).notNull(),
+    // 견적 신청 메일을 받을 주소. 비어 있으면 이 연락처의 매장은 온라인 신청을 받지 않는다
+    email: varchar('email', { length: 254 }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1202,6 +1206,37 @@ export const interiorTours = pgTable(
   ],
 );
 
+export type InteriorQuoteFile = { fileId: string; kind: 'reference' | 'lease' | 'site' | 'plan' };
+
+export const interiorQuoteRequests = pgTable(
+  'interior_quote_requests',
+  {
+    // 신청 화면이 만든 값. 같은 신청을 두 번 눌러도 한 건이다
+    id: uuid('id').primaryKey(),
+    customerId: uuid('customer_id').notNull(),
+    contactId: uuid('contact_id')
+      .notNull()
+      .references(() => interiorTourContacts.id, { onDelete: 'restrict' }),
+    tourIds: uuid('tour_ids').array().notNull(),
+    likes: text('likes').array().notNull(),
+    region: varchar('region', { length: 100 }).notNull(),
+    areaM2: doublePrecision('area_m2'),
+    timing: varchar('timing', { length: 20 }).notNull(),
+    budget: varchar('budget', { length: 20 }).notNull(),
+    note: text('note'),
+    customerName: varchar('customer_name', { length: 50 }).notNull(),
+    customerPhone: varchar('customer_phone', { length: 20 }).notNull(),
+    files: jsonb('files').$type<InteriorQuoteFile[]>().notNull(),
+    // 메일의 자료 링크를 여는 열쇠. 시공사는 로그인이 없다
+    shareToken: varchar('share_token', { length: 64 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('uq_interior_quote_requests_share_token').on(table.shareToken),
+    index('idx_interior_quote_requests_customer').on(table.customerId, table.createdAt),
+  ],
+);
+
 // ===== TOP NOTICES (스토어프론트 상단 공지 띠) =====
 //
 // 헤더 위 한 줄 띠. 팝업처럼 노출 대상·크기·다시 보지 않기 규칙이 없고 모두에게 같은 띠가 보인다.
@@ -1233,6 +1268,36 @@ export const topNotices = pgTable(
     index('idx_top_notices_deleted_at').on(table.deletedAt),
     index('idx_top_notices_sort').on(table.sortOrder, table.createdAt),
   ],
+);
+
+// ===== SEASON THEMES (스토어프론트 시즌 테마) =====
+//
+// 정한 기간에만 헤더 모습이 바뀐다. 켜진 테마끼리는 기간이 겹치지 않는다(SeasonThemeManager 가 막는다).
+export const seasonThemeKindEnum = pgEnum('season_theme_kind', ['snow']);
+export const seasonThemeIntensityEnum = pgEnum('season_theme_intensity', ['low', 'medium', 'high']);
+
+export const seasonThemes = pgTable(
+  'season_themes',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .$defaultFn(() => uuidv7()),
+    kind: seasonThemeKindEnum('kind').notNull(),
+    intensity: seasonThemeIntensityEnum('intensity').notNull().default('low'),
+
+    displayStartAt: timestamp('display_start_at').notNull(),
+    displayEndAt: timestamp('display_end_at').notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+
+    deletedAt: timestamp('deleted_at'),
+    deletedBy: uuid('deleted_by'),
+
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+    createdBy: uuid('created_by'),
+    updatedBy: uuid('updated_by'),
+  },
+  (table) => [index('idx_season_themes_display_period').on(table.displayStartAt, table.displayEndAt)],
 );
 
 // ===== PRODUCT FORM EXPORTS (일괄 세션 1단계 — 양식 생성 잡) =====
@@ -1557,7 +1622,9 @@ export const catalogSchema = {
   interiorTourCategories,
   interiorTourContacts,
   interiorTours,
+  interiorQuoteRequests,
   topNotices,
+  seasonThemes,
   productFormExports,
   productFormExportItems,
   productBulkSessions,

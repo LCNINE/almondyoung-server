@@ -275,7 +275,7 @@ describe('StationShell', () => {
     expect(humanKey).not.toHaveBeenCalledWith('Escape');
   });
 
-  it('조회에 성공한 뒤 실패하면 먼저 볼 것 건수를 지운다', async () => {
+  it('조회에 성공한 뒤 실패하면 먼저 볼 일이 없다고 하지 않는다', async () => {
     let fail = false;
     const { queryClient } = renderShell('/outbound', {
       request: async <T,>() => {
@@ -284,16 +284,15 @@ describe('StationShell', () => {
         return [] as T;
       },
     });
-    expect(
-      await screen.findByRole('button', { name: '먼저 볼 것 0' })
-    ).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: '먼저 볼 것' }));
+    expect(await screen.findByText('먼저 볼 일이 없어요')).toBeInTheDocument();
     fail = true;
     await act(async () => {
       await queryClient.refetchQueries();
     });
     await waitFor(() =>
       expect(
-        screen.getByRole('button', { name: '먼저 볼 것' })
+        screen.getByText('급한 일을 확인하지 못했어요')
       ).toBeInTheDocument()
     );
   });
@@ -342,13 +341,13 @@ describe('StationShell', () => {
     more.focus();
     fireEvent.click(more);
     await screen.findByRole('dialog', { name: '더 보기' });
-    const settings = screen.getByRole('button', { name: /^설정 · / });
+    const settings = screen.getByRole('button', { name: /^부천 창고/ });
     settings.focus();
     fireEvent.click(settings);
-    await screen.findByRole('dialog', { name: '설정' });
+    await screen.findByRole('dialog', { name: '계정과 창고' });
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: /^설정 · / })).toHaveFocus()
+      expect(screen.getByRole('button', { name: /^부천 창고/ })).toHaveFocus()
     );
   });
 
@@ -373,11 +372,10 @@ describe('StationShell', () => {
     );
   });
 
-  it('프린터를 고르지 않았으면 설정 버튼에 확인할 것 있음', async () => {
+  it('프린터를 고르지 않았으면 계정 창에 그렇게 적는다', async () => {
     renderShell();
-    expect(
-      await screen.findByRole('button', { name: /확인할 것 있음$/ })
-    ).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: /^부천 창고/ }));
+    expect(await screen.findByText('아직 정하지 않았어요')).toBeInTheDocument();
   });
 
   it('입력칸에 포커스가 있어도 F3 이 입고 탭의 간편입고로 간다', async () => {
@@ -482,13 +480,11 @@ describe('StationShell', () => {
 
   it('설정 창에서 기기 설정으로 간다', async () => {
     renderShell('/inventory');
-    fireEvent.click(
-      await screen.findByRole('button', { name: /^설정 · 부천 창고/ })
-    );
-    const panel = await screen.findByRole('dialog', { name: '설정' });
+    fireEvent.click(await screen.findByRole('button', { name: /^부천 창고/ }));
+    const panel = await screen.findByRole('dialog', { name: '계정과 창고' });
 
     expect(
-      within(panel).getByRole('link', { name: '설정' })
+      within(panel).getByRole('link', { name: /^송장 프린터/ })
     ).toHaveAttribute('href', '/settings');
   });
 });

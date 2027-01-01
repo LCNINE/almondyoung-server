@@ -12,6 +12,7 @@ import type {
   PutawayBatchResult,
   PutawayInput,
   CancelPutawayInput,
+  UndoPutawayInput,
   InspectPurchaseOrderInput,
   InspectPurchaseOrderResult,
   SimpleInboundInput,
@@ -66,13 +67,15 @@ export function useCancelPurchaseOrderReceipt() {
   return useMutation({
     mutationFn: ({
       receiptLineId,
+      quantity,
+      expectedWarehouseId,
       idempotencyKey,
       summary,
     }: WithSummary<CancelPurchaseOrderReceiptInput>) =>
       api.request<CancelPurchaseOrderReceiptResult>({
         method: 'POST',
         path: `/purchase-orders/receipt-lines/${receiptLineId}/cancel`,
-        body: { idempotencyKey },
+        body: { quantity, expectedWarehouseId, idempotencyKey },
         idempotencyKey,
         summary,
       }),
@@ -150,6 +153,28 @@ export function usePutawayBatch() {
   });
 }
 
+/** POST /inbound/putaway/undo — 묶음 적치와 그때 옮긴 상품, 바꾼 정해진 선반을 한 번에 되돌린다. */
+export function useUndoPutaway() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: ({ summary, ...input }: WithSummary<UndoPutawayInput>) =>
+      api.request<{ success: boolean }>({
+        method: 'POST',
+        path: '/inbound/putaway/undo',
+        body: input,
+        idempotencyKey: input.idempotencyKey,
+        summary,
+      }),
+    onSettled: () => {
+      invalidateAfterLedgerWrite(qc);
+      void qc.invalidateQueries({ queryKey: ['stock-groups'] });
+      void qc.invalidateQueries({ queryKey: ['label-queue'] });
+    },
+  });
+}
+
 /** POST /inbound/putaway/cancel — 오늘 한 적치를 통째로 되돌려 적치 대기로 돌린다. */
 export function useCancelPutaway() {
   const api = useApiClient();
@@ -174,8 +199,8 @@ export function useCancelPutaway() {
 }
 
 /**
- * POST /inbound/cancel — 직전 입고 되돌리기.
- * 서버 제약: 전량만·적치 전에만. 화면은 상태 조회가 허락할 때만 버튼을 켠다.
+ * POST /inbound/cancel — 입고존에 남은 수량만큼 입고 되돌리기.
+ * 화면은 상태 조회가 알려 준 한도 안에서만 버튼을 켠다.
  */
 export function useCancelInbound() {
   const api = useApiClient();

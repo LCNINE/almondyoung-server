@@ -1060,4 +1060,4 @@ userId: 작업자 ID
 
 - 스키마 정의: `apps/pim/src/schema.ts`
 - 타입 정의: `apps/pim/src/types.ts`
-- WMS 핵심 쿼리 규칙: `.cursor/rules/wms-core-query-and-tx.mdc`
+

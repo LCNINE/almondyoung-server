@@ -29,14 +29,20 @@ describe('QuantityDiscountController', () => {
   it('saves with missing period fields treated as no period', async () => {
     const { controller, service } = make();
 
-    await controller.upsert('m1', 'v1', { enabled: true, tiers: saved.tiers });
+    await controller.upsert('m1', 'v1', { enabled: true, tiers: saved.tiers }, { userId: 'me' });
 
-    expect(service.upsertForDraft).toHaveBeenCalledWith('m1', 'v1', {
-      enabled: true,
-      startsOn: null,
-      endsOn: null,
-      tiers: saved.tiers,
-      variantOverrides: [],
-    });
+    expect(service.upsertForDraft).toHaveBeenCalledWith(
+      'm1',
+      'v1',
+      {
+        enabled: true,
+        startsOn: null,
+        endsOn: null,
+        tiers: saved.tiers,
+        variantOverrides: [],
+      },
+      undefined,
+      'me',
+    );
   });
 });

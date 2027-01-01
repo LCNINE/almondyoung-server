@@ -62,6 +62,10 @@ export const ALMOND_PRINT_FILE_CONTEXT_ID = 'almond-print-file';
 /** 고객이 직접 만들어 올린 인쇄 파일. core 가 주인을 확인한 뒤 서명 URL 로 와우프레스에 넘긴다. */
 export const CUSTOMER_PRINT_FILE_CONTEXT_ID = 'customer-print-file';
 
+/** 인테리어 견적 신청 자료(현장 사진·영상·도면·계약서). 비공개 — core 가 메일 링크의 열쇠를 확인한 뒤 서명 URL 로 연다. */
+export const INTERIOR_QUOTE_FILE_CONTEXT_ID = 'interior-quote-file';
+export const INTERIOR_QUOTE_FILE_MAX_SIZE_BYTES = 200 * 1024 * 1024;
+
 function normalizeAllowedMimeTypes(value: unknown): string[] {
   if (Array.isArray(value)) {
     return value;
@@ -425,6 +429,28 @@ export const FILE_CONTEXTS: FileContextSeed[] = [
     allowedMimeTypes: ['*/*'],
     maxFileSize: 314572800,
     pathPrefix: 'print-order/customer',
+    isActive: true,
+  },
+  {
+    id: INTERIOR_QUOTE_FILE_CONTEXT_ID,
+    name: 'Interior Quote File',
+    description: '인테리어 견적 신청 자료(사진·영상·도면·임대차계약서)',
+    allowPublic: false,
+    allowPrivate: true,
+    // svg 는 스크립트를 담을 수 있어 `image/*` 로 열지 않는다
+    allowedMimeTypes: [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'image/heic',
+      'image/heif',
+      'video/mp4',
+      'video/quicktime',
+      'video/webm',
+      'application/pdf',
+    ],
+    maxFileSize: INTERIOR_QUOTE_FILE_MAX_SIZE_BYTES,
+    pathPrefix: 'interior/quotes',
     isActive: true,
   },
   {

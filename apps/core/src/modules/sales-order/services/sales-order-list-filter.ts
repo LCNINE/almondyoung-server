@@ -24,6 +24,7 @@ import { extractDisplayOrderNo } from '../utils/display-order-no.util';
 import { channelOrderNoLike } from '../manual-order-input/channel-order-no-like';
 import { normalizeTrackingNo } from '../sellmate-waybill/sellmate-waybill-correction.rules';
 import { kstDayEndInclusive, kstDayStart } from '../utils/kst-date.util';
+import { csOrderSearchConditions } from './cs-order-search-filter';
 
 export type SalesOrderListFilter = Omit<SalesOrderFilterDto, 'limit' | 'offset'>;
 
@@ -35,7 +36,11 @@ function uuidArray(ids: readonly string[]): SQL {
 
 // createdAt 동률(대량수입) 시 페이지 경계에서 행이 밀리지 않게 id 로 2차 정렬한다.
 // 송장 출력 조건이면 그 화면에 나오는 순서(주문 id 를 모은 순서) 그대로다
-export function salesOrderListOrder(sort: SalesOrderFilterDto['sort'], preparationOrderIds?: readonly string[]): SQL[] {
+export function salesOrderListOrder(
+  sort: SalesOrderFilterDto['sort'],
+  preparationOrderIds?: readonly string[],
+  csSearch?: Pick<SalesOrderFilterDto, 'keyword' | 'keywordType' | 'csExactOrderNoFirst'>,
+): SQL[] {
   if (preparationOrderIds && preparationOrderIds.length > 0) {
     return [
       sql`array_position(${uuidArray(preparationOrderIds)}, ${wmsTables.salesOrders.id})`,
@@ -44,6 +49,23 @@ export function salesOrderListOrder(sort: SalesOrderFilterDto['sort'], preparati
   }
 
   const direction = sort === 'oldest' ? asc : desc;
+
+  if (
+    csSearch?.csExactOrderNoFirst &&
+    csSearch.keyword?.trim() &&
+    (!csSearch.keywordType || ['all', 'orderNo'].includes(csSearch.keywordType))
+  ) {
+    const raw = csSearch.keyword.trim();
+    const displayNo = extractDisplayOrderNo(raw);
+
+    return [
+      sql`case when ${wmsTables.salesOrders.channelOrderId} = ${raw}
+        ${displayNo ? sql`or ${wmsTables.salesOrders.displayOrderNo} = ${displayNo}` : sql``}
+        then 0 else 1 end`,
+      direction(wmsTables.salesOrders.createdAt),
+      direction(wmsTables.salesOrders.id),
+    ];
+  }
 
   return [direction(wmsTables.salesOrders.createdAt), direction(wmsTables.salesOrders.id)];
 }
@@ -354,6 +376,8 @@ export function salesOrderListWhere(
         break;
     }
   }
+
+  conditions.push(...csOrderSearchConditions(trx, params));
 
   return conditions.length > 0 ? and(...conditions) : undefined;
 }

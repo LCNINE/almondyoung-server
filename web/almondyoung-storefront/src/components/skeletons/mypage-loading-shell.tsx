@@ -5,18 +5,21 @@ interface MypageLoadingShellProps {
   children: React.ReactNode
   title?: string
   showMobileSubBackHeader?: boolean
+  showSeasonTheme?: boolean
 }
 
 export function MypageLoadingShell({
   children,
   title = "",
   showMobileSubBackHeader = true,
+  showSeasonTheme = true,
 }: MypageLoadingShellProps) {
   return (
     <WithHeaderLayout
       config={{
         showDesktopHeader: true,
         showMobileHeader: false,
+        showSeasonTheme,
         showMobileSubBackHeader,
         mobileSubBackHeaderTitle: title,
       }}

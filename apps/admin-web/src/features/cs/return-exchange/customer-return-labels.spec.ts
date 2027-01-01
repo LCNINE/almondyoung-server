@@ -7,6 +7,7 @@ import type {
 } from '@/lib/types/dto/customer-returns';
 import {
   EXCHANGE_STATUS_LABELS,
+  currentStatusLabel,
   RETURN_ACTION_LABELS,
   RETURN_ATTENTION_LABELS,
   RETURN_KIND_LABELS,
@@ -104,6 +105,12 @@ describe('customer-return-labels', () => {
     expect(statusLabel('exchange', 'refund_pending')).toBe('정산 실패');
     expect(statusLabel('return', 'settled')).toBe('환불 완료');
     for (const s of STATUSES) expect(statusLabel('return', s)).toBe(RETURN_STATUS_LABELS[s]);
+  });
+  it('자동으로 다시 시도하는 동안은 실패라고 적지 않는다', () => {
+    expect(currentStatusLabel('return', 'refund_pending', true)).toBe('환불 다시 시도 중');
+    expect(currentStatusLabel('exchange', 'refund_pending', true)).toBe('정산 다시 시도 중');
+    expect(currentStatusLabel('return', 'refund_pending', false)).toBe('환불 실패');
+    expect(currentStatusLabel('return', 'inspected', true)).toBe('정산 중');
   });
   it('교환 문구', () => {
     expect(RETURN_ATTENTION_LABELS.exchange_overdue).toBe('교환 기한 지남');

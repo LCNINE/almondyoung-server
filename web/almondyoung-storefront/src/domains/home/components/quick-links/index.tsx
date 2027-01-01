@@ -168,7 +168,7 @@ export async function HomeQuickLinks({
           className={cn(
             "justify-self-center rounded-lg px-0.5 py-1 transition-opacity hover:opacity-90",
             isDesktopHeader
-              ? "w-auto min-w-max flex-row gap-1.5 text-xs [&>div]:h-5 [&>div]:w-5 [&>span]:min-h-0 [&>span]:text-[12px] [&>span]:font-medium [&>span]:text-white/85 hover:[&>span]:text-white"
+              ? "w-auto min-w-max flex-row gap-1.5 text-xs [&>div]:h-5 [&>div]:w-5 [&>span]:min-h-0 [&>span]:text-[12px] [&>span]:font-medium [&>span]:text-white/85 group-data-scrolled/header:[&>span]:text-white hover:[&>span]:text-white"
               : "w-full max-w-[54px] xl:max-w-[78px]"
           )}
         />
@@ -182,7 +182,6 @@ export async function HomeQuickLinks({
       <nav aria-label={tQuickLinks("ariaLabel")} className="text-white">
         <ScrollRow
           labels={{ prev: tQuickLinks("prev"), next: tQuickLinks("next") }}
-          fadeClassName="from-header-background"
           className="grid auto-cols-max grid-flow-col items-center gap-5 px-0.5"
         >
           {linkItems}
@@ -229,7 +228,7 @@ function ExternalQuickLink({
   const className = cn(
     "flex min-w-0 items-center rounded-lg px-0.5 py-1 transition-opacity hover:opacity-90",
     compact
-      ? "w-auto flex-row gap-1.5 text-xs text-white/85 hover:text-white"
+      ? "w-auto flex-row gap-1.5 text-xs text-white/85 group-data-scrolled/header:text-white hover:text-white"
       : "w-full max-w-[54px] flex-col gap-2 justify-self-center md:max-w-[78px]"
   )
   const content = (
@@ -239,7 +238,8 @@ function ExternalQuickLink({
           className={cn(
             "relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg border border-gray-100 shadow-sm",
             compact && "h-6 w-6 rounded-full border-0 bg-white/95 shadow-none",
-            link.imageWrapClassName ?? "bg-gray-100"
+            link.imageWrapClassName ?? "bg-gray-100",
+            compact && !link.imageUrl && "bg-transparent"
           )}
         >
           {link.imageUrl ? (

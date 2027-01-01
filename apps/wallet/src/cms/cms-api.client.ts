@@ -257,10 +257,6 @@ export class CmsApiClient {
     });
   }
 
-  async getAgreement(agreementKey: string): Promise<CmsApiResult<CmsAgreementResponse>> {
-    return this.get<CmsAgreementResponse>(`${this.addUrl}/v1/custs/${this.requiredCustId}/agreements/${agreementKey}`);
-  }
-
   // ─── 출금관리 ──────────────────────────────────────────────────────────────
 
   async requestWithdrawal(dto: RequestCmsWithdrawalDto): Promise<CmsApiResult<CmsWithdrawalResponse>> {

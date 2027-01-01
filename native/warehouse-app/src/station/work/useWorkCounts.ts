@@ -1,5 +1,6 @@
 import { useQueries } from '@tanstack/react-query';
 import { useApiClient } from '../../core/data/ApiClientProvider';
+import { loadFailed } from '../../core/data/loadFailed';
 import { useReceivingReturns } from '../../domains/customer-returns/api';
 import {
   useExpectedArrivals,
@@ -7,6 +8,7 @@ import {
 } from '../../domains/inbound/queries';
 import { seoulDayStart } from '../../domains/outbound/batchStatus';
 import { useBatchesCreatedSince } from '../../domains/outbound/queries';
+import { usePrintRequests } from '../../domains/outbound/printRequests';
 import { usePendingRefills } from '../../domains/outbound/refills';
 import {
   fetchBatchLabelStates,
@@ -52,6 +54,8 @@ export function useWorkCounts(
     })),
   });
   const refills = usePendingRefills(withAttention ? warehouseId : null);
+  const prints = usePrintRequests(withAttention ? warehouseId : null);
+  const printsFailed = loadFailed(prints);
   const arrivals = useExpectedArrivals(warehouseId);
   const pending = usePutawayPending(warehouseId, 'all');
   const returns = useReceivingReturns(warehouseId ?? '', NO_FILTER);
@@ -81,10 +85,15 @@ export function useWorkCounts(
     !since.isError &&
     labels.every((query) => Array.isArray(query.data) && !query.isError);
   const attention =
-    labelsLoaded && Array.isArray(refills.data) && !refills.isError
+    labelsLoaded &&
+    Array.isArray(refills.data) &&
+    !refills.isError &&
+    (printsFailed || prints.data)
       ? attentionItems(
           labels.flatMap((query) => query.data ?? []),
-          refills.data.length
+          refills.data.length,
+          // 이 조회만 실패했을 때 취소·결품 안내까지 가리지 않는다.
+          printsFailed || !prints.data ? null : prints.data.length
         )
       : null;
   const arrivalList = arrivals.data?.arrivals;

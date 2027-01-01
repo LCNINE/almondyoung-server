@@ -150,12 +150,14 @@ export function toOrderContacts(body: unknown): OrderContact[] {
   const v = rec(unwrap(body));
   if (!v || !Array.isArray(v.items))
     throw new Error('연락 기록 응답을 읽지 못했습니다.');
-  return v.items.flatMap((raw) => {
+  return v.items.map((raw) => {
     const r = rec(raw);
     const last = toLastContact({ ...r, at: r?.createdAt });
-    return last && r
-      ? [{ ...last, id: String(r.id), body: str(r.body) ?? '' }]
-      : [];
+    if (!r || typeof r.id !== 'string' || typeof r.body !== 'string' || !last) {
+      throw new Error('연락 기록 응답을 읽지 못했습니다.');
+    }
+
+    return { ...last, id: r.id, body: r.body };
   });
 }
 

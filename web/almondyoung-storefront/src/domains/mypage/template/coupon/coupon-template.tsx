@@ -10,7 +10,7 @@ export async function formatExpiry(promo: Promotion) {
   const display = resolveExpiryDisplay(promo)
   switch (display.kind) {
     case "dated":
-      return `~ ${formatDate(display.date, DATE_FORMATS.KO_DOT)}`
+      return t("expiresOn", { date: formatDate(display.date, DATE_FORMATS.KO_DOT) })
     case "daysAfterClaim":
       return t("validForDaysAfterClaim", { days: display.days })
     case "unlimited":

@@ -116,7 +116,7 @@ ANALYTICS_DATABASE_URL=… npx tsx scripts/ops/customer-ledger/forget-list.ts <�
 <venv>/bin/python -I scripts/ops/customer-ledger/local/extract.py --vault <대응표 파일> --in <명단.csv> --out <결과.csv>
 ```
 
-명단의 `customer_code` 열 옆에 이름·번호를 붙인다. 대응표에 없는 코드는 빈 칸으로 두고 그 수를 알린다. **결과 파일은 개인정보다 — 쓰고 지운다.**
+명단 끝에 이름·번호 열을 붙인다. 고객 코드 열의 머리글은 `고객 키`(화면에서 내려받은 명단 그대로) 또는 `customer_code` 다. 대응표에 없는 코드는 빈 칸으로 두고 그 수를 알린다. **결과 파일은 개인정보다 — 쓰고 지운다.**
 
 ## 🔴 대응표
 

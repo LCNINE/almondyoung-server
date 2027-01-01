@@ -1,4 +1,4 @@
-import { expectOk, probe, waitFor } from '../../tenancy/isolation-check/http';
+import { expectCreated, expectOk, probe, waitFor } from '../../tenancy/isolation-check/http';
 import { BUCHEON_WAREHOUSE_ID, medusaAdminHeaders, type OrderPathConfig } from './config';
 import {
   ORDER_PATH_LOCATION,
@@ -249,7 +249,7 @@ async function ensureSku(
     bearer,
   })) as { id: string }[];
   if (found[0]) return found[0].id;
-  const made = (await expectOk('POST', `${cfg.coreUrl}/inventory/skus`, {
+  const made = (await expectCreated('POST', `${cfg.coreUrl}/inventory/skus`, {
     bearer,
     json: { name: `${productName} SKU${option ? ` ${option}` : ''}`, stockType: 'physical', deliveryProfileId },
   })) as { id: string };

@@ -32,6 +32,7 @@ import type {
   StockSummaryByGroupQuery,
   StockHistoryQuery,
   StockEventsQuery,
+  StockEventEditsQuery,
   StocktakingSessionQuery,
   SupplierFiltersDto,
   HolderFiltersDto,
@@ -41,6 +42,7 @@ import type {
   InboundWorkLogsQuery,
   InboundStatusQuery,
   MovementHistoryQuery,
+  PutawayPendingItemDto,
   SuggestionActionFilter,
 } from '../../types/dto/inventory';
 
@@ -97,8 +99,9 @@ export const useStockSummaryByGroup = (
   });
 };
 
-export const useStockSummarySuppliers = () => {
+export const useStockSummarySuppliers = (options?: { enabled?: boolean }) => {
   return useQuery({
+    ...options,
     queryKey: inventoryQueryKeys.stockSummarySuppliers,
     queryFn: () => stocksClient.getStockSummarySuppliers(),
   });
@@ -150,6 +153,29 @@ export const useStockEvents = (
     queryFn: () => stocksClient.getStockEvents(query),
     placeholderData: keepPreviousData,
     enabled: options?.enabled ?? true,
+    staleTime: 0,
+  });
+};
+
+export const useStockEvent = (eventId: string | null) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.stockEvent(eventId ?? ''),
+    queryFn: () => stocksClient.getStockEvent(eventId ?? ''),
+    enabled: !!eventId,
+    staleTime: 0,
+  });
+};
+
+export const useStockEventEdits = (
+  query: StockEventEditsQuery,
+  options?: { enabled?: boolean }
+) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.stockEventEdits(query),
+    queryFn: () => stocksClient.getStockEventEdits(query),
+    placeholderData: keepPreviousData,
+    enabled: options?.enabled ?? true,
+    staleTime: 0,
   });
 };
 
@@ -167,9 +193,11 @@ export const useSkus = (query?: Parameters<typeof skusClient.getSkus>[0]) => {
  * GET /inventory/skus 는 total 없이 한 쪽(최대 200건)만 준다.
  */
 export const useSkuList = (
-  query: Parameters<typeof skusClient.searchAdvanced>[0]
+  query: Parameters<typeof skusClient.searchAdvanced>[0],
+  options?: ReadOptions
 ) => {
   return useQuery({
+    ...options,
     queryKey: inventoryQueryKeys.skuList(query),
     queryFn: () => skusClient.searchAdvanced(query),
     staleTime: 2 * 60 * 1000,
@@ -300,21 +328,70 @@ export const useExpectedArrivals = (warehouseId: string | undefined) => {
   });
 };
 
-export const useInboundReceipts = (
-  query?: InboundReceiptsQuery,
-  options?: { enabled?: boolean }
-) => {
+export const useInboundReceipts = (query?: InboundReceiptsQuery) => {
   return useQuery({
     queryKey: inventoryQueryKeys.inboundReceipts(query),
-    queryFn: () => inboundClient.receipts(query),
-    enabled: options?.enabled ?? true,
+    queryFn: ({ signal }) => inboundClient.receipts(query, signal),
+    staleTime: 0,
+  });
+};
+
+export const useInboundLineState = (
+  lineId: string | null,
+  warehouseId: string
+) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.inboundLineState(lineId ?? '', warehouseId),
+    queryFn: () => inboundClient.lines.state(lineId ?? '', warehouseId),
+    enabled: !!lineId,
+    staleTime: 0,
   });
 };
 
 export const useInboundWorkLogs = (query?: InboundWorkLogsQuery) => {
   return useQuery({
     queryKey: inventoryQueryKeys.inboundWorkLogs(query),
-    queryFn: () => inboundClient.workLogs(query),
+    queryFn: ({ signal }) => inboundClient.workLogs(query, signal),
+    staleTime: 0,
+  });
+};
+
+async function readPutawayPending(
+  warehouseId: string,
+  signal: AbortSignal
+): Promise<PutawayPendingItemDto[]> {
+  const items: PutawayPendingItemDto[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+
+  do {
+    const result = await inboundClient.putawayPending({ warehouseId, cursor });
+
+    if (signal.aborted) throw new Error('읽기를 멈췄어요');
+
+    items.push(...result.items);
+    cursor = result.nextCursor ?? undefined;
+
+    if (cursor && seen.has(cursor)) {
+      throw new Error('목록이 끝나지 않아 다 읽지 못했어요');
+    }
+
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+
+  return items;
+}
+
+export const usePutawayPending = (
+  warehouseId: string,
+  options?: { enabled?: boolean }
+) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.putawayPending(warehouseId),
+    queryFn: ({ signal }) => readPutawayPending(warehouseId, signal),
+    enabled: !!warehouseId && (options?.enabled ?? true),
+    staleTime: 0,
+    retry: false,
   });
 };
 
@@ -366,8 +443,12 @@ export const useConsolidations = () => {
 };
 
 // 공급처 관련 쿼리
-export const useSuppliers = (filters?: SupplierFiltersDto) => {
+export const useSuppliers = (
+  filters?: SupplierFiltersDto,
+  options?: { enabled?: boolean }
+) => {
   return useQuery({
+    ...options,
     queryKey: inventoryQueryKeys.suppliers(filters),
     queryFn: () => suppliersClient.list(filters),
     staleTime: 5 * 60 * 1000,

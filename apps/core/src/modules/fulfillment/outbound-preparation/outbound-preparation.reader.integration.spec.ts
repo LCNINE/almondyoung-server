@@ -874,6 +874,49 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
     });
   });
 
+  it('받는 분·주문번호로 찾으면 어느 분류에 있든 그 상자만 남기고 모든 장수가 그 상자를 센다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const base = await consolidationBase(tx);
+      const source = (recipientName: string, quantity = 1) =>
+        createConsolidationSource(tx, wired, base, {
+          quantity,
+          customerId: randomUUID(),
+          recipient: { ...CONSOLIDATION_RECIPIENT, recipientName },
+        });
+      const ready = await source('김가나');
+      const needsInfo = await source('박가나');
+      const other = await source('이다라');
+
+      await tx
+        .update(wmsTables.shipments)
+        .set({ recipientSnapshot: { recipientName: '박가나' } })
+        .where(eq(wmsTables.shipments.id, needsInfo.shipment.id));
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ displayOrderNo: '987650001' })
+        .where(eq(wmsTables.salesOrders.id, other.salesOrderId));
+
+      const search = (keyword: string, searchesRecipient = true) =>
+        reader.summarize(base.warehouseId, { search: { keyword, searchesRecipient } }, tx);
+      const byName = await search('가나');
+
+      expect(idsIn(byName, 'ready')).toEqual([ready.shipment.id]);
+      expect(idsIn(byName, 'needs_info')).toEqual([needsInfo.shipment.id]);
+      expect(byName.buckets.reduce((sum, { count: boxes }) => sum + boxes, 0)).toBe(2);
+      expect(byName.kindCounts).toEqual({ general: 1, apart: 0 });
+      expect(byName.keywordScope).toBe('full');
+
+      const byNumber = await search('20261230-987650001', false);
+
+      expect(idsIn(byNumber, 'ready')).toEqual([other.shipment.id]);
+      expect(byNumber.keywordScope).toBe('order_no');
+
+      const nameWithoutPermission = await search('가나', false);
+
+      expect(nameWithoutPermission.buckets.every(({ count: boxes }) => boxes === 0)).toBe(true);
+    });
+  });
+
   it('순위가 우선인 항목이 든 상자를 앞에 놓고 표시한다 — 합포장은 담긴 항목 하나라도 우선이면', async () => {
     await inRollbackTx(db, async (tx) => {
       const base = await consolidationBase(tx);
@@ -1232,6 +1275,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
         .where(eq(wmsTables.warehouses.id, base.warehouseId));
 
       expect(lineOf(await reader.summarize(base.warehouseId, undefined, tx))).toEqual({
+        imageFileId: null,
         name: expect.any(String),
         qty: 5,
         reservedQty: 0,

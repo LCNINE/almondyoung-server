@@ -9,6 +9,8 @@ export interface SelfCancelFacts {
   salesChannel: SalesOrderRow['salesChannel'];
   /** 나간 것이 하나라도 있는가 — 진행 단계 사다리의 any_shipped */
   anyShipped: boolean;
+  /** 무효가 아닌 셀메이트 업로드 송장이 있는가 — 판매주문이 shipped 로 바뀌기 전에도 실물은 이미 나갔다 */
+  hasLiveUploadedWaybill: boolean;
   /** 입점사에 넘겼지만 아직 발송하지 않은 몫이 있는가 */
   hasForwarded: boolean;
   pickingStarted: boolean;
@@ -31,7 +33,7 @@ export async function selfCancelBlock(
 ): Promise<SelfCancelBlock | null> {
   if (facts.orderStatus === 'cancelled') return { reason: 'already_cancelled', message: '이미 취소된 주문입니다.' };
 
-  if (facts.anyShipped) {
+  if (facts.anyShipped || facts.hasLiveUploadedWaybill) {
     return { reason: 'already_shipped', message: '이미 출고된 주문은 취소할 수 없습니다. 고객센터로 문의해 주세요.' };
   }
 

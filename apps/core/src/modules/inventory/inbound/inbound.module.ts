@@ -13,6 +13,6 @@ import { InboundReceiptKernel } from './kernel/inbound-receipt.kernel';
   imports: [CoreInventoryModule, SkuCatalogModule, SharedModule, StockRemovalModule],
   controllers: [InboundController],
   providers: [InboundService, InboundPutawayReader, InboundReceiptStateReader, InboundReceiptKernel],
-  exports: [InboundService, InboundReceiptKernel],
+  exports: [InboundService, InboundReceiptKernel, InboundReceiptStateReader],
 })
 export class InboundModule {}

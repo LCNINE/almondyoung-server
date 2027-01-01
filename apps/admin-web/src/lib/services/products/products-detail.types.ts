@@ -7,6 +7,9 @@
 // - apps/core/.../dto/variants/variant-response.dto.ts (VariantWithPriceDto)
 
 /** 스토어프론트 상품 상세의 «상품정보» 표. 키 이름이 곧 표의 행이다. */
+/** 상세설명 모양. null 이면 글을 그대로, photo 면 사진 중심으로 그린다. */
+export type DescriptionLayout = 'photo' | null;
+
 export type ProductInfo = {
   productNumber?: string;
   weight?: string;
@@ -57,6 +60,7 @@ export type ProductMasterDetail = {
   name: string;
   description: string | null;
   descriptionHtml: string | null;
+  descriptionLayout?: DescriptionLayout;
   brand: string | null;
   supplierId?: string | null;
   supplyPrice?: number | null;
@@ -163,6 +167,7 @@ export type MasterVersionDetailDto = {
   name: string;
   description: string | null;
   descriptionHtml: string | null;
+  descriptionLayout?: DescriptionLayout;
   brand: string | null;
   supplierId?: string | null;
   supplyPrice?: number | null;
@@ -176,6 +181,17 @@ export type MasterVersionDetailDto = {
   isAddonOnly?: boolean | null;
   hideMembershipPriceForNonMembers?: boolean | null;
   isVisibleToMembersOnly?: boolean | null;
+  productType?: string | null;
+  productCode?: string | null;
+  alternativeName?: string | null;
+  material?: string | null;
+  salesClassification?: string | null;
+  purchaseClassification?: string | null;
+  shippingMethodId?: string | null;
+  ageRestriction?: number | null;
+  minQuantity?: number | null;
+  salesStartDate?: string | null;
+  salesEndDate?: string | null;
   /** 한 번에 살 수 있는 최대 수량. null 이면 제한 없음. */
   maxQuantity?: number | null;
   /** 멤버십 전용 구매 제약. null 이면 제약 없음. */
@@ -196,6 +212,7 @@ export type MasterVersionDetailDto = {
   updatedAt: string;
   categories: ProductDetailCategory[];
   images: ProductImage[];
+  tagValues?: { id: string }[];
   optionGroups: ProductOptionGroup[];
   variants: Array<{
     id: string;
@@ -216,6 +233,7 @@ export type UpdateMasterVersionDto = {
   name?: string;
   description?: string | null;
   descriptionHtml?: string | null;
+  descriptionLayout?: DescriptionLayout;
   brand?: string | null;
   supplierId?: string | null;
   supplyPrice?: number | null;

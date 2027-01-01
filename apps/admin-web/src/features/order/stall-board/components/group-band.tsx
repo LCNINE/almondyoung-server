@@ -71,7 +71,8 @@ export function GroupBand(props: {
                 {totals.open === null ? '—' : fmt(totals.open)}
               </span>
               <span className="text-sm tabular-nums">
-                {cardAlertText(totals.stuck, totals.gaveUp) || '갇힘 없음'}
+                {cardAlertText(totals.stuck, totals.gaveUp) ||
+                  (totals.open === null ? '갇힘 확인 전' : '갇힘 없음')}
               </span>
               {groupNotes.length > 0 && (
                 <span className="text-xs">{groupNotes.join(' · ')}</span>

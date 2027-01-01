@@ -2,9 +2,15 @@ import { Injectable, BadRequestException, ConflictException, Logger } from '@nes
 import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
 import { InjectPublisher, PublisherFor } from '@app/events';
 import { InjectTypedDb, DbService } from '@app/db';
+import { ConflictError } from '@app/shared';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
-import { ShipmentDispatchEventReversal, StockEventStore } from '../repositories/stock-event.store';
+import {
+  ALREADY_HANDLED_MESSAGE,
+  ShipmentDispatchEventReversal,
+  StockEventStore,
+} from '../repositories/stock-event.store';
 import { LocationService } from './location.service';
+import { withStockEventEdits } from './stock-event-edits';
 import { eq, and, gt, asc } from 'drizzle-orm';
 import {
   acquireStockAvailabilityLock,
@@ -73,6 +79,10 @@ export class InventoryCommandService {
       journalId?: string;
       /** 부르는 쪽(입고 커널)이 이 입고로 배정이 바뀔 상자를 이미 잠갔다 — 이벤트별 상자 잠금을 건너뛴다 */
       allocationBoxesLockedByCaller?: true;
+      requireNewEvent?: true;
+      correctsEventId?: string;
+      unitCost?: number | null;
+      supplierId?: string | null;
     },
     tx?: DbTx,
   ) {
@@ -117,8 +127,12 @@ export class InventoryCommandService {
           occurredAt: input.occurredAt ?? new Date(),
           idempotencyKey: input.idempotencyKey,
           reason: input.reason,
+          correctsEventId: input.correctsEventId,
+          unitCost: input.unitCost,
+          supplierId: input.supplierId,
           journalId: input.journalId,
           allocationBoxesLockedByCaller: input.allocationBoxesLockedByCaller,
+          requireNewEvent: input.requireNewEvent,
         },
         trx,
       );
@@ -314,31 +328,41 @@ export class InventoryCommandService {
     }
 
     const occurredAt = input.occurredAt ?? new Date();
-    await acquireStockAvailabilityLocks(
-      tx,
-      sourceRows.map((source) => ({
-        skuId: source.skuId,
-        warehouseId,
-      })),
-    );
-    const sources: ShipmentDispatchEventReversal[] = [];
-    for (const source of sourceRows) {
-      sources.push(
-        await this.eventStore.reverseShipmentDispatchEvent(
-          {
-            dispatchAttemptId: input.dispatchAttemptId,
-            dispatchAttemptSourceId: source.id,
-            originalShipEventId: source.stockEventId!,
-            reversalJournalId: input.reversalJournalId,
-            recallOperationId: input.recallOperationId,
-            toLocationId: reworkLocation.id,
-            occurredAt,
-            reason: input.reason.trim(),
-          },
-          tx,
-        ),
+    const edit = {
+      eventIds: sourceRows.flatMap(({ stockEventId }) => (stockEventId ? [stockEventId] : [])),
+      work: '출고 회수' as const,
+      actorId: input.actorId,
+    };
+    const sources = await withStockEventEdits(tx, edit, async () => {
+      await acquireStockAvailabilityLocks(
+        tx,
+        sourceRows.map((source) => ({
+          skuId: source.skuId,
+          warehouseId,
+        })),
       );
-    }
+      const reversals: ShipmentDispatchEventReversal[] = [];
+      for (const source of sourceRows) {
+        reversals.push(
+          await this.eventStore.reverseShipmentDispatchEvent(
+            {
+              dispatchAttemptId: input.dispatchAttemptId,
+              dispatchAttemptSourceId: source.id,
+              originalShipEventId: source.stockEventId!,
+              reversalJournalId: input.reversalJournalId,
+              recallOperationId: input.recallOperationId,
+              toLocationId: reworkLocation.id,
+              occurredAt,
+              reason: input.reason.trim(),
+            },
+            tx,
+          ),
+        );
+      }
+
+      return reversals;
+    });
+
     return {
       reversalJournalId: input.reversalJournalId,
       sources,
@@ -522,6 +546,7 @@ export class InventoryCommandService {
       idempotencyKey?: string;
       reason?: string;
       expectedQuantity?: number;
+      correctsEventId?: string;
     },
     tx?: DbTx,
   ) {
@@ -530,6 +555,7 @@ export class InventoryCommandService {
       // 0. 조기 멱등 흡수 — SKU/위치 조회 및 원장 프로젝션 락보다 먼저 검사한다.
       if (input.idempotencyKey) {
         const existingId = await this.findEventIdByIdempotencyKey(trx, input.idempotencyKey);
+        if (existingId && input.correctsEventId) throw new ConflictError(ALREADY_HANDLED_MESSAGE);
         if (existingId) return { eventId: existingId };
       }
 
@@ -588,6 +614,8 @@ export class InventoryCommandService {
           occurredAt: input.occurredAt ?? new Date(),
           idempotencyKey: input.idempotencyKey,
           reason: input.reason,
+          correctsEventId: input.correctsEventId,
+          requireNewEvent: input.correctsEventId ? true : undefined,
         },
         trx,
       );
@@ -617,6 +645,7 @@ export class InventoryCommandService {
       bypassReservationGuard?: boolean; // 실사·파손 등 물리적 사실만 true
       expectedQuantity?: number;
       repeatCheck?: { knownEventIds: string[] };
+      correctsEventId?: string;
     },
     tx?: DbTx,
   ) {
@@ -638,6 +667,7 @@ export class InventoryCommandService {
       //     경합할 수 있었다 — 이 순서가 그 경합을 막는다.
       if (input.idempotencyKey) {
         const existingId = await this.findEventIdByIdempotencyKey(trx, input.idempotencyKey);
+        if (existingId && input.correctsEventId) throw new ConflictError(ALREADY_HANDLED_MESSAGE);
         if (existingId) return { eventId: existingId };
       }
 
@@ -738,6 +768,8 @@ export class InventoryCommandService {
           occurredAt: input.occurredAt ?? new Date(),
           idempotencyKey: input.idempotencyKey,
           reason: input.reason,
+          correctsEventId: input.correctsEventId,
+          requireNewEvent: input.correctsEventId ? true : undefined,
         },
         trx,
       );

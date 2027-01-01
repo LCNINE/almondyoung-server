@@ -13,6 +13,7 @@ import {
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { AssistantButton } from '@/features/assistant/components/assistant-button';
+import { discardCsDraftsOnSignout } from '@/features/cs/order-lookup/cs-draft-owner';
 import { MobileNav } from './mobile-nav';
 import { TopMenu } from './top-menu';
 import { useSignout } from '@/lib/services/auth';
@@ -58,6 +59,7 @@ export function Header({
     try {
       await signout(undefined, {
         onSuccess: (data: { redirectUrl?: string } | undefined) => {
+          discardCsDraftsOnSignout();
           // IdP(auth-web) 세션까지 종료하려면 서버가 돌려준 end_session URL 로 이동해야 한다.
           // 여기서 /login 으로 바로 가면 auth-web 세션이 남아 자동 재로그인된다.
           window.location.href = data?.redirectUrl ?? '/login';

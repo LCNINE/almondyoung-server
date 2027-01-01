@@ -2,18 +2,18 @@
 
 ## Project Structure & Module Organization
 
-This repository is a Yarn-based monorepo centered on NestJS services. `apps/` contains deployable applications such as `core` (catalog+inventory 통합 백엔드), `membership`, `user-service`, `channel-adapter`, `search`, and `analytics`, plus the standalone Medusa service in `apps/medusa` and web frontends in `apps/admin-web` and `apps/wallet-web`. Shared code lives in `libs/{shared,db,events,authorization}/src`, reusable typed packages live in `packages/`, automation lives in `scripts/`, and reference material lives in `docs/` or `apps/*/docs`.
+This repository is an npm-based monorepo centered on NestJS services. `apps/` contains deployable applications such as `core` (catalog+inventory 통합 백엔드), `membership`, `user-service`, `channel-adapter`, `search`, and `analytics`, plus the standalone Medusa service in `apps/medusa` and web frontends in `apps/admin-web` and `apps/wallet-web`. Shared code lives in `libs/{shared,db,events,authorization}/src`, reusable typed packages live in `packages/`, automation lives in `scripts/`, and reference material lives in `docs/` or `apps/*/docs`.
 
 ## Build, Test, and Development Commands
 
-Use Yarn at the repository root.
+Use npm at the repository root.
 
-- `yarn build`: build the main Nest applications defined in the root workspace.
-- `yarn start:<service>:dev`: run a service in watch mode, for example `yarn start:main:dev` (core server) or `yarn start:user-service:dev`.
-- `yarn lint`: run ESLint with autofix across `apps/`, `libs/`, and `test/`.
-- `yarn format`: apply Prettier to TypeScript files under `apps/` and `libs/`.
-- `yarn test`, `yarn test:cov`: run the default Jest suite or coverage.
-- `yarn test:user-service`, `yarn test:membership`: run targeted suites.
+- `npm run build`: build the main Nest applications defined in the root workspace.
+- `npm run start:<service>:dev`: run a service in watch mode, for example `npm run start:main:dev` (core server) or `npm run start:user-service:dev`.
+- `npm run lint`: run ESLint with autofix across `apps/`, `libs/`, and `test/`.
+- `npm run format`: apply Prettier to TypeScript files under `apps/` and `libs/`.
+- `npm test`, `npm run test:cov`: run the default Jest suite or coverage.
+- `npm run test:user-service`, `npm run test:membership`: run targeted suites.
 - `npm run db:setup`: interactive dev wrapper that bootstraps logical DBs, runs `drizzle-kit migrate`, and seeds. For non-interactive / deploy paths use the split commands `db:bootstrap` / `db:migrate` / `db:seed:ref` / `db:seed:demo` (see ADR-0005). Service-specific drizzle generation is exposed as `db:generate:*`.
 
 ## Coding Style & Naming Conventions

@@ -6,6 +6,7 @@ import type {
   StockSummaryByGroupQuery,
   StockHistoryQuery,
   StockEventsQuery,
+  StockEventEditsQuery,
   StocktakingSessionQuery,
   SupplierFiltersDto,
   HolderFiltersDto,
@@ -17,6 +18,12 @@ import type {
   MovementHistoryQuery,
 } from '../../types/dto/inventory';
 import type { InboundShipmentListFilter } from '../../types/dto/inbound-shipment';
+
+/** 모든 SKU 의 재고 요약. 키 가운데에 SKU id 가 있어 앞부분만으로는 고를 수 없다 */
+export const skuStockSummaries = {
+  predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+    queryKey[0] === 'skus' && queryKey[2] === 'stock-summary',
+};
 
 export const inventoryQueryKeys = {
   // 재고 관련
@@ -42,6 +49,10 @@ export const inventoryQueryKeys = {
     ['stocks', 'history', query] as const,
   stockEvents: (query: StockEventsQuery) =>
     ['stocks', 'events', query] as const,
+  stockEvent: (eventId: string) =>
+    ['stocks', 'events', 'detail', eventId] as const,
+  stockEventEdits: (query: StockEventEditsQuery) =>
+    ['stocks', 'event-edits', query] as const,
   stockValuationSummary: ['stocks', 'valuation', 'summary'] as const,
   stockValuationProducts: (query?: unknown) =>
     ['stocks', 'valuation', 'products', query] as const,
@@ -68,6 +79,8 @@ export const inventoryQueryKeys = {
 
   // 입고 관련
   inbounds: ['inbounds'] as const,
+  inboundLineState: (lineId: string, warehouseId: string) =>
+    ['inbounds', 'line-state', lineId, warehouseId] as const,
   inbound: (id: string) => ['inbounds', id] as const,
   inboundItems: (inboundId: string) =>
     ['inbounds', inboundId, 'items'] as const,
@@ -78,6 +91,8 @@ export const inventoryQueryKeys = {
     ['inbounds', 'receipts', query] as const,
   inboundWorkLogs: (query?: InboundWorkLogsQuery) =>
     ['inbounds', 'work-logs', query] as const,
+  putawayPending: (warehouseId: string) =>
+    ['inbounds', 'putaway-pending', warehouseId] as const,
   inboundStatus: (query?: InboundStatusQuery) =>
     ['inbounds', 'status', query] as const,
 

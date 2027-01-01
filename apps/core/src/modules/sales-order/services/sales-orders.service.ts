@@ -898,7 +898,7 @@ export class SalesOrdersService {
         .where(where)
         .limit(limit)
         .offset(offset)
-        .orderBy(...salesOrderListOrder(params.sort, preparationOrderIds));
+        .orderBy(...salesOrderListOrder(params.sort, preparationOrderIds, params));
 
       if (orders.length === 0) {
         return {

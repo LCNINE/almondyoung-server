@@ -38,6 +38,12 @@ describe('bodyRequestsNewSku', () => {
   it('is true when any link carries newSku', () => {
     expect(bodyRequestsNewSku(NEW_SKU_BODY)).toBe(true);
   });
+
+  it('is true when the bulk body creates stock without linking it', () => {
+    expect(bodyRequestsNewSku({ items: [], newStocks: [{ variantId: 'v', newSku: { name: 'x' } }] })).toBe(true);
+    expect(bodyRequestsNewSku({ items: [{ links: [{ skuId: 'a' }] }], newStocks: [] })).toBe(false);
+    expect(bodyRequestsNewSku({ items: [{ links: [{ skuId: 'a' }] }], newStocks: 'x' })).toBe(false);
+  });
 });
 
 describe('NewSkuPermissionGuard', () => {
@@ -66,6 +72,34 @@ describe('NewSkuPermissionGuard', () => {
     const guard = new NewSkuPermissionGuard(createCheckpointsForTesting(null));
 
     expect(() => guard.canActivate(contextFor(NEW_SKU_BODY, { roles: ['matcher2'] }))).toThrow(NEW_SKU_DENIED);
+  });
+
+  it('requires inventory.master.write when any bulk item has newSku', () => {
+    const guard = new NewSkuPermissionGuard(createCheckpointsForTesting(MATCHING_ROLES));
+    const body = { items: [{ links: [{ skuId: 'a' }] }, { links: [{ newSku: { name: 'x' } }] }] };
+
+    expect(() => guard.canActivate(contextFor(body, { roles: ['matcher'] }))).toThrow(NEW_SKU_DENIED);
+    expect(guard.canActivate(contextFor(body, { roles: ['matcher2'] }))).toBe(true);
+  });
+
+  it('requires inventory.master.write when the bulk body only creates stock', () => {
+    const guard = new NewSkuPermissionGuard(createCheckpointsForTesting(MATCHING_ROLES));
+    const body = { items: [], newStocks: [{ variantId: 'v', newSku: { name: 'x' } }] };
+
+    expect(() => guard.canActivate(contextFor(body, { roles: ['matcher'] }))).toThrow(NEW_SKU_DENIED);
+    expect(guard.canActivate(contextFor(body, { roles: ['matcher2'] }))).toBe(true);
+  });
+
+  it('allows a bulk request that only links existing skus', () => {
+    const guard = new NewSkuPermissionGuard(createCheckpointsForTesting(MATCHING_ROLES));
+    const body = { items: [{ links: [{ skuId: 'a' }] }, { links: [{ skuId: 'b' }] }] };
+
+    expect(guard.canActivate(contextFor(body, { roles: ['matcher'] }))).toBe(true);
+  });
+
+  it('leaves malformed bulk items to validation', () => {
+    expect(bodyRequestsNewSku({ items: [null, 'x', 1, {}, { links: 'no' }, { links: [null] }] })).toBe(false);
+    expect(bodyRequestsNewSku({ items: 'no' })).toBe(false);
   });
 
   it('follows the default role grants: admin may create a SKU, a logistics worker may not', () => {
@@ -104,6 +138,11 @@ describe('NewSkuPermissionGuard attachment', () => {
 
   it('binds NewSkuPermissionGuard to ProductSkuMappingController.upsert', () => {
     const handler = handlerFor(ProductSkuMappingController.prototype, 'upsert');
+    expect(guardsOn(handler)).toContain(NewSkuPermissionGuard);
+  });
+
+  it('binds NewSkuPermissionGuard to ProductSkuMappingController.upsertMany', () => {
+    const handler = handlerFor(ProductSkuMappingController.prototype, 'upsertMany');
     expect(guardsOn(handler)).toContain(NewSkuPermissionGuard);
   });
 

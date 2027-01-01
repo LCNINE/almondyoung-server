@@ -16,6 +16,7 @@
 import * as postgres from 'postgres';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { z } from 'zod';
+import { singleDatabase } from '@app/db/testing/single-database';
 import { event, stream } from '@packages/event-contracts/types';
 import type { MessageEnvelope } from '@packages/event-contracts/types';
 import { StreamPublisher } from '../publishers/stream-publisher.service';
@@ -103,9 +104,13 @@ describeIfDb('아웃박스 파티션 순서 보장 (PostgreSQL 통합)', () => {
       'outbox-ordering-spec',
     );
 
-    const dispatcher = new OutboxDispatcher({ db: tx } as never, new Map([[HARNESS_STREAM.topic.topic, publisher]]), {
-      strictPartitionOrdering,
-    });
+    const dispatcher = new OutboxDispatcher(
+      singleDatabase({ db: tx }) as never,
+      new Map([[HARNESS_STREAM.topic.topic, publisher]]),
+      {
+        strictPartitionOrdering,
+      },
+    );
 
     await dispatcher.dispatchPendingEvents();
     return published;
@@ -175,9 +180,13 @@ describeIfDb('아웃박스 파티션 순서 보장 (PostgreSQL 통합)', () => {
         HARNESS_STREAM,
         'outbox-ordering-spec',
       );
-      const dispatcher = new OutboxDispatcher({ db: tx } as never, new Map([[HARNESS_STREAM.topic.topic, publisher]]), {
-        strictPartitionOrdering: true,
-      });
+      const dispatcher = new OutboxDispatcher(
+        singleDatabase({ db: tx }) as never,
+        new Map([[HARNESS_STREAM.topic.topic, publisher]]),
+        {
+          strictPartitionOrdering: true,
+        },
+      );
       await dispatcher.dispatchPendingEvents();
 
       expect(published).toEqual(['P2']);
@@ -232,9 +241,13 @@ describeIfDb('아웃박스 파티션 순서 보장 (PostgreSQL 통합)', () => {
         HARNESS_STREAM,
         'outbox-ordering-spec',
       );
-      const dispatcher = new OutboxDispatcher({ db: tx } as never, new Map([[HARNESS_STREAM.topic.topic, publisher]]), {
-        strictPartitionOrdering: true,
-      });
+      const dispatcher = new OutboxDispatcher(
+        singleDatabase({ db: tx }) as never,
+        new Map([[HARNESS_STREAM.topic.topic, publisher]]),
+        {
+          strictPartitionOrdering: true,
+        },
+      );
       await dispatcher.dispatchPendingEvents();
 
       expect(published.sort()).toEqual(['N1', 'N2']);

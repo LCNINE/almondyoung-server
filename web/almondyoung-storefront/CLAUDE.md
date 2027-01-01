@@ -519,7 +519,7 @@ curl -s -X POST http://localhost:8000/api/revalidate \
 
 ## 성능 최적화 규칙
 
-> 상세 규칙은 Vercel React Best Practices 기반 (`.cursorrules` 참고)
+> Vercel React Best Practices 기반
 
 ### Bundle Size
 
@@ -558,6 +558,3 @@ products.map((product) => ({
 6. **날짜 포맷팅 시 `toLocaleDateString`, `Intl.DateTimeFormat`, `date-fns`의 `format()`을 직접 호출하지 마세요.** 반드시 `formatDate`(`@/lib/utils/format-date`)를 사용합니다.
 7. **한국어 문자열을 하드코딩하지 마세요.** 사용자에게 노출되는 모든 텍스트(JSX, toast, aria-label, placeholder, zod 에러 메시지 포함)는 `next-intl` 의 `t()` 로 참조하고 `src/i18n/messages/{ko,en,ja}/<namespace>.json` 세 파일에 모두 키를 추가합니다 (namespace 단위로 파일이 분리되어 있음).
 
-## 참고 문서
-
-- `/.cursorrules` - Cursor 에디터 규칙 (동일 규칙 적용)

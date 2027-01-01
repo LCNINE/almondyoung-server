@@ -122,6 +122,28 @@ describe('createSession', () => {
     expect(s.isAuthenticated()).toBe(true);
   });
 
+  it('tells who composes it that the worker changes, before login and on every way out', async () => {
+    const order: string[] = [];
+    const s = createSession({
+      manager: fakeManager(),
+      runLogin: async () => void order.push('login'),
+      onWorkerChange: () => order.push('change'),
+    });
+
+    await s.login();
+    await s.login();
+    expect(order.filter((step) => step === 'login')).toHaveLength(2);
+    expect(order[0]).toBe('change');
+    expect(order.at(-2)).toBe('change');
+
+    for (const leave of [s.logout, s.signOut!]) {
+      await s.login();
+      order.length = 0;
+      await leave();
+      expect(order).toEqual(['change']);
+    }
+  });
+
   it('subscribe returns an unsubscribe that stops notifications', async () => {
     const s = make();
     const listener = vi.fn();

@@ -13,6 +13,7 @@ import {
   productMasterVersions,
   productTagValues,
   productVariantPriceCache,
+  productVariants,
   tagValues,
 } from '../../core/src/modules/catalog/schema/catalog.schema';
 import {
@@ -341,7 +342,8 @@ async function fetchPriceMap(db: PimDb, versionIds: string[]): Promise<Map<strin
       maxMembershipPrice: sql<number>`max(${productVariantPriceCache.membershipPrice})::float8`,
     })
     .from(productVariantPriceCache)
-    .where(inArray(productVariantPriceCache.versionId, versionIds))
+    .innerJoin(productVariants, eq(productVariants.id, productVariantPriceCache.variantId))
+    .where(and(inArray(productVariantPriceCache.versionId, versionIds), eq(productVariants.status, 'active')))
     .groupBy(productVariantPriceCache.versionId);
 
   const map = new Map<string, PriceSummary>();

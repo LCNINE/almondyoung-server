@@ -19,7 +19,8 @@ export class QuantityDiscountService {
     versionId: string,
     input: QuantityDiscountInput,
     tx?: DbTransaction,
+    editorId?: string,
   ): Promise<QuantityDiscountReadModel | null> {
-    return this.manager.upsertForDraft(masterId, versionId, input, tx);
+    return this.manager.upsertForDraft(masterId, versionId, input, tx, editorId);
   }
 }

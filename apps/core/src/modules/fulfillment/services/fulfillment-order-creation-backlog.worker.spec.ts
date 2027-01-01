@@ -78,6 +78,7 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
       markFailed: jest.fn().mockResolvedValue(undefined),
       markWalletUnknown: jest.fn().mockResolvedValue(undefined),
       markWalletPending: jest.fn().mockResolvedValue(undefined),
+      isWaitingForFullRefund: jest.fn().mockResolvedValue(false),
     };
     const fulfillments = {
       requiresPhysicalFulfillmentOrder: jest.fn().mockImplementation(async () => {
@@ -170,6 +171,26 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
 
     expect(backlog.markAwaitingMatching).toHaveBeenCalledWith(backlogId, missingLines, expect.anything());
     expect(backlog.markFailed).not.toHaveBeenCalled();
+  });
+
+  it('전액 환불을 기다리는 주문이면 Wallet 에 아직 환불이 없어도 출고주문을 만들지 않고 미룬다', async () => {
+    const { worker, backlog, fulfillments } = makeWorker({
+      refundState: 'not_fully_refunded',
+      tx: makeTx({
+        salesOrder: {
+          id: salesOrderId,
+          salesChannel: 'medusa',
+          walletIntentId: 'intent',
+          shippingAddress: { recipientName: 'R' },
+        },
+      }),
+    });
+    backlog.isWaitingForFullRefund.mockResolvedValue(true);
+
+    await worker.processOne(backlogId);
+
+    expect(fulfillments.create).not.toHaveBeenCalled();
+    expect(backlog.markWalletPending).toHaveBeenCalledWith(backlogId, 1, expect.anything());
   });
 
   it('does not create a duplicate fulfillment order when one already exists', async () => {

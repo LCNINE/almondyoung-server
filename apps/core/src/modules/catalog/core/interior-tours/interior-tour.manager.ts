@@ -185,7 +185,7 @@ export class InteriorTourManager {
     return this.db.run(async (trx) => {
       const [created] = await trx
         .insert(interiorTourContacts)
-        .values({ name: input.name, phone: input.phone })
+        .values({ name: input.name, phone: input.phone, email: input.email ?? null })
         .returning({ id: interiorTourContacts.id })
         .catch(rethrowDuplicatePhone);
 
@@ -201,7 +201,7 @@ export class InteriorTourManager {
     return this.db.run(async (trx) => {
       const updated = await trx
         .update(interiorTourContacts)
-        .set({ name: input.name, phone: input.phone, updatedAt: new Date() })
+        .set({ name: input.name, phone: input.phone, email: input.email, updatedAt: new Date() })
         .where(eq(interiorTourContacts.id, id))
         .returning({ id: interiorTourContacts.id })
         .catch(rethrowDuplicatePhone);
@@ -299,7 +299,7 @@ function sitePatch(dto: UpdateInteriorTourDto): Partial<InteriorTourInsert> {
   return { siteUrl: dto.siteUrl, siteFileName: dto.siteFileName ?? null, siteSizeBytes: dto.siteSizeBytes ?? null };
 }
 
-type ContactInput = { name: string; phone: string };
+type ContactInput = { name: string; phone: string; email?: string | null };
 
 function rethrowMissingCategory(error: unknown): never {
   if (pgErrorCode(error) === PG_FOREIGN_KEY_VIOLATION) {

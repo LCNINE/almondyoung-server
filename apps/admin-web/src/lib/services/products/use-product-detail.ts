@@ -7,6 +7,7 @@ import type {
   MasterVersionDetailDto,
   ProductDetailCategory,
   ProductImage,
+  DescriptionLayout,
   ProductInfo,
   ProductMasterDetail,
   ProductOptionGroup,
@@ -28,6 +29,7 @@ export type ProductDetailView = {
   name: string;
   description: string | null;
   descriptionHtml: string | null;
+  descriptionLayout: DescriptionLayout;
   brand: string | null;
   supplierId?: string | null;
   supplyPrice?: number | null;
@@ -73,6 +75,7 @@ function fromMaster(master: ProductMasterDetail): ProductDetailView {
     name: master.name,
     description: master.description,
     descriptionHtml: master.descriptionHtml,
+    descriptionLayout: master.descriptionLayout ?? null,
     brand: master.brand,
     supplierId: master.supplierId ?? null,
     supplyPrice: master.supplyPrice ?? null,
@@ -112,6 +115,7 @@ function fromVersion(detail: MasterVersionDetailDto): ProductDetailView {
     name: detail.name,
     description: detail.description,
     descriptionHtml: detail.descriptionHtml,
+    descriptionLayout: detail.descriptionLayout ?? null,
     brand: detail.brand,
     supplierId: detail.supplierId ?? null,
     supplyPrice: detail.supplyPrice ?? null,

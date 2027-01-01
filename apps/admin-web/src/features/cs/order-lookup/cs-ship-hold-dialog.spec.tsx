@@ -94,10 +94,13 @@ it('실제 보류 창을 닫은 뒤 접수 칸에 초점이 남는다', async ()
   mutateAsync.mockResolvedValue({ shipmentId: 'box-1', holdUntil: null });
 
   function Harness() {
-    const [open, setOpen] = useState(true);
+    const [open, setOpen] = useState(false);
 
     return (
       <>
+        <button type="button" onClick={() => setOpen(true)}>
+          보류 창 열기
+        </button>
         {open && (
           <CsShipHoldDialog
             shipmentId="box-1"
@@ -115,10 +118,14 @@ it('실제 보류 창을 닫은 뒤 접수 칸에 초점이 남는다', async ()
   }
 
   render(<Harness />);
+  const opener = screen.getByRole('button', { name: '보류 창 열기' });
+  opener.focus();
+  fireEvent.click(opener);
   await screen.findByText(/출고주문 2개/);
   fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
   fireEvent.click(await screen.findByRole('button', { name: 'CS 건도 접수' }));
 
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await waitFor(() =>
     expect(document.activeElement).toBe(
       screen.getByRole('region', { name: '주문 상담 접수' })
@@ -230,6 +237,36 @@ const view = (onDone = jest.fn()) => (
   />
 );
 
+it('보류 요청이 전송 중인 동안 부모에게 끝나지 않았다고 알린다', async () => {
+  let finishHold:
+    | ((value: { shipmentId: string; holdUntil: null }) => void)
+    | undefined;
+  mutateAsync.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishHold = resolve;
+    })
+  );
+  const onUnsettledChange = jest.fn();
+  render(
+    <CsShipHoldDialog
+      shipmentId="box-1"
+      orderId="so-1"
+      onClose={jest.fn()}
+      onDone={jest.fn()}
+      onUnsettledChange={onUnsettledChange}
+    />
+  );
+
+  await screen.findByText(/출고주문 2개/);
+  fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
+  await waitFor(() => expect(onUnsettledChange).toHaveBeenLastCalledWith(true));
+
+  finishHold?.({ shipmentId: 'box-1', holdUntil: null });
+  await waitFor(() =>
+    expect(onUnsettledChange).toHaveBeenLastCalledWith(false)
+  );
+});
+
 it('열 때만 범위를 읽고 다른 주문까지 닿는 수와 주문번호를 확인시킨다', async () => {
   render(view());
 
@@ -279,15 +316,35 @@ it('응답 유실 뒤 같은 키와 본문으로 보류 결과를 확인한다',
       holdUntil: '2099-03-01T00:00:00Z',
     });
   const done = jest.fn();
-  render(view(done));
+  const onUnsettledChange = jest.fn();
+  const dialog = (currentOrder: string) => (
+    <>
+      <p>현재 주문 {currentOrder}</p>
+      <CsShipHoldDialog
+        shipmentId="box-1"
+        orderId="so-1"
+        orderNo="AY-1"
+        onClose={jest.fn()}
+        onDone={done}
+        onUnsettledChange={onUnsettledChange}
+      />
+    </>
+  );
+  const { rerender } = render(dialog('so-1'));
 
   await screen.findByText(/출고주문 2개/);
+  expect(screen.getByText(/주문 AY-1/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
   expect(await screen.findByText(/결과를 확인할 수 없어요/)).toBeTruthy();
+  expect(onUnsettledChange).toHaveBeenLastCalledWith(true);
   expect(screen.queryByRole('button', { name: '보류하기' })).toBeNull();
+  rerender(dialog('so-2'));
+  expect(screen.getByText('현재 주문 so-2')).toBeTruthy();
+  expect(screen.getByText(/주문 AY-1/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '같은 요청 확인' }));
 
   await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+  expect(onUnsettledChange).toHaveBeenLastCalledWith(false);
   expect(mutateAsync).toHaveBeenCalledTimes(2);
   expect(mutateAsync.mock.calls[1][0]).toEqual(mutateAsync.mock.calls[0][0]);
 });

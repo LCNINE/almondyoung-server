@@ -29,7 +29,13 @@ import {
   type PreparationRow,
 } from '../../fulfillment/outbound-preparation/preparation-filter';
 
-export class SalesOrderExportFilterDto extends OmitType(SalesOrderFilterDto, ['limit', 'offset'] as const) {}
+export class SalesOrderExportFilterDto extends OmitType(SalesOrderFilterDto, [
+  'limit',
+  'offset',
+  'unshippedOnly',
+  'missingWaybillOnly',
+  'csExactOrderNoFirst',
+] as const) {}
 
 export class CreateSalesOrderExportDto {
   @ApiProperty({ enum: ['filter', 'selected'] })

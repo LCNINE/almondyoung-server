@@ -1,7 +1,8 @@
-import { BadRequestError } from '@app/shared';
 import { parseFieldPath } from './bulk-session.fields';
-import type { SimplePrices } from './form-export.pricing-judge';
-import type { ReplacePricingRulesDto } from '../../../core/pricing/dto';
+import { extractSimplePrices, isPricingEditable, type SimplePrices } from './form-export.pricing-judge';
+import { PRICING_SENTINEL } from './form-export.sheets';
+import type { PrefillBundle } from './form-export.types';
+import type { PricingRulesResponseDto, ReplacePricingRulesDto } from '../../../core/pricing/dto';
 import type { FlatFields, RowError } from './bulk-session.types';
 
 /**
@@ -17,6 +18,66 @@ import type { FlatFields, RowError } from './bulk-session.types';
 /** 가격 칸 값 파싱: 빈 문자열은 그 축의 오버라이드 해제(null), 그 외는 숫자. */
 function parsePriceCell(raw: string): number | null {
   return raw === '' ? null : Number(raw);
+}
+
+const PRICE_KEYS = ['basePrice', 'membershipPrice'] as const;
+
+type PriceCells = Pick<PrefillBundle, 'product' | 'variants'>;
+
+export function touchesPrice(fields: FlatFields): boolean {
+  return Object.keys(fields).some((path) => {
+    const parsed = parseFieldPath(path);
+
+    return PRICE_KEYS.some((key) => path === `product.${key}` || (parsed?.scope === 'variant' && parsed.key === key));
+  });
+}
+
+export function toPriceCells(
+  rules: PricingRulesResponseDto,
+  variantIdByCombo: ReadonlyMap<string, string>,
+): PriceCells {
+  const prices = isPricingEditable(rules) ? extractSimplePrices(rules) : null;
+  const toCells = (own: { basePrice: number | null; membershipPrice: number | null } | null | undefined) =>
+    Object.fromEntries(PRICE_KEYS.map((key) => [key, prices ? String(own?.[key] ?? '') : PRICING_SENTINEL]));
+
+  return {
+    product: toCells(prices),
+    variants: [...variantIdByCombo].map(([combination, variantId]) => ({
+      combination,
+      ...toCells(prices?.variantOverrides.get(variantId)),
+    })),
+  };
+}
+
+function toCost(product: PriceCells['product'], row: PriceCells['variants'][number]) {
+  const basePrice = parsePriceCell(row.basePrice || product.basePrice || '');
+
+  return {
+    basePrice,
+    membershipPrice: parsePriceCell(row.membershipPrice || product.membershipPrice || '') ?? basePrice,
+  };
+}
+
+export function findPriceRefusal(exported: PriceCells, current: PriceCells, fields: FlatFields): string | null {
+  if (current.product.basePrice === PRICING_SENTINEL) {
+    return '양식을 받은 뒤 이 상품의 가격이 바뀌었습니다. 엑셀로 고칠 수 없는 가격이니 상품 화면에서 고쳐 주세요.';
+  }
+
+  const exportedCombos = new Set(exported.variants.map((row) => row.combination ?? ''));
+  const changed = {
+    basePrice: fields['product.basePrice'] ?? current.product.basePrice,
+    membershipPrice: fields['product.membershipPrice'] ?? current.product.membershipPrice,
+  };
+  const changesOther = current.variants.some((row) => {
+    const now = toCost(current.product, row);
+    const next = toCost(changed, row);
+
+    return !exportedCombos.has(row.combination ?? '') && PRICE_KEYS.some((key) => now[key] !== next[key]);
+  });
+
+  return changesOther
+    ? '양식에 없는 옵션의 가격까지 바뀌게 되어 상품 가격을 고치지 않았습니다. 양식을 다시 받아 고쳐 주세요.'
+    : null;
 }
 
 /** `SimplePrices` 를 깊은 복사한다 — `variantOverrides` 는 Map 이라 얕은 복사로 부족하다. */
@@ -89,25 +150,21 @@ export function applyPriceChanges(
  * `replaceVersionRules` 가 **replace** 이므로 변경분만 넘길 수 없다 — 매번 전체 룰셋을
  * 재조립해야 한다.
  *
- * `pricingRulesSetSchema` 제약: order 1 인 첫 base_price 룰은 scopeType 이 all_variants
- * 여야 한다. `basePrice` 가 null 인데 조합 오버라이드가 있으면(또는 오버라이드가 없어도)
- * all_variants 룰을 만들 수 없어 그 제약을 어기므로 여기서 막는다.
+ * 상품 판매가가 없으면 조합별 규칙만 만든다. 판매 중인 조합에 판매가가 빠졌는지는 발행이 검사한다.
  */
 export function toReplaceDto(prices: SimplePrices): ReplacePricingRulesDto {
-  if (prices.basePrice === null) {
-    throw new BadRequestError('상품 판매가가 없어 가격 규칙을 만들 수 없습니다.');
-  }
+  const basePriceRules: ReplacePricingRulesDto['basePriceRules'] = [];
+  const membershipPriceRules: ReplacePricingRulesDto['membershipPriceRules'] = [];
 
-  const basePriceRules: ReplacePricingRulesDto['basePriceRules'] = [
-    {
+  if (prices.basePrice !== null) {
+    basePriceRules.push({
       layer: 'base_price',
       order: 1,
       scopeType: 'all_variants',
       operationType: 'override',
       operationValue: prices.basePrice,
-    },
-  ];
-  const membershipPriceRules: ReplacePricingRulesDto['membershipPriceRules'] = [];
+    });
+  }
 
   if (prices.membershipPrice !== null) {
     membershipPriceRules.push({
@@ -119,7 +176,7 @@ export function toReplaceDto(prices: SimplePrices): ReplacePricingRulesDto {
     });
   }
 
-  let baseOrder = 2;
+  let baseOrder = basePriceRules.length + 1;
   let memberOrder = membershipPriceRules.length + 1;
 
   for (const [variantId, override] of prices.variantOverrides) {

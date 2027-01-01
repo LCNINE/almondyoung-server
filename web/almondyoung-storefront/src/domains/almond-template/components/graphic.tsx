@@ -19,7 +19,7 @@ import {
 import { lineDashArray, lineGeometry, lineWidth } from "../lib/line-shape"
 import { FRAME_PATHS, LEGACY_CLIPART } from "../lib/art-library"
 import { DRAW_ART } from "../lib/draw-art"
-import { CLIPART_DATA } from "../lib/clipart-data"
+import { useClipart } from "../lib/use-clipart"
 import { useImageSrc } from "../lib/image-previews"
 import { fontStack, loadUploadedFont } from "../lib/fonts"
 import { useUploadedFont } from "../lib/use-uploaded-font"
@@ -884,6 +884,7 @@ function MotionPhoto({ layer, source }: { layer: Layer; source: string }) {
 
 function LayerGraphicView({ layer }: { layer: Layer }) {
   const imageSrc = useImageSrc()
+  const clipart = useClipart(layer.type === "clipart")
   // 올린 글꼴은 늦게 도착하므로, 도착하면 잰 폭을 버리고 이 레이어를 다시 그린다
   const hydrated = useUploadedFont(layer.fontFamily, () => measured.clear())
   if (layer.visible === false) return null
@@ -920,7 +921,7 @@ function LayerGraphicView({ layer }: { layer: Layer }) {
   const shape = layer.frameShape ?? "rect"
   const qrSize = layer.qrSize ?? 0
   const clipartSource =
-    CLIPART_DATA[LEGACY_CLIPART[layer.clipartId ?? ""] ?? layer.clipartId ?? ""]
+    clipart?.[LEGACY_CLIPART[layer.clipartId ?? ""] ?? layer.clipartId ?? ""]
   const body = (
     <>
       {layer.type === "effect" && <EffectLayerGraphic layer={layer} />}

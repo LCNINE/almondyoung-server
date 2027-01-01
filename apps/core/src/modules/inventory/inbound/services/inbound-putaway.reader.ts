@@ -222,6 +222,8 @@ export class InboundPutawayReader {
             const { canPutaway, putawayBlockReason } = receiptStateFromFacts(row);
             return {
               lineId: row.lineId,
+              receiptId: row.receiptId,
+              receivedQty: Number(row.quantity),
               source: row.source,
               canPutaway,
               putawayBlockReason,

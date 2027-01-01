@@ -24,12 +24,6 @@ export function isPlaceholderValue(value: string | undefined): boolean {
   return value === undefined || value === '' || value === '1' || value.includes('dummy');
 }
 
-/** IaC 파일에서 `KEY: '1'` 같은 자리표시 값을 찾는다. */
-export function isPlaceholderEnv(iacText: string, key: string): boolean {
-  const quoted = new RegExp(`${key}:\\s*'([^']*)'`).exec(iacText);
-  return quoted !== null && isPlaceholderValue(quoted[1]);
-}
-
 /**
  * sst shell 이 링크한 Secret 의 값. `SST_RESOURCE_<name>` 가 없으면 null(shell 밖이라 못 잰다).
  * 값 JSON 의 `value` 필드를 읽는다 — SST_RESOURCE_Db 사용례에서 추정한 모양이고 라이브 실측 전이다.
@@ -54,6 +48,18 @@ export function channelInventoryIsManual(capabilitiesText: string, channel: stri
   const next = rest.slice(1).search(/\n {2}['a-z0-9]+['"]?: \{/);
   const block = next < 0 ? rest : rest.slice(0, next + 1);
   return /inventory:\s*\{\s*kind:\s*'manual'/.test(block);
+}
+
+/**
+ * services.ts 의 `MARKET_STOCK_ACT_CHANNELS` 에 든 채널 — 마켓에 재고를 실제로 보내는 채널이다(#1246).
+ * 키를 못 찾으면 꺼진 것으로 본다.
+ */
+export function marketStockActChannels(servicesText: string): string[] {
+  const list = /^\s*MARKET_STOCK_ACT_CHANNELS:\s*'([^']*)'/m.exec(servicesText)?.[1] ?? '';
+  return list
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name !== '');
 }
 
 /** adapter.module.ts 의 주문 수집 source 배열에 그 클래스가 배선돼 있나. */

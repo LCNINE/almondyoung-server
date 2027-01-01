@@ -545,7 +545,7 @@ function PendingPanel({
         )}
 
         {exception === null && overall.gaveUp && step === 'auto' && (
-          <GaveUpNotice description="여러 번 시도해도 안 합쳐졌어요. 정체 보드에 멈춘 이유가 있어요. 개발팀에 이 화면 주소를 같이 보내 주세요." />
+          <GaveUpNotice description="여러 번 시도해도 안 합쳐졌어요. 개발팀에 이 화면 주소를 보내 주세요." />
         )}
 
         {confirmExclude && current && (
@@ -654,7 +654,7 @@ function PendingPanel({
           )}
 
         {exception === null && overall.gaveUp && step !== 'auto' && (
-          <GaveUpNotice description="위 할 일을 끝내도 저절로 안 합쳐질 수 있어요. 정체 보드에 멈춘 이유가 있어요." />
+          <GaveUpNotice description="위 할 일을 먼저 끝내 주세요. 그래도 안 합쳐지면 개발팀에 이 화면 주소를 보내 주세요." />
         )}
       </div>
     </section>

@@ -1464,6 +1464,76 @@
       "when": 1798015768387,
       "tag": "20261223084928_add-inbound-work-log-event-indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 209,
+      "version": "7",
+      "when": 1798421358882,
+      "tag": "20261228012918_add-waybill-items",
+      "breakpoints": true
+    },
+    {
+      "idx": 210,
+      "version": "7",
+      "when": 1798434800101,
+      "tag": "20261228051320_add-stock-event-edits",
+      "breakpoints": true
+    },
+    {
+      "idx": 211,
+      "version": "7",
+      "when": 1798434802160,
+      "tag": "20261228051322_backfill-stock-event-deletions",
+      "breakpoints": true
+    },
+    {
+      "idx": 212,
+      "version": "7",
+      "when": 1798436667090,
+      "tag": "20261228054427_add-inbound-line-event-index",
+      "breakpoints": true
+    },
+    {
+      "idx": 213,
+      "version": "7",
+      "when": 1798510971698,
+      "tag": "20261229022251_add-description-layout",
+      "breakpoints": true
+    },
+    {
+      "idx": 214,
+      "version": "7",
+      "when": 1798516012744,
+      "tag": "20261229034652_add-related-order-indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 215,
+      "version": "7",
+      "when": 1798529802151,
+      "tag": "20261229073642_add-season-themes",
+      "breakpoints": true
+    },
+    {
+      "idx": 216,
+      "version": "7",
+      "when": 1798604171879,
+      "tag": "20261230041611_add-interior-quote-requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 217,
+      "version": "7",
+      "when": 1798611462195,
+      "tag": "20261230061742_add-waybill-print-requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 218,
+      "version": "7",
+      "when": 1798677939991,
+      "tag": "20261231004539_add-sales-order-refund-waits",
+      "breakpoints": true
     }
   ]
 }

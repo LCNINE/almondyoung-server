@@ -11,6 +11,7 @@ it.each([
   '/customer-window/1',
   '/order-add-window',
   '/order-add-window/1',
+  '/stock-event-edits-window',
   '/mall/marketing/time-sale',
   '/inventory/label-queue',
 ])('renders %s without loading the PC shell', (pathname) => {

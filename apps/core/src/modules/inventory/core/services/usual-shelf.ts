@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsTables } from '../../schema/inventory.schema';
 import { normalizePositionCode } from '../../sku-field-capture/position-code';
@@ -97,6 +97,31 @@ export async function setUsualShelf(
   if (!sku) return false;
 
   return writeUsualShelf(tx, { skuId, from: sku.primaryLocationId, to: locationId, actorId });
+}
+
+/** 여러 상품의 선반을 읽고 고칠 때 먼저 부른다. 상품 순서로 잠그고, 적혀 있는 정해진 선반을 돌려준다. */
+export async function lockSkuShelves(tx: DbTx, skuIds: readonly string[]): Promise<Map<string, string | null>> {
+  const { skus } = wmsTables;
+  const rows = await tx
+    .select({ id: skus.id, shelfId: skus.primaryLocationId })
+    .from(skus)
+    .where(inArray(skus.id, [...skuIds]))
+    .orderBy(asc(skus.id))
+    .for('no key update');
+
+  return new Map(rows.map((row) => [row.id, row.shelfId]));
+}
+
+/** 정해진 선반이 아직 `from` 일 때만 `to` 로 되돌린다 — 그 뒤에 누가 바꿨으면 그 값을 둔다. */
+export async function restoreUsualShelf(
+  tx: DbTx,
+  input: { skuId: string; from: string; to: string | null; actorId: string | undefined },
+): Promise<boolean> {
+  const sku = await lockSkuShelf(tx, input.skuId);
+
+  if (sku?.primaryLocationId !== input.from) return false;
+
+  return writeUsualShelf(tx, input);
 }
 
 /** 값과 선반 내역을 함께 적는다. 부르는 쪽이 상품 줄을 잠그고 읽은 값을 `from` 으로 넘긴다. */

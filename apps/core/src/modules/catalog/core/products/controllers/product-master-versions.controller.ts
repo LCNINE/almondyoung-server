@@ -9,6 +9,7 @@ import {
   Body,
   BadRequestException,
   ForbiddenException,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiBody } from '@nestjs/swagger';
 import { User, RequirePermission } from '@app/authorization';
@@ -20,9 +21,11 @@ import {
   VersionTreeResponseDto,
   VersionDiffItemDto,
   PublishProductVersionDto,
+  TakeOverDraftDto,
 } from '../dto/versions';
 import { UpdateProductMasterDto, UpdateProductVariantDto, UpdateVariantBulkDto } from '../dto';
 import { ProductVersionMapper } from '../mappers/product-version.mapper';
+import { HeldStockPermissionGuard } from '../../../../product-matching/guards/held-stock-permission.guard';
 
 @ApiTags('Product Versions With Master')
 @Controller('masters/:masterId/versions')
@@ -184,17 +187,26 @@ export class ProductMasterVersionsController {
     @Body() updateData: UpdateProductMasterDto,
     @User() user: { userId: string },
   ) {
-    const canModify = await this.productVersionsService.canUserModifyVersion(versionId, user.userId);
-    if (!canModify) {
+    const version = await this.productVersionsService.getVersionById(versionId);
+
+    if (version.status !== 'draft') {
       throw new ForbiddenException('Only draft versions can be modified. Create a new draft version to make changes.');
     }
-    const updatedVersion = await this.productMastersService.updateVersion(versionId, updateData, user.userId);
+
+    const updatedVersion = await this.productMastersService.updateVersion(
+      versionId,
+      updateData,
+      user.userId,
+      undefined,
+      { ownerOnly: true },
+    );
     const versionDetail = await this.productVersionsService.getVersionDetail(updatedVersion.id);
     return ProductVersionMapper.toDetailResponseDto(versionDetail);
   }
 
   @RequirePermission('catalog.product.write')
   @Patch(':versionId/publish')
+  @UseGuards(HeldStockPermissionGuard)
   @ApiOperation({
     summary: '버전 Publish',
     description:
@@ -259,8 +271,15 @@ export class ProductMasterVersionsController {
     @Param('masterId') masterId: string,
     @Param('versionId') versionId: string,
     @Body() body: UpdateVariantBulkDto,
+    @User() user: { userId: string },
   ) {
-    const results = await this.productVariantsService.bulkUpdateVariantsInDraft(masterId, versionId, body.updates);
+    const results = await this.productVariantsService.bulkUpdateVariantsInDraft(
+      masterId,
+      versionId,
+      body.updates,
+      undefined,
+      user.userId,
+    );
     return { results };
   }
 
@@ -286,8 +305,38 @@ export class ProductMasterVersionsController {
     @Param('versionId') versionId: string,
     @Param('variantId') variantId: string,
     @Body() body: UpdateProductVariantDto,
+    @User() user: { userId: string },
   ) {
-    return this.productVariantsService.updateVariantInDraft(masterId, versionId, variantId, body);
+    return this.productVariantsService.updateVariantInDraft(
+      masterId,
+      versionId,
+      variantId,
+      body,
+      undefined,
+      user.userId,
+    );
+  }
+
+  @RequirePermission('catalog.product.write')
+  @Post(':versionId/take-over')
+  @ApiOperation({
+    summary: '다른 직원이 작성하던 Draft 이어받기',
+    description:
+      'Draft 의 작성자를 요청한 사람으로 바꾼다. 내용은 건드리지 않는다. 화면에서 본 작성자가 그사이 바뀌었으면 409.',
+  })
+  @ApiParam({ name: 'masterId', description: 'Master ID' })
+  @ApiParam({ name: 'versionId', description: 'Version ID (draft)' })
+  @ApiBody({ type: TakeOverDraftDto })
+  @ApiResponse({ status: 201, description: '이어받기 성공' })
+  @ApiResponse({ status: 400, description: 'Draft 가 아닌 버전이거나 master/version 불일치' })
+  @ApiResponse({ status: 409, description: '그사이 작성자가 바뀜' })
+  async takeOverDraft(
+    @Param('masterId') masterId: string,
+    @Param('versionId') versionId: string,
+    @Body() body: TakeOverDraftDto,
+    @User() user: { userId: string },
+  ) {
+    return this.productVersionsService.takeOverDraft(masterId, versionId, user.userId, body.expectedOwnerId);
   }
 
   @RequirePermission('catalog.product.write')

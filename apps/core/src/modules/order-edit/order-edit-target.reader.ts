@@ -13,6 +13,7 @@ import { readLineQuantities } from '../sales-order/line-quantities/line-quantiti
 import { cancellationLineQuantities, lineRemainingSql } from '../sales-order/line-quantities/line-quantities.sql';
 import { CHANNEL_CANCEL_REQUEST_REASON } from '../sales-order/channel-cancel-request/channel-cancel-request.types';
 import { coreAddedLineSql } from '../sales-order/lines/core-added-line';
+import { loadUploadedWaybills, type UploadedWaybill } from '../sales-order/sellmate-waybill/sellmate-shipped-lines';
 import type { OrderEditRefusal } from './order-edit.types';
 
 /** 상자 줄 하나 — 편집 처리기가 읽는 모양 */
@@ -533,6 +534,11 @@ export class OrderEditTargetReader {
       cancelRequestIds: requests.map((row) => row.id),
       cancelledByLine,
     };
+  }
+
+  /** 임시: WMS 출고가 시작되면 지운다. 이 주문의 무효가 아닌 업로드 송장과 담긴 상품 — id 순. 읽기만 한다 */
+  uploadedWaybills(tx: DbTx, salesOrderId: string): Promise<UploadedWaybill[]> {
+    return loadUploadedWaybills(tx, salesOrderId);
   }
 
   /** 그 판매 줄들이 담긴, 아직 나가지 않은 상자(draft·planned·recovery_required) — id 순. 읽기만 한다 */

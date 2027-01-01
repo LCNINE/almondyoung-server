@@ -2,7 +2,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 
 const SKELETON_COUNT = 12
 
-function ProductCardSkeleton() {
+export function ProductCardSkeleton() {
   return (
     <div className="flex flex-col gap-2">
       {/* 상품 이미지 */}

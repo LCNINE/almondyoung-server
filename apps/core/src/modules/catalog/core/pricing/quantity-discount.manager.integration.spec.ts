@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { BadRequestException } from '@nestjs/common';
 import type { DbService } from '@app/db';
 import { BadRequestError } from '@app/shared';
@@ -288,6 +288,53 @@ describeIfDb('수량 할인 구간표 저장 (실 Postgres)', () => {
       await expect(manager.assertCompatibleWithPrices(masterId, versionId, tx)).rejects.toThrow(BadRequestException);
     });
   });
+
+  it('accepts an option that computes to 0 while drafting and rejects it at publish', async () => {
+    await inRollbackTx(async (tx) => {
+      const { masterId, versionId } = await seedVersion(tx, { basePrice: 0, membershipPrice: 8000 });
+
+      await expect(manager.upsertForDraft(masterId, versionId, input([tier(3, 20, 5)]), tx)).resolves.not.toBeNull();
+      await expect(
+        manager.assertCompatibleWithPrices(masterId, versionId, tx, { allowUnpriced: true }),
+      ).resolves.toBeUndefined();
+      await expect(manager.assertCompatibleWithPrices(masterId, versionId, tx)).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  it('compares only the options on sale, including one that computes to 0', async () => {
+    await inRollbackTx(async (tx) => {
+      const { masterId, versionId, variantId } = await seedVersion(tx);
+      await manager.upsertForDraft(masterId, versionId, input([tier(3, 20, 20)]), tx);
+
+      await tx
+        .update(pricingRules)
+        .set({ scopeType: 'variants', scopeTargetIds: [variantId] })
+        .where(
+          and(
+            eq(pricingRules.layer, 'base_price'),
+            inArray(
+              pricingRules.id,
+              tx
+                .select({ id: productMasterPricingRules.pricingRuleId })
+                .from(productMasterPricingRules)
+                .where(eq(productMasterPricingRules.versionId, versionId)),
+            ),
+          ),
+        );
+
+      const otherId = randomUUID();
+
+      await tx.insert(productVariants).values({ id: otherId, isDefault: false, status: 'inactive' });
+      await tx.insert(productMasterVariants).values({ masterId, variantId: otherId, versionId });
+
+      await expect(manager.assertCompatibleWithPrices(masterId, versionId, tx)).resolves.toBeUndefined();
+
+      await tx.update(productVariants).set({ status: 'active' }).where(eq(productVariants.id, otherId));
+
+      await expect(manager.assertCompatibleWithPrices(masterId, versionId, tx)).rejects.toThrow(BadRequestException);
+    });
+  });
+
   it('refuses a price rule change that would make the saved table charge members more', async () => {
     await inRollbackTx(async (tx) => {
       const { masterId, versionId } = await seedVersion(tx, { basePrice: 10000, membershipPrice: 8000 });

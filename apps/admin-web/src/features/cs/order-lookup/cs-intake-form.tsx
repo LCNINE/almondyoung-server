@@ -96,7 +96,11 @@ export function CsIntakeForm({
   const [sending, setSending] = useState(false);
   const submitting = useRef(false);
   const handledRequest = useRef<number | null>(null);
+  const pendingFocusRequest = useRef<number | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
   const userId = me.data?.id;
+  const canWriteCaseAllowed =
+    canWriteCase.status === 'ready' && canWriteCase.allowed;
   const activeDraft =
     draft?.userId === userId && draft?.orderId === orderId ? draft : null;
 
@@ -119,6 +123,7 @@ export function CsIntakeForm({
     if (handledRequest.current === intakeRequest.id) return;
 
     handledRequest.current = intakeRequest.id;
+    pendingFocusRequest.current = intakeRequest.id;
     onIntakeRequestHandled?.(intakeRequest.id);
     const existing =
       loadCsIntakeDraft(userId, orderId) ??
@@ -153,6 +158,25 @@ export function CsIntakeForm({
         : '제목만 채웠어요. 문의 사유와 처리 상태를 고른 뒤 저장해 주세요.'
     );
   }, [intakeRequest, userId, orderId, draft, onIntakeRequestHandled]);
+
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (pendingFocusRequest.current === null || !section) return;
+
+    pendingFocusRequest.current = null;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView?.({
+      block: 'start',
+      behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        ? 'instant'
+        : 'smooth',
+    });
+  }, [
+    activeDraft,
+    canWriteCase.status,
+    canWriteCaseAllowed,
+    intakeRequest?.id,
+  ]);
 
   const updateDraft = (next: CsIntakeDraft) => {
     setDraft(next);
@@ -343,10 +367,25 @@ export function CsIntakeForm({
     !activeDraft &&
     !saved
   )
-    return null;
+    return (
+      <section
+        aria-label="주문 상담 접수"
+        className="mt-4 border-t border-gray-100 pt-4"
+      >
+        <h3 className="text-sm font-semibold">주문 상담 접수</h3>
+        <p role="alert" className="mt-1 text-xs text-red-600">
+          {canWriteCase.status === 'error'
+            ? '권한을 확인하지 못했습니다. 화면을 다시 불러온 뒤에도 같으면 권한 담당자에게 문의해 주세요.'
+            : canWriteCase.status === 'loading'
+              ? '상담 접수 권한을 확인하고 있습니다.'
+              : '상담 접수에는 CS 작성 권한이 필요합니다. 권한 담당자에게 확인해 주세요.'}
+        </p>
+      </section>
+    );
 
   return (
     <section
+      ref={sectionRef}
       aria-label="주문 상담 접수"
       tabIndex={-1}
       className="mt-4 scroll-mt-20 border-t border-gray-100 pt-4"

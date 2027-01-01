@@ -33,9 +33,9 @@ interface CapState {
 }
 
 /**
- * 카트의 adjustment 와 「캡이 걸린 프로모션」 목록을 읽는다.
+ * 카트의 adjustment 와 프로모션별 캡을 읽는다. 캡이 없는 프로모션도 원 단위로 내려야 하므로 함께 읽는다.
  *
- * 캡이 하나도 없으면 `null` — 호출부가 곧바로 빠져나가 재계산 비용을 0 으로 만든다.
+ * 프로모션이 하나도 없으면 `null` 을 돌려 호출부가 곧바로 빠져나간다.
  * 쿠폰 없는 카트가 절대다수이므로 이 조기 반환이 이 기능의 실질 비용이다.
  */
 async function readCapState(container: any, cartId: string): Promise<CapState | null> {
@@ -66,7 +66,6 @@ async function readCapState(container: any, cartId: string): Promise<CapState | 
       capByPromotionId.set(meta.promotion_id, cap);
     }
   }
-  if (!capByPromotionId.size) return null;
 
   const lineAdjustments: LineAdjustment[] = [];
   for (const item of cart.items ?? []) {
@@ -76,6 +75,7 @@ async function readCapState(container: any, cartId: string): Promise<CapState | 
         promotion_id: adjustment.promotion_id,
         amount: Number(adjustment.amount),
         item_id: item.id,
+        line_id: item.id,
       });
     }
   }
@@ -88,6 +88,7 @@ async function readCapState(container: any, cartId: string): Promise<CapState | 
         promotion_id: adjustment.promotion_id,
         amount: Number(adjustment.amount),
         shipping_method_id: shippingMethod.id,
+        line_id: shippingMethod.id,
       });
     }
   }
@@ -96,7 +97,7 @@ async function readCapState(container: any, cartId: string): Promise<CapState | 
 }
 
 /**
- * 캡을 넘는 할인을 **깎아서 되쓴다** (#488 A4).
+ * 할인의 원 미만을 버리고, 캡을 넘으면 **깎아서 되쓴다** (#488 A4).
  *
  * 엔진이 adjustment 를 만든 **뒤**에 불려야 한다. 프로모션이 다시 계산될 때마다 adjustment 도
  * 새로 만들어지므로(`updateCartPromotionsWorkflow` 가 REPLACE 다) 이 함수는 매번 **캡 이전

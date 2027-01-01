@@ -16,6 +16,10 @@ import { lockProductVariantsForSkus } from '../../product-sellable-quantity/serv
 
 export type DirectArrivalMethod = 'simple' | 'simple_fullscan' | 'individual';
 export type InboundReceiptSource = 'direct' | 'purchase_order' | 'inbound_shipment';
+export const LINE_CHANGED_MESSAGE = '입고 수량이나 창고가 바뀌었어요. 새로 불러온 뒤 다시 해 주세요';
+export const LINE_MOVED_MESSAGE = '이 입고는 다른 창고로 옮겨졌어요. 새로 불러온 뒤 다시 해 주세요';
+export const ORIGIN_CLOSED_MESSAGE = '받은 자리를 지금은 쓰지 않아서 늘릴 수 없어요. 직접 입고로 받아 주세요';
+
 /** 라인 출처별로 «어디서 취소해야 하는지» 안내한다. cancelLine 의 source 불일치 409 문구. */
 const CANCEL_ROUTE_MESSAGE: Record<InboundReceiptSource, string> = {
   direct: '직접 입고는 입고 내역에서 취소하세요',
@@ -36,6 +40,9 @@ export interface ArrivalLineInput {
   locationId?: string;
   /** 원장 이벤트 멱등 키. 호출자가 현행 문자열을 그대로 넘긴다 — 커널은 가공하지 않는다. */
   eventKey: string;
+  /** 비우면 지금 공급가가 저장된다. */
+  unitCost?: number | null;
+  supplierId?: string | null;
 }
 
 export type RecordArrivalInput = ArrivalOrigin & {
@@ -57,9 +64,41 @@ export interface RecordArrivalResult {
 
 export interface CancelLineInput {
   receiptLineId: string;
-  /** 넘기면 라인 수량과 같은지 본다 — 취소는 전량만 허용한다(현행 `/inbound/cancel` 계약). */
+  /** 비우면 손대지 않은 줄 전체만 취소하고, 고친 적이 있으면 거절한다. 넘기면 원위치에 남은 수량 안에서 그만큼 취소한다. */
   quantity?: number;
+  /** 화면에서 본 창고. 넘기면 그 뒤에 창고가 바뀌었을 때 거절한다. */
+  expectedWarehouseId?: string;
+  /** 역분개하지 않을 때 쓰는 원장 이벤트의 멱등 키. */
+  eventKey?: string;
   expected: { source: InboundReceiptSource };
+}
+
+export interface CancelledLine {
+  skuId: string;
+  eventId: string;
+  /** 이번에 취소한 수량 */
+  quantity: number;
+}
+
+export interface IncreaseLineInput {
+  receiptLineId: string;
+  quantity: number;
+  eventKey: string;
+  expected: { source: Exclude<InboundReceiptSource, 'inbound_shipment'> };
+}
+
+export interface MoveLineWarehouseInput {
+  receiptLineId: string;
+  toWarehouseId: string;
+  eventKey: string;
+}
+
+interface CancelTarget {
+  line: InboundReceiptLine;
+  eventId: string;
+  warehouseId: string;
+  originLocationId: string;
+  quantity: number;
 }
 
 export interface PutawayInput {
@@ -68,6 +107,17 @@ export interface PutawayInput {
   quantity: number;
   eventKey: string;
   shelfInput?: PutawayShelfInput;
+  journalId?: string;
+}
+
+export interface MoveAsideInput {
+  skuId: string;
+  warehouseId: string;
+  fromLocationId: string;
+  toLocationId: string;
+  /** 화면에서 본 수량. 자리만 정해진 상품은 0 */
+  quantity: number;
+  eventKey: string;
   journalId?: string;
 }
 
@@ -83,6 +133,8 @@ export interface ReturnLineInput {
   quantity: number;
   reason?: string;
   eventKey: string;
+  /** 화면에서 본 창고. 넘기면 그 뒤에 창고가 바뀌었을 때 거절한다. */
+  expectedWarehouseId?: string;
 }
 
 /**
@@ -186,9 +238,12 @@ export class InboundReceiptKernel {
           reason: input.reason,
           journalId: journal.id,
           idempotencyKey: item.eventKey,
+          unitCost: item.unitCost,
+          supplierId: item.supplierId,
           // 위에서 모든 줄의 상자를 한 번에 미리 잠갔다(합친 변화로 어림) — 이벤트마다 어림 읽기 + 묶음 잠금을 또 하지 않는다.
           // 빗나간 상자는 맞추기가 키 잠금 아래에서 더 잠근다(교착이면 409)
           allocationBoxesLockedByCaller: true,
+          requireNewEvent: true,
         },
         tx,
       );
@@ -230,55 +285,41 @@ export class InboundReceiptKernel {
   }
 
   /**
-   * 전량 취소 — 물건이 원위치에 그대로 있을 때만. 입고한 날은 따지지 않는다. 원 RECEIVE 이벤트를 역분개하고, 회차의 모든 라인이 취소되면 회차를 voided 로 돌린다.
+   * 취소 — 원위치에 남은 수량만큼. 입고한 날은 따지지 않는다. 손대지 않은 기록을 전부 취소하면 원 RECEIVE 이벤트를 역분개하고,
+   * 아니면 원 이벤트를 가리키는 ADJUST_DOWN 으로 그만큼만 뺀다. 수량을 안 보낸 요청은 고친 기록이면 거절한다. 회차의 모든 라인이 취소되면 회차를 voided 로 돌린다.
    * 회차 라인을 **FOR UPDATE** 로 잠근다 — 현행은 잠그지 않고 읽어 적치·회송과 동시에 들어오면 카운터
    * 검증이 샜다(스펙 §7.1).
    *
-   * source 검증은 여기 한 곳뿐이다(스펙 §3.3·§8). 반환은 **잠근 시점(갱신 전)의 라인**이다.
+   * source 검증은 여기 한 곳뿐이다(스펙 §3.3·§8).
    */
-  async cancelLine(input: CancelLineInput, tx: DbTx): Promise<InboundReceiptLine> {
+  async cancelLine(input: CancelLineInput, tx: DbTx): Promise<CancelledLine> {
     const line = await this.lockLine(input.receiptLineId, tx);
     if (line.source !== input.expected.source) {
       throw new ConflictException(CANCEL_ROUTE_MESSAGE[line.source]);
     }
     const receipt = await this.loadReceipt(line.receiptId, tx);
+    this.assertExpectedWarehouse(receipt, input.expectedWarehouseId);
     const originLocationId = this.requireOrigin(line);
-
-    if (input.quantity !== undefined && input.quantity !== line.quantity) {
-      throw new BadRequestException('must cancel the full received quantity of the line');
-    }
-    if ((line.putawayFromOriginQty ?? 0) > 0) {
-      throw new BadRequestException('적치한 물건이 있어 취소할 수 없어요. 적치를 먼저 취소해 주세요');
-    }
-    if ((line.returnedQty ?? 0) > 0) {
-      throw new BadRequestException('cannot cancel: returns exist; cancel returns first');
-    }
-    if ((line.canceledQty ?? 0) > 0) {
-      throw new BadRequestException('already canceled');
-    }
+    const quantity = this.requireCancelQuantity(line, input.quantity);
     if (!line.eventId) {
       throw new BadRequestException('original receive eventId missing; cannot perform reversal');
     }
-    // reverseEvent also locks event → stock. Keep the same order to avoid a cycle.
-    await this.lockEvent(line.eventId, tx);
-    // 예약을 따로 놓지 않는다 — 원장을 되돌리면 맞추기가 순서가 가장 뒤인 draft 줄부터 놓는다(설계 §6).
-    // 그 줄들의 상자는 출고와 같은 순서(상자 → 재고)로 재고 잠금보다 먼저 잠근다. 고정분까지 파고들면 역분개가 409 로 거절한다.
-    await this.eventStore.lockAllocationBoxes(
-      [{ skuId: line.skuId, warehouseId: receipt.warehouseId, delta: -line.quantity }],
-      tx,
-    );
-    const onHand = await this.onHandAt(
-      { skuId: line.skuId, warehouseId: receipt.warehouseId, locationId: originLocationId },
-      tx,
-    );
-    if (onHand < line.quantity) {
-      throw new BadRequestException('insufficient on-hand at origin to cancel');
+
+    const target: CancelTarget = {
+      line,
+      eventId: line.eventId,
+      warehouseId: receipt.warehouseId,
+      originLocationId,
+      quantity,
+    };
+    const unedited = await this.isWholeUneditedReceive(target, tx);
+    if (input.quantity === undefined && !unedited) {
+      throw new ConflictError(LINE_CHANGED_MESSAGE);
     }
-    await tx
-      .update(wmsTables.inboundReceiptLines)
-      .set({ canceledQty: line.quantity })
-      .where(eq(wmsTables.inboundReceiptLines.id, line.id));
-    const reversal = await this.eventStore.reverseEvent(line.eventId, 'CANCEL', tx);
+
+    const eventId = unedited
+      ? await this.reverseReceive(target, tx)
+      : await this.reduceReceive(target, input.eventKey, tx);
 
     await tx.insert(wmsTables.inboundWorkLogs).values({
       type: 'CANCEL',
@@ -287,27 +328,324 @@ export class InboundReceiptKernel {
       skuId: line.skuId,
       warehouseId: receipt.warehouseId,
       fromLocationId: originLocationId,
-      quantity: line.quantity,
+      quantity,
       reason: 'CANCEL',
-      eventId: reversal?.id ?? null,
+      eventId,
     });
 
-    // 모든 라인이 취소되면 헤더를 voided 처리하여 receipts 기반 조회에서 제외
+    await this.voidEmptyReceipt(receipt.id, tx);
+
+    return { skuId: line.skuId, eventId, quantity };
+  }
+
+  /** 이미 받은 줄의 수량을 늘린다. 늘린 만큼 원위치에 들어온다. */
+  async increaseLine(input: IncreaseLineInput, tx: DbTx): Promise<CancelledLine> {
+    const { quantity } = input;
+    const line = await this.lockLine(input.receiptLineId, tx);
+    if (line.source !== input.expected.source) {
+      throw new ConflictError('이 입고는 여기서 수량을 늘릴 수 없어요');
+    }
+
+    const receipt = await this.loadReceipt(line.receiptId, tx);
+    const originLocationId = this.requireOrigin(line);
+    if (quantity < 1) {
+      throw new BadRequestError('늘릴 수량은 1개부터예요');
+    }
+    if (!line.eventId || receipt.status !== 'posted' || line.canceledQty >= line.quantity) {
+      throw new ConflictError('이미 취소한 입고는 수량을 늘릴 수 없어요');
+    }
+
+    const grain = { skuId: line.skuId, warehouseId: receipt.warehouseId };
+    await this.eventStore.lockAllocationBoxes([{ ...grain, delta: quantity }], tx);
+    await acquireStockAvailabilityLocks(tx, [grain]);
+    await lockProductVariantsForSkus(tx, [line.skuId]);
+    const origin = (await lockWorkLocations(tx, [originLocationId])).get(originLocationId);
+    if (!origin?.isActive || origin.warehouseId !== receipt.warehouseId) {
+      throw new ConflictError(ORIGIN_CLOSED_MESSAGE);
+    }
+
+    const { eventId } = await this.command.receive(
+      {
+        skuId: line.skuId,
+        toWarehouseId: receipt.warehouseId,
+        toLocationId: originLocationId,
+        quantity,
+        reason: '입고 수량 늘림',
+        idempotencyKey: input.eventKey,
+        correctsEventId: line.eventId,
+        allocationBoxesLockedByCaller: true,
+        requireNewEvent: true,
+      },
+      tx,
+    );
+    if (!eventId) throw new Error(`increase event was not created for receipt line ${line.id}`);
+
+    await tx
+      .update(wmsTables.inboundReceiptLines)
+      .set({ quantity: line.quantity + quantity })
+      .where(eq(wmsTables.inboundReceiptLines.id, line.id));
+    await tx
+      .update(wmsTables.inboundReceipts)
+      .set({ totalQuantity: receipt.totalQuantity + quantity })
+      .where(eq(wmsTables.inboundReceipts.id, receipt.id));
+    await tx.insert(wmsTables.inboundWorkLogs).values({
+      type: 'INBOUND',
+      receiptId: receipt.id,
+      lineId: line.id,
+      skuId: line.skuId,
+      warehouseId: receipt.warehouseId,
+      toLocationId: originLocationId,
+      quantity,
+      reason: '입고 수량 늘림',
+      eventId,
+    });
+
+    return { skuId: line.skuId, eventId, quantity };
+  }
+
+  /**
+   * 창고를 옮기기 전에 줄 → 회차 → 두 창고의 상자 → 두 창고의 재고를 잠근다.
+   * 수량도 함께 고치면 수량을 고치기 전에 부른다 — 한 창고의 재고를 쥔 채 다른 창고의 상자를 기다리지 않게.
+   */
+  async lockLineMove(
+    input: { receiptLineId: string; toWarehouseId: string; quantity?: number },
+    tx: DbTx,
+  ): Promise<{ line: InboundReceiptLine; receipt: InboundReceipt }> {
+    const line = await this.lockLine(input.receiptLineId, tx);
+    const receipt = await this.loadReceipt(line.receiptId, tx);
+    const from = { skuId: line.skuId, warehouseId: receipt.warehouseId };
+    const to = { skuId: line.skuId, warehouseId: input.toWarehouseId };
+    const remaining = this.remainingAtOrigin(line);
+
+    await this.eventStore.lockAllocationBoxes(
+      [
+        { ...from, delta: -remaining },
+        { ...to, delta: input.quantity ?? remaining },
+      ],
+      tx,
+    );
+    await acquireStockAvailabilityLocks(tx, [from, to]);
+
+    return { line, receipt };
+  }
+
+  /** 받은 창고를 바꾼다. 남은 수량을 새 창고 입고기본존으로 옮기고, 줄은 옛 회차를 이은 새 회차로 간다. */
+  async moveLineWarehouse(input: MoveLineWarehouseInput, tx: DbTx): Promise<void> {
+    const toWarehouseId = input.toWarehouseId.toLowerCase();
+    const { line, receipt } = await this.lockLineMove({ receiptLineId: input.receiptLineId, toWarehouseId }, tx);
+    const { skuId } = line;
+    const fromWarehouseId = receipt.warehouseId;
+    const quantity = this.remainingAtOrigin(line);
+    const originLocationId = this.requireOrigin(line);
+
+    if (line.source === 'inbound_shipment') {
+      throw new ConflictError('상자로 받은 입고라 창고를 바꿀 수 없어요');
+    }
+    if (line.putawayFromOriginQty > 0 || line.returnedQty > 0) {
+      throw new ConflictError('이미 선반에 넣었거나 회송해서 창고를 바꿀 수 없어요');
+    }
+    if (!line.eventId || quantity < 1) {
+      throw new ConflictError('이미 취소한 입고는 창고를 바꿀 수 없어요');
+    }
+    if (toWarehouseId === fromWarehouseId.toLowerCase()) {
+      throw new ConflictError('이미 그 창고로 받은 입고예요');
+    }
+
+    const onHand = await this.onHandAt({ skuId, warehouseId: fromWarehouseId, locationId: originLocationId }, tx);
+    if (onHand < quantity) {
+      throw new ConflictError('그 자리에 남은 재고가 모자라서 창고를 바꿀 수 없어요');
+    }
+    await this.eventStore.assertRemovable({ skuId, warehouseId: fromWarehouseId, quantity }, tx);
+
+    await lockProductVariantsForSkus(tx, [skuId]);
+    const toLocationId = await this.resolveLocation(toWarehouseId, null, tx);
+    const [moved] = await tx
+      .insert(wmsTables.inboundReceipts)
+      .values({
+        method: receipt.method,
+        warehouseId: toWarehouseId,
+        locationId: toLocationId,
+        occurredAt: receipt.occurredAt,
+        status: 'posted',
+        totalQuantity: line.quantity,
+        journalId: receipt.journalId,
+      })
+      .returning();
+
+    // 줄을 먼저 옮겨야 이 줄이 옛 입고존에 걸어 둔 보호가 풀린다.
+    await tx
+      .update(wmsTables.inboundReceiptLines)
+      .set({ receiptId: moved.id, originLocationId: toLocationId })
+      .where(eq(wmsTables.inboundReceiptLines.id, line.id));
+    const event = await this.eventStore.createEvent(
+      {
+        skuId,
+        fromWarehouseId,
+        fromLocationId: originLocationId,
+        fromState: 'ON_HAND',
+        toWarehouseId,
+        toLocationId,
+        toState: 'ON_HAND',
+        transitionType: 'MOVE',
+        quantity,
+        occurredAt: new Date(),
+        reason: '입고 창고 변경',
+        idempotencyKey: input.eventKey,
+        correctsEventId: line.eventId,
+        allocationBoxesLockedByCaller: true,
+        requireNewEvent: true,
+      },
+      tx,
+    );
+    if (!event) throw new Error(`warehouse move event was not created for receipt line ${line.id}`);
+
+    await tx
+      .update(wmsTables.inboundReceipts)
+      .set({ totalQuantity: Math.max(0, receipt.totalQuantity - line.quantity) })
+      .where(eq(wmsTables.inboundReceipts.id, receipt.id));
+    await this.voidEmptyReceipt(receipt.id, tx);
+    await tx.insert(wmsTables.inboundWorkLogs).values({
+      type: 'INBOUND',
+      receiptId: moved.id,
+      lineId: line.id,
+      skuId,
+      warehouseId: toWarehouseId,
+      fromLocationId: originLocationId,
+      toLocationId,
+      quantity,
+      reason: '입고 창고 변경',
+      eventId: event.id,
+    });
+  }
+
+  /** 남은 줄이 없으면 회차를 voided 로 돌려 회차 기반 조회에서 뺀다. */
+  private async voidEmptyReceipt(receiptId: string, tx: DbTx): Promise<void> {
     const siblings = await tx
       .select({
         quantity: wmsTables.inboundReceiptLines.quantity,
         canceledQty: wmsTables.inboundReceiptLines.canceledQty,
       })
       .from(wmsTables.inboundReceiptLines)
-      .where(eq(wmsTables.inboundReceiptLines.receiptId, receipt.id));
-    if (siblings.every((l) => (l.canceledQty ?? 0) >= (l.quantity ?? 0))) {
+      .where(eq(wmsTables.inboundReceiptLines.receiptId, receiptId));
+
+    if (siblings.every((line) => line.canceledQty >= line.quantity)) {
       await tx
         .update(wmsTables.inboundReceipts)
         .set({ status: 'voided', totalQuantity: 0 })
-        .where(eq(wmsTables.inboundReceipts.id, receipt.id));
+        .where(eq(wmsTables.inboundReceipts.id, receiptId));
+    }
+  }
+
+  private assertExpectedWarehouse(receipt: InboundReceipt, expectedWarehouseId: string | undefined): void {
+    if (expectedWarehouseId !== undefined && expectedWarehouseId.toLowerCase() !== receipt.warehouseId.toLowerCase()) {
+      throw new ConflictError(LINE_MOVED_MESSAGE);
+    }
+  }
+
+  private requireCancelQuantity(line: InboundReceiptLine, requested: number | undefined): number {
+    if (requested !== undefined) {
+      const remaining = this.remainingAtOrigin(line);
+      if (requested < 1 || requested > remaining) {
+        throw new BadRequestError(`취소할 수 있는 수량은 ${remaining}개예요`);
+      }
+
+      return requested;
     }
 
-    return line;
+    if (line.putawayFromOriginQty > 0) {
+      throw new BadRequestException('적치한 물건이 있어 취소할 수 없어요. 적치를 먼저 취소해 주세요');
+    }
+    if (line.returnedQty > 0) {
+      throw new BadRequestException('cannot cancel: returns exist; cancel returns first');
+    }
+    if (line.canceledQty > 0) {
+      throw new BadRequestException('already canceled');
+    }
+
+    return line.quantity;
+  }
+
+  /** 역분개는 처음 수량을 되돌리므로, 수량이나 자리를 고친 적이 있는 기록에는 쓸 수 없다. */
+  private async isWholeUneditedReceive({ line, eventId, quantity }: CancelTarget, tx: DbTx): Promise<boolean> {
+    if (quantity !== line.quantity) return false;
+
+    const events = wmsTables.stockEvents;
+    const [original] = await tx
+      .select({ quantity: events.quantity })
+      .from(events)
+      .where(eq(events.id, eventId))
+      .limit(1);
+    if (original?.quantity !== quantity) return false;
+
+    const [correction] = await tx
+      .select({ id: events.id })
+      .from(events)
+      .where(eq(events.correctsEventId, eventId))
+      .limit(1);
+
+    return correction === undefined;
+  }
+
+  private async reverseReceive(target: CancelTarget, tx: DbTx): Promise<string> {
+    // reverseEvent also locks event → stock. Keep the same order to avoid a cycle.
+    await this.lockEvent(target.eventId, tx);
+    // 예약을 따로 놓지 않는다 — 원장을 되돌리면 맞추기가 순서가 가장 뒤인 draft 줄부터 놓는다(설계 §6).
+    // 그 줄들의 상자는 출고와 같은 순서(상자 → 재고)로 재고 잠금보다 먼저 잠근다. 고정분까지 파고들면 역분개가 409 로 거절한다.
+    await this.lockCancelStock(target, tx);
+    await this.addCanceledQty(target, tx);
+    const reversal = await this.eventStore.reverseEvent(target.eventId, 'CANCEL', tx);
+
+    return reversal.id;
+  }
+
+  private async reduceReceive(target: CancelTarget, eventKey: string | undefined, tx: DbTx): Promise<string> {
+    const { line, eventId, warehouseId, originLocationId, quantity } = target;
+    await this.lockCancelStock(target, tx);
+    await this.eventStore.assertRemovable({ skuId: line.skuId, warehouseId, quantity }, tx);
+
+    // 카운터를 먼저 올려야 이 줄이 입고존에 걸어 둔 보호가 풀린다.
+    await this.addCanceledQty(target, tx);
+    const event = await this.eventStore.createEvent(
+      {
+        skuId: line.skuId,
+        fromWarehouseId: warehouseId,
+        fromLocationId: originLocationId,
+        fromState: 'ON_HAND',
+        transitionType: 'ADJUST_DOWN',
+        quantity,
+        occurredAt: new Date(),
+        reason: '입고 취소',
+        idempotencyKey: eventKey,
+        requireNewEvent: true,
+        correctsEventId: eventId,
+      },
+      tx,
+    );
+    if (!event) throw new Error(`cancel event was not created for receipt line ${line.id}`);
+
+    return event.id;
+  }
+
+  private async lockCancelStock(
+    { line, warehouseId, originLocationId, quantity }: CancelTarget,
+    tx: DbTx,
+  ): Promise<void> {
+    await this.eventStore.lockAllocationBoxes([{ skuId: line.skuId, warehouseId, delta: -quantity }], tx);
+    const onHand = await this.onHandAt({ skuId: line.skuId, warehouseId, locationId: originLocationId }, tx);
+    if (onHand < quantity) {
+      throw new BadRequestException('insufficient on-hand at origin to cancel');
+    }
+  }
+
+  private async addCanceledQty({ line, quantity }: CancelTarget, tx: DbTx): Promise<void> {
+    await tx
+      .update(wmsTables.inboundReceiptLines)
+      .set({ canceledQty: line.canceledQty + quantity })
+      .where(eq(wmsTables.inboundReceiptLines.id, line.id));
+  }
+
+  private remainingAtOrigin(line: InboundReceiptLine): number {
+    return line.quantity - line.putawayFromOriginQty - line.returnedQty - line.canceledQty;
   }
 
   /**
@@ -370,8 +708,7 @@ export class InboundReceiptKernel {
       throw new BadRequestException('destination location must be in the same warehouse');
     }
 
-    const originAvailable = line.quantity - line.putawayFromOriginQty - line.returnedQty - line.canceledQty;
-    if (input.quantity <= 0 || input.quantity > originAvailable) {
+    if (input.quantity <= 0 || input.quantity > this.remainingAtOrigin(line)) {
       throw new BadRequestException('quantity exceeds origin available');
     }
 
@@ -445,10 +782,14 @@ export class InboundReceiptKernel {
     return { skuId: line.skuId, warehouseId: receipt.warehouseId, workLogId: log.id };
   }
 
-  /** 같은 상품의 겹치지 않는 줄들을 적치한다. 교착하지 않게 줄 → 회차 → 재고 → 판매 옵션 → 선반을 먼저 다 잠근다. */
+  /**
+   * 같은 상품의 겹치지 않는 줄들을 적치한다. 교착하지 않게 줄 → 회차 → 재고 → 판매 옵션 → 선반을 먼저 다 잠근다.
+   * 같은 트랜잭션에서 이어서 옮길 상품과 선반은 `also` 로 함께 잠근다. 그 선반들은 다른 작업이 함께 쓰지 못한다.
+   */
   async putawayLines(
     inputs: readonly PutawayInput[],
     tx: DbTx,
+    also: { skuIds: string[]; locationIds: string[] } = { skuIds: [], locationIds: [] },
   ): Promise<{ skuId: string; warehouseId: string; workLogIds: string[] }> {
     const targets = inArray(
       wmsTables.inboundReceiptLines.id,
@@ -478,8 +819,16 @@ export class InboundReceiptKernel {
     }
     const warehouseId = this.requireSameWarehouse(receipts);
 
-    await acquireStockAvailabilityLocks(tx, [{ skuId, warehouseId }]);
-    await lockProductVariantsForSkus(tx, [skuId]);
+    const skuIds = [skuId, ...also.skuIds];
+    await acquireStockAvailabilityLocks(
+      tx,
+      skuIds.map((id) => ({ skuId: id, warehouseId })),
+    );
+    await lockProductVariantsForSkus(tx, skuIds);
+    if (also.locationIds.length > 0) {
+      await lockWorkLocations(tx, also.locationIds, 'no key update');
+    }
+
     await lockWorkLocations(tx, [
       ...lines.map((line) => this.requireOrigin(line)),
       ...inputs.map((input) => input.toLocationId),
@@ -491,6 +840,36 @@ export class InboundReceiptKernel {
     }
 
     return { skuId, warehouseId, workLogIds };
+  }
+
+  /** 적치할 자리에 있던 상품을 다른 선반으로 비킨다. 재고·판매 옵션·선반 잠금은 putawayLines 가 먼저 잡는다. */
+  async moveAside(input: MoveAsideInput, tx: DbTx): Promise<{ eventId: string | null }> {
+    const { skuId, warehouseId, fromLocationId, toLocationId, quantity } = input;
+    const to = (await lockWorkLocations(tx, [toLocationId])).get(toLocationId);
+
+    if (!to || to.warehouseId !== warehouseId || !to.isActive || to.isSystem) {
+      throw new BadRequestError('이 선반으로는 옮길 수 없어요. 선반을 다시 골라 주세요');
+    }
+
+    if ((await this.onHandAt({ skuId, warehouseId, locationId: fromLocationId }, tx)) !== quantity) {
+      throw new ConflictError('수량이 달라졌어요. 현재 수량을 확인하고 다시 해 주세요');
+    }
+
+    if (quantity === 0) return { eventId: null };
+
+    return this.command.moveInternal(
+      {
+        skuId,
+        warehouseId,
+        fromLocationId,
+        toLocationId,
+        quantity,
+        journalId: input.journalId,
+        idempotencyKey: input.eventKey,
+        requireNewEvent: true,
+      },
+      tx,
+    );
   }
 
   private assertAllFound(rows: readonly unknown[], inputs: readonly PutawayInput[]): void {
@@ -570,18 +949,98 @@ export class InboundReceiptKernel {
     return { skuId: line.skuId, warehouseId: log.warehouseId };
   }
 
+  /** 한 번에 한 적치들과 그때 비킨 상품들을 함께 되돌린다. 묶음 적치와 같은 순서로 입고 줄부터 모두 잠근다. */
+  async undoPutaways(
+    input: { workLogIds: readonly string[]; movedEventIds: readonly string[]; actorId?: string },
+    tx: DbTx,
+  ): Promise<void> {
+    const logs = wmsTables.inboundWorkLogs;
+    const lines = wmsTables.inboundReceiptLines;
+    await tx
+      .select({ id: lines.id })
+      .from(lines)
+      .where(
+        inArray(
+          lines.id,
+          tx
+            .select({ id: sql<string>`${logs.lineId}` })
+            .from(logs)
+            .where(inArray(logs.id, [...input.workLogIds])),
+        ),
+      )
+      .orderBy(asc(lines.id))
+      .for('update');
+
+    const events = wmsTables.stockEvents;
+    const moved = await tx
+      .select({ skuId: events.skuId, warehouseId: events.toWarehouseId })
+      .from(events)
+      .where(inArray(events.id, [...input.movedEventIds]));
+    const put = await tx
+      .select({ skuId: logs.skuId, warehouseId: logs.warehouseId })
+      .from(logs)
+      .where(inArray(logs.id, [...input.workLogIds]));
+    const pairs = [...moved, ...put].flatMap(({ skuId, warehouseId }) =>
+      skuId && warehouseId ? [{ skuId, warehouseId }] : [],
+    );
+    await acquireStockAvailabilityLocks(tx, pairs);
+    await lockProductVariantsForSkus(
+      tx,
+      pairs.map((pair) => pair.skuId),
+    );
+
+    for (const workLogId of input.workLogIds) {
+      await this.cancelPutaway({ workLogId, actorId: input.actorId }, tx);
+    }
+
+    for (const eventId of input.movedEventIds) {
+      await this.undoMoveAside(eventId, tx);
+    }
+  }
+
+  private async undoMoveAside(eventId: string, tx: DbTx): Promise<void> {
+    const events = wmsTables.stockEvents;
+    const [moved] = await tx
+      .select({
+        skuId: events.skuId,
+        warehouseId: events.toWarehouseId,
+        locationId: events.toLocationId,
+        quantity: events.quantity,
+      })
+      .from(events)
+      .where(eq(events.id, eventId))
+      .for('update');
+
+    if (!moved?.warehouseId || !moved.locationId) {
+      throw new NotFoundError(`옮긴 기록을 찾을 수 없어요: ${eventId}`);
+    }
+
+    const { skuId, warehouseId, locationId, quantity } = moved;
+    const [reversal] = await tx
+      .select({ id: events.id })
+      .from(events)
+      .where(eq(events.reversalOfEventId, eventId))
+      .limit(1);
+
+    if (reversal) {
+      throw new ConflictError('함께 옮긴 상품을 이미 따로 취소해서 되돌릴 수 없어요');
+    }
+
+    if ((await this.onHandAt({ skuId, warehouseId, locationId }, tx)) < quantity) {
+      throw new ConflictError('옮긴 상품을 이미 출고했거나 다시 옮겨서 되돌릴 수 없어요');
+    }
+
+    await this.eventStore.reverseEvent(eventId, 'PUTAWAY_CANCEL', tx);
+  }
+
   /** 회송 — 원위치 잔량에서 차감(ADJUST_DOWN). 발주 정산은 바꾸지 않는다(스펙 §3.3). */
   async returnLine(input: ReturnLineInput, tx: DbTx): Promise<void> {
     const line = await this.lockLine(input.receiptLineId, tx);
     const receipt = await this.loadReceipt(line.receiptId, tx);
+    this.assertExpectedWarehouse(receipt, input.expectedWarehouseId);
     const originLocationId = this.requireOrigin(line);
 
-    // 선행 제약: 적치가 존재하면 회송 불가 (원위치로 모두 되돌린 후 처리)
-    if ((line.putawayFromOriginQty ?? 0) > 0) {
-      throw new BadRequestException('cannot return: putaway exists; move all back to origin first');
-    }
-    const originAvailable = line.quantity - line.putawayFromOriginQty - line.returnedQty - line.canceledQty;
-    if (input.quantity <= 0 || input.quantity > originAvailable) {
+    if (input.quantity <= 0 || input.quantity > this.remainingAtOrigin(line)) {
       throw new BadRequestException('quantity exceeds origin available');
     }
 
@@ -619,9 +1078,11 @@ export class InboundReceiptKernel {
         occurredAt: new Date(),
         reason: 'RETURN',
         idempotencyKey: input.eventKey,
+        requireNewEvent: true,
       },
       tx,
     );
+    if (!event) throw new Error(`return event was not created for receipt line ${line.id}`);
 
     await tx.insert(wmsTables.inboundWorkLogs).values({
       type: 'RETURN',
@@ -632,7 +1093,7 @@ export class InboundReceiptKernel {
       fromLocationId: originLocationId,
       quantity: input.quantity,
       reason: input.reason,
-      eventId: event?.id ?? null,
+      eventId: event.id,
     });
   }
 

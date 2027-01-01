@@ -9,6 +9,7 @@ import { InvoiceBillingManager } from './invoice-billing.manager';
 import { BillingOutcomeHandler } from './billing-outcome.handler';
 import { InvoiceOutcomeHandler } from './invoice-outcome.handler';
 import { PaymentClientService } from './payment-client.service';
+import { PlanNotFoundError } from '../plan/plan-not-found.error';
 
 /** 결과 이벤트를 이 시간(분) 넘게 못 받은 진행 중 청구는 reconcile 대상으로 본다. */
 const RECONCILE_THRESHOLD_MINUTES = 30;
@@ -205,7 +206,9 @@ export class RecurringBillingService {
         break;
       default:
         // DRAFT/OPEN/MANDATE_PENDING/ATTEMPTING/PAST_DUE — 아직 진행 중, 다음 주기 재확인
-        this.logger.log(`[invoice-reconcile] 진행 중 상태 유지(대기): contractId=${contractId}, status=${invoice.status}`);
+        this.logger.log(
+          `[invoice-reconcile] 진행 중 상태 유지(대기): contractId=${contractId}, status=${invoice.status}`,
+        );
     }
     return invoice.status;
   }
@@ -279,7 +282,7 @@ export class RecurringBillingService {
           errorCode = 'PAYMENT_INTENT_ERROR';
         } else if (error.message.includes('No active payment profile')) {
           errorCode = 'NO_PAYMENT_PROFILE';
-        } else if (error.message.includes('Plan not found')) {
+        } else if (error instanceof PlanNotFoundError) {
           errorCode = 'PLAN_NOT_FOUND';
         } else if (error.message.includes('Plan is not active')) {
           errorCode = 'PLAN_NOT_ACTIVE';

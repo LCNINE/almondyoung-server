@@ -1,169 +1,243 @@
 'use client';
 
 import { useState } from 'react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { useCustomerReturns } from '@/lib/services/customer-returns';
-import type { CustomerReturnBucket } from '@/lib/types/dto/customer-returns';
+import { Can } from '@/components/auth/can';
 import {
-  RETURN_ATTENTION_LABELS,
-  kindLabel,
-  RETURN_REASON_LABELS,
-  statusLabel,
-} from '../../customer-return-labels';
-import { formatKstDate } from '../format';
+  useCustomerReturns,
+  useRecordCustomerReturnArrival,
+  useRecordCustomerReturnInspection,
+} from '@/lib/services/customer-returns';
+import type { CustomerReturnListItem } from '@/lib/types/dto/customer-returns';
+import { cn } from '@/lib/utils/ui';
+import { canReceive } from '../../receive-form';
+import {
+  conditionQuery,
+  type ReturnListConditions,
+} from '../../return-list-conditions';
 import { CustomerReturnSheet } from '../customer-return-sheet';
+import { ReceiveDialog } from '../receive-dialog';
+import type { ReceiveTarget } from '../receive-dialog/use-receive-returns';
+import { TABLE, TOOL_BUTTON } from '../screen-styles';
+import { ReturnRow } from './return-row';
+import { SearchForm } from './search-form';
 
 const PAGE_SIZE = 20;
 
+const COLUMNS = [
+  { label: '종류', width: 'w-[5%]' },
+  { label: '주문번호', width: 'w-[11%]' },
+  { label: '고객', width: 'w-[7%]' },
+  { label: '상품명 · 옵션', width: 'w-[25%]' },
+  { label: '회수수량', width: 'w-[6%]' },
+  { label: '사유', width: 'w-[10%]' },
+  { label: '회수 송장', width: 'w-[10%]' },
+  { label: '요청일', width: 'w-[8%]' },
+  { label: '상태', width: 'w-[8%]' },
+  { label: '입고처리', width: 'w-[7%]' },
+];
+
+const toTarget = (row: CustomerReturnListItem): ReceiveTarget => ({
+  id: row.id,
+  orderNo: row.orderNo,
+  customerName: row.customerName,
+  kind: row.kind,
+});
+
 interface Props {
-  bucket: CustomerReturnBucket;
-  q: string;
-  onBucketChange: (bucket: CustomerReturnBucket) => void;
-  onSearch: (q: string) => void;
+  conditions: ReturnListConditions;
+  onSearch: (conditions: ReturnListConditions) => void;
 }
 
-export function CustomerReturnsTable({ bucket, q, onBucketChange, onSearch }: Props) {
+export function CustomerReturnsTable({ conditions, onSearch }: Props) {
+  const conditionKey = JSON.stringify(conditions);
+  const [shownKey, setShownKey] = useState(conditionKey);
   const [page, setPage] = useState(1);
-  const [draft, setDraft] = useState(q);
-  const [selected, setSelected] = useState<{ id: string; customerName: string | null } | null>(null);
+  const [pickedIds, setPickedIds] = useState<string[]>([]);
+  const [selected, setSelected] = useState<CustomerReturnListItem | null>(null);
+  const [receiving, setReceiving] = useState<ReceiveTarget[] | null>(null);
 
-  const query = { bucket, q, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE };
-  const { data, isLoading, isError } = useCustomerReturns(query);
+  const { data, isLoading, isError, isPlaceholderData, refetch } =
+    useCustomerReturns({
+      ...conditionQuery(conditions),
+      limit: PAGE_SIZE,
+      offset: (page - 1) * PAGE_SIZE,
+    });
 
-  const items = data?.items ?? [];
-  const attentionCount = data?.attentionCount ?? 0;
-  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
+  const rows = data?.items;
+  const [shownRows, setShownRows] = useState(rows);
+  const total = data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const receivable = (rows ?? []).filter((row) => canReceive(row.status));
+  const picked = receivable.filter((row) => pickedIds.includes(row.id));
 
-  const changeBucket = (next: CustomerReturnBucket) => {
+  if (shownKey !== conditionKey) {
+    setShownKey(conditionKey);
     setPage(1);
-    onBucketChange(next);
-  };
-  const submitSearch = () => {
+    setPickedIds([]);
+  } else if (data && !isPlaceholderData && page > totalPages) {
+    setPage(totalPages);
+  }
+
+  if (shownRows !== rows) {
+    setShownRows(rows);
+    setPickedIds(picked.map((row) => row.id));
+  }
+
+  const search = (next: ReturnListConditions) => {
     setPage(1);
-    onSearch(draft.trim());
+    setPickedIds([]);
+
+    if (JSON.stringify(next) === conditionKey) {
+      void refetch();
+    } else {
+      onSearch(next);
+    }
   };
 
-  const buckets: Array<{ value: CustomerReturnBucket; label: string }> = [
-    { value: 'open', label: '진행 중' },
-    { value: 'attention', label: attentionCount > 0 ? `확인 필요(${attentionCount})` : '확인 필요' },
-    { value: 'closed', label: '끝남' },
-  ];
+  const movePage = (next: number) => {
+    setPage(next);
+    setPickedIds([]);
+  };
+
+  const unpick = (id: string) =>
+    setPickedIds((current) => current.filter((pickedId) => pickedId !== id));
+
+  const toggle = (id: string) =>
+    setPickedIds(
+      pickedIds.includes(id)
+        ? pickedIds.filter((pickedId) => pickedId !== id)
+        : [...pickedIds, id]
+    );
+
+  const allPicked =
+    receivable.length > 0 && picked.length === receivable.length;
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex gap-1">
-          {buckets.map((b) => (
-            <Button
-              key={b.value}
-              size="sm"
-              variant={bucket === b.value ? 'default' : 'outline'}
-              onClick={() => changeBucket(b.value)}
-            >
-              {b.label}
-            </Button>
-          ))}
-        </div>
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submitSearch();
-          }}
+    <div className="px-3 pb-6 text-[13px] text-[#222]">
+      <SearchForm
+        applied={conditions}
+        attentionCount={data?.attentionCount ?? 0}
+        onSearch={search}
+      />
+
+      <div className="mb-2 flex min-h-7 items-center justify-between gap-2">
+        <span>
+          총 <b>{total}</b>건
+        </span>
+        <Can
+          run={[
+            useRecordCustomerReturnArrival,
+            useRecordCustomerReturnInspection,
+          ]}
         >
-          <Input
-            className="w-[240px]"
-            value={draft}
-            maxLength={64}
-            placeholder="주문번호 · 고객명"
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <Button type="submit" size="sm" variant="outline">
-            검색
-          </Button>
-        </form>
+          <button
+            type="button"
+            className={TOOL_BUTTON}
+            disabled={isPlaceholderData || picked.length === 0}
+            onClick={() => setReceiving(picked.map(toTarget))}
+          >
+            선택 입고처리{picked.length > 0 && ` ${picked.length}건`}
+          </button>
+        </Can>
       </div>
 
       {isError ? (
-        <p className="text-sm text-red-600">반품·교환 목록을 불러오지 못했습니다.</p>
+        <p role="alert" className="py-6 text-center text-[#a94442]">
+          반품·교환 목록을 불러오지 못했어요.{' '}
+          <button
+            type="button"
+            className={TOOL_BUTTON}
+            onClick={() => void refetch()}
+          >
+            다시 불러오기
+          </button>
+        </p>
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>주문번호</TableHead>
-              <TableHead>종류</TableHead>
-              <TableHead>고객</TableHead>
-              <TableHead>품목</TableHead>
-              <TableHead>사유</TableHead>
-              <TableHead>상태</TableHead>
-              <TableHead>요청일</TableHead>
-              <TableHead>처리 기한</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading ? (
-              <TableRow>
-                <TableCell colSpan={8} className="text-center text-muted-foreground">
-                  불러오는 중
-                </TableCell>
-              </TableRow>
-            ) : items.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={8} className="text-center text-muted-foreground">
-                  반품·교환이 없습니다.
-                </TableCell>
-              </TableRow>
-            ) : (
-              items.map((r) => (
-                <TableRow key={r.id} className="cursor-pointer" onClick={() => setSelected({ id: r.id, customerName: r.customerName })}>
-                  <TableCell>{r.orderNo}</TableCell>
-                  <TableCell>{kindLabel(r.kind)}</TableCell>
-                  <TableCell>{r.customerName ?? '-'}</TableCell>
-                  <TableCell>
-                    {r.productSummary} · {r.quantity}개
-                  </TableCell>
-                  <TableCell>{RETURN_REASON_LABELS[r.reason as keyof typeof RETURN_REASON_LABELS] ?? r.reason}</TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap items-center gap-1">
-                      <span>{statusLabel(r.kind, r.status)}</span>
-                      {r.attention.map((a) => (
-                        <Badge key={a} variant="destructive">
-                          {RETURN_ATTENTION_LABELS[a]}
-                        </Badge>
-                      ))}
-                    </div>
-                  </TableCell>
-                  <TableCell>{formatKstDate(r.requestedAt)}</TableCell>
-                  <TableCell
-                    className={
-                      r.attention.includes('refund_overdue') || r.attention.includes('exchange_overdue')
-                        ? 'font-medium text-red-600'
-                        : undefined
-                    }
+        <div
+          className={cn('overflow-x-auto', isPlaceholderData && 'opacity-60')}
+          aria-busy={isLoading || isPlaceholderData}
+        >
+          <table className={cn(TABLE, 'min-w-[1080px]')}>
+            <thead>
+              <tr>
+                <th scope="col" className="w-[3%]">
+                  <Can
+                    run={[
+                      useRecordCustomerReturnArrival,
+                      useRecordCustomerReturnInspection,
+                    ]}
                   >
-                    {r.arrivedAt ? formatKstDate(r.refundDueAt) : '-'}
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+                    <input
+                      type="checkbox"
+                      aria-label="모두 선택"
+                      className="size-3.5 align-middle accent-[#0b6ff0]"
+                      checked={allPicked}
+                      disabled={isPlaceholderData || receivable.length === 0}
+                      onChange={() =>
+                        setPickedIds(
+                          allPicked ? [] : receivable.map((row) => row.id)
+                        )
+                      }
+                    />
+                  </Can>
+                </th>
+                {COLUMNS.map(({ label, width }) => (
+                  <th key={label} scope="col" className={width}>
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows?.map((row) => (
+                <ReturnRow
+                  key={row.id}
+                  row={row}
+                  picked={pickedIds.includes(row.id)}
+                  disabled={isPlaceholderData}
+                  onToggle={() => toggle(row.id)}
+                  onReceive={() => setReceiving([toTarget(row)])}
+                  onOpen={() => setSelected(row)}
+                />
+              ))}
+            </tbody>
+          </table>
+          {rows?.length !== 0 ? null : (
+            <p className="border-b border-[#d4d4d4] py-[50px] text-center text-[15px] text-[#6b6b6b]">
+              {conditions.bucket === 'receiving'
+                ? '입고할 반품이 없어요'
+                : '조건에 맞는 반품·교환이 없어요'}
+            </p>
+          )}
+          {isLoading && (
+            <p className="border-b border-[#d4d4d4] py-[50px] text-center text-[#6b6b6b]">
+              불러오는 중이에요
+            </p>
+          )}
+        </div>
       )}
 
       {totalPages > 1 && (
-        <div className="flex justify-center gap-2 text-sm">
-          <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+        <div className="mt-3 flex items-center justify-center gap-2">
+          <button
+            type="button"
+            className={TOOL_BUTTON}
+            disabled={page <= 1}
+            onClick={() => movePage(page - 1)}
+          >
             이전
-          </Button>
-          <span className="self-center">
+          </button>
+          <span>
             {page} / {totalPages}
           </span>
-          <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
+          <button
+            type="button"
+            className={TOOL_BUTTON}
+            disabled={page >= totalPages}
+            onClick={() => movePage(page + 1)}
+          >
             다음
-          </Button>
+          </button>
         </div>
       )}
 
@@ -172,6 +246,13 @@ export function CustomerReturnsTable({ bucket, q, onBucketChange, onSearch }: Pr
         customerName={selected?.customerName ?? null}
         onClose={() => setSelected(null)}
       />
+      {receiving && (
+        <ReceiveDialog
+          targets={receiving}
+          onReceived={unpick}
+          onClose={() => setReceiving(null)}
+        />
+      )}
     </div>
   );
 }

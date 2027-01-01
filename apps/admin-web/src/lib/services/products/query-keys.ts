@@ -37,8 +37,9 @@ export const productQueryKeys = {
   master: (id: string) => [...productQueryKeys.masters, id] as const,
   masterPricePreview: (id: string) =>
     [...productQueryKeys.master(id), 'price-preview'] as const,
+  myDraftsLists: ['product-versions', 'my-drafts'] as const,
   myDrafts: (query: Record<string, any>) =>
-    ['product-versions', 'my-drafts', query] as const,
+    [...productQueryKeys.myDraftsLists, query] as const,
 
   // 제품 변형 관련
   variants: ['variants'] as const,
@@ -117,6 +118,8 @@ export const productQueryKeys = {
   topNotices: ['top-notices'] as const,
   topNoticesList: <T extends object>(query: T) =>
     [...productQueryKeys.topNotices, 'list', query] as const,
+
+  seasonThemes: ['season-themes'] as const,
 
   // 태그 그룹 관련
   tagGroups: ['tag-groups'] as const,

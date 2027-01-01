@@ -209,14 +209,10 @@
     "amountMinusWon": "-{amount} KRW",
     "couponLabel": "Coupon",
     "notApplicable": "Conditions not met",
-    "available": "Available",
-    "availableCount": "Available ({count})",
     "percentDiscount": "{value}% off",
     "amountDiscount": "{amount} KRW off",
     "applying": "Applying coupon...",
     "noCoupons": "No coupons available",
-    "selectPlaceholder": "Select a coupon ({count})",
-    "removeAria": "Remove coupon",
     "membershipDiscount": "Membership discount",
     "couponDiscount": "Coupon discount",
     "directInput": {
@@ -256,6 +252,12 @@
       "claimAndApplyFailed": "Failed to claim the coupon. Please try again later.",
       "claimSuccessApplyFailed": "Coupon claimed, but it could not be applied to the current cart. Check your coupons page to use it."
     },
+    "minOrder": "orders of {amount} KRW or more",
+    "minOrderRemaining": "{amount} KRW to go to reach {minimum} KRW",
+    "noCondition": "No minimum order",
+    "usableCount": "{count} usable",
+    "showAll": "View all coupons ({count})",
+    "selectTitle": "Select a coupon",
     "maxCap": "up to {amount} KRW",
     "quantityDiscount": "Quantity discount"
   },
@@ -304,6 +306,7 @@
       "enterEntrancePw": "Please enter the building entrance code.",
       "noItems": "There are no items to pay for. Go back to the cart and select items.",
       "paymentInitFailed": "We couldn't start your payment. Please try again in a moment.",
+      "alreadyOrdered": "This order has already been placed. Check your order history for the deposit account and order status.",
       "unknownError": "An unknown error occurred",
       "enterCustomMemo": "Please enter your delivery instructions."
     },

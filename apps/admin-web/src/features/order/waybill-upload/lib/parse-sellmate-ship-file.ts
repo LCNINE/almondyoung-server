@@ -1,14 +1,18 @@
 // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
 import * as XLSX from 'xlsx';
-import type { SellmateWaybillRow } from '@/lib/api/domains/orders/sellmate-waybills.client';
+import type {
+  SellmateWaybillRow,
+  SellmateWaybillRowItem,
+} from '@/lib/api/domains/orders/sellmate-waybills.client';
 
 const NOT_SHIP_FILE = '셀메이트 발송파일이 아닙니다';
+const OPTION_HEADERS = ['상품옵션', '상품옵션2', '상품옵션3'];
 
 export type ParsedShipFile =
   | { ok: true; rows: SellmateWaybillRow[] }
   | { ok: false; message: string };
 
-/** 셀메이트 4-4 «선택 웹 수동발송» 엑셀. 줄은 상품 단위라 (주문번호, 송장번호)로 묶어 첫 줄만 남긴다. */
+/** 셀메이트 4-4 «선택 웹 수동발송» 엑셀. 줄은 상품 단위라 (주문번호, 송장번호)로 묶고 상품은 items 에 모은다. */
 export function parseSellmateShipFile(buf: ArrayBuffer): ParsedShipFile {
   let table: unknown[][];
 
@@ -33,7 +37,27 @@ export function parseSellmateShipFile(buf: ArrayBuffer): ParsedShipFile {
   if (orderCol < 0 || trackingCol < 0 || carrierCol < 0)
     return { ok: false, message: NOT_SHIP_FILE };
 
-  const seen = new Set<string>();
+  const nameCol = header.indexOf('판매처상품명');
+  const quantityCol = header.indexOf('수량');
+  const optionCols = OPTION_HEADERS.map((name) => header.indexOf(name)).filter(
+    (col) => col >= 0
+  );
+
+  const readItem = (cells: unknown[]): SellmateWaybillRowItem | null => {
+    const productName = cellText(cells[nameCol]);
+    const quantity = Number(cellText(cells[quantityCol]) || NaN);
+    if (!productName || !Number.isInteger(quantity) || quantity < 1)
+      return null;
+
+    const option = optionCols
+      .map((col) => cellText(cells[col]))
+      .filter(Boolean)
+      .join(' / ');
+
+    return { productName, option, quantity };
+  };
+
+  const byWaybill = new Map<string, SellmateWaybillRow>();
   const rows: SellmateWaybillRow[] = [];
 
   table.slice(1).forEach((cells, index) => {
@@ -43,10 +67,24 @@ export function parseSellmateShipFile(buf: ArrayBuffer): ParsedShipFile {
     if (!orderNo && !trackingNo) return;
 
     const key = `${orderNo}\u0000${trackingNo}`;
-    if (seen.has(key)) return;
+    const item = readItem(cells);
+    const first = byWaybill.get(key);
 
-    seen.add(key);
-    rows.push({ line: index + 2, orderNo, carrier, trackingNo });
+    if (first) {
+      // 상품 한 줄이라도 못 읽으면 담긴 상품을 다 안다고 할 수 없다
+      first.items = first.items && item ? [...first.items, item] : undefined;
+      return;
+    }
+
+    const row: SellmateWaybillRow = {
+      line: index + 2,
+      orderNo,
+      carrier,
+      trackingNo,
+      items: item ? [item] : undefined,
+    };
+    byWaybill.set(key, row);
+    rows.push(row);
   });
 
   return { ok: true, rows };

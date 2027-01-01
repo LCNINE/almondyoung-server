@@ -1,4 +1,8 @@
-import { WarehouseActor, warehouseOperationContext } from '../../core/services/warehouse-operation-contract';
+import {
+  WarehouseActor,
+  warehouseActorId,
+  warehouseOperationContext,
+} from '../../core/services/warehouse-operation-contract';
 import { Controller, Post, Body, Get, Query, Param, BadRequestException, Headers } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
@@ -7,6 +11,7 @@ import { InboundService } from '../services/inbound.service';
 import { InboundReceiptStateReader } from '../services/inbound-receipt-state.reader';
 import { ReceiptLineState } from '../dto/inbound-receipt-state.dto';
 import { InboundPutawayReader } from '../services/inbound-putaway.reader';
+import { UUID_PATTERN } from '../../stock-projection/dto/stock-summary-by-group.dto';
 import {
   SimpleInboundDto,
   IndividualInboundDto,
@@ -16,6 +21,8 @@ import {
   ReturnInboundDto,
   CancelInboundDto,
   CancelPutawayDto,
+  UndoPutawayDto,
+  UndoPutawayResponseDto,
   UpdateInboundLineMemoDto,
   PutawayResponseDto,
 } from '../dto/simple-inbound.dto';
@@ -110,7 +117,7 @@ export class InboundController {
     @Query('warehouseId') warehouseId?: string,
   ): Promise<ReceiptLineState> {
     if (typeof lineId !== 'string' || !isUUID(lineId)) throw new BadRequestException('lineId must be a UUID');
-    if (typeof warehouseId !== 'string' || !isUUID(warehouseId))
+    if (typeof warehouseId !== 'string' || !UUID_PATTERN.test(warehouseId))
       throw new BadRequestException('warehouseId must be a UUID');
     // The reader compares the actual receipt warehouse, including canceled/voided lines.
     return this.receiptStateReader.getLineState({ lineId, warehouseId });
@@ -173,6 +180,8 @@ export class InboundController {
   @ApiQuery({ name: 'endDate', required: false })
   @ApiQuery({ name: 'limit', required: false })
   @ApiQuery({ name: 'offset', required: false })
+  @ApiQuery({ name: 'receiptId', required: false, description: '입고 회차 UUID' })
+  @ApiResponse({ status: 400, description: 'receiptId 가 UUID 가 아님' })
   @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
   async listInboundWorkLogs(
     @Query('warehouseId') warehouseId?: string,
@@ -183,8 +192,14 @@ export class InboundController {
     @Query('endDate') endDate?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
+    @Query('receiptId') receiptId?: string,
   ) {
+    if (receiptId !== undefined && (typeof receiptId !== 'string' || !isUUID(receiptId))) {
+      throw new BadRequestException('receiptId must be a UUID');
+    }
+
     return this.inboundService.listInboundWorkLogs({
+      receiptId,
       warehouseId,
       skuId,
       type,
@@ -321,8 +336,25 @@ export class InboundController {
     @User() user?: WarehouseActor,
     @Headers('idempotency-key') headerKey?: string,
   ) {
-    const actorId = warehouseOperationContext(dto, user, headerKey);
+    const actorId = warehouseOperationContext(dto, user, headerKey) ?? warehouseActorId(user);
     return this.inboundService.cancelPutaway(dto, undefined, actorId);
+  }
+
+  @RequirePermission('inventory.stock.operate')
+  @Post('putaway/undo')
+  @ApiOperation({ summary: '묶음 적치 되돌리기: 적치와 함께 옮긴 상품·바꾼 정해진 선반까지 한 번에 되돌린다' })
+  @ApiResponse({ status: 201, type: UndoPutawayResponseDto })
+  @ApiResponse({ status: 400, description: '오늘 적치가 아님' })
+  @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
+  @ApiResponse({ status: 404, description: '되돌릴 적치를 찾을 수 없음' })
+  @ApiResponse({ status: 409, description: '이미 취소함 · 선반 잔량 부족' })
+  async undoPutaway(
+    @Body() dto: UndoPutawayDto,
+    @User() user?: WarehouseActor,
+    @Headers('idempotency-key') headerKey?: string,
+  ): Promise<UndoPutawayResponseDto> {
+    const actorId = warehouseOperationContext(dto, user, headerKey) ?? warehouseActorId(user);
+    return this.inboundService.undoPutaway(dto, undefined, actorId);
   }
 
   @RequirePermission('inventory.stock.read')
@@ -360,7 +392,7 @@ export class InboundController {
     @User() user?: WarehouseActor,
     @Headers('idempotency-key') headerKey?: string,
   ) {
-    const actorId = warehouseOperationContext(dto, user, headerKey);
+    const actorId = warehouseOperationContext(dto, user, headerKey) ?? warehouseActorId(user);
     return this.inboundService.cancelInbound(dto, undefined, actorId);
   }
 }

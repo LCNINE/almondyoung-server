@@ -1,7 +1,9 @@
+import { LockWait } from '../../../platform/database/lock-wait';
 import { createModel3dProjectionStub } from './__fixtures__/model3d-projection.stub';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { productVariants } from '../../catalog/schema/catalog.schema';
+import { productMasterVariants, productVariants } from '../../catalog/schema/catalog.schema';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
+import { VariantAlreadyLiveError } from '../product-matching.errors';
 import { ProductSkuMappingService } from './product-sku-mapping.service';
 
 function createThenableResult<T>(result: T[]) {
@@ -55,13 +57,14 @@ function createService(
   productSellableQuantity: any,
   fulfillmentBacklog?: any,
   linkResolver: any = makeLinkResolver(),
+  projection = createModel3dProjectionStub(),
 ) {
   return new ProductSkuMappingService(
     dbService,
     productSellableQuantity,
     fulfillmentBacklog ?? { wakeBacklogsWaitingForVariant: jest.fn() },
     linkResolver,
-    createModel3dProjectionStub(),
+    projection,
   );
 }
 
@@ -654,6 +657,7 @@ describe('ProductSkuMappingService', () => {
     expect(linkResolver.resolve).toHaveBeenCalledWith(
       [{ skuId: existingSku, quantity: 2 }, { newSku: { name: 'S / 검정' } }],
       tx,
+      { wait: expect.any(LockWait) },
     );
 
     // 리졸버가 돌려준 매핑이 그대로 링크로 들어간다
@@ -1042,5 +1046,157 @@ describe('ProductSkuMappingService', () => {
     expect(salesPolicyWrite?.conflictSet).toMatchObject({
       availabilityOverride: null,
     });
+  });
+});
+
+describe('ProductSkuMappingService.upsertMany', () => {
+  const variantId = '11111111-1111-4111-8111-111111111111';
+
+  function setup({
+    live = false,
+    matching = null,
+    policy = null,
+  }: {
+    live?: boolean;
+    matching?: { id: string } | null;
+    policy?: { preStockSellable: boolean; alwaysSellableZeroStock: boolean } | null;
+  } = {}) {
+    const steps: string[] = [];
+    const inserts: Array<{ table: unknown; values: unknown }> = [];
+    const rows = new Map<unknown, unknown[]>([
+      [productVariants, [{ id: variantId }]],
+      [productMasterVariants, live ? [{ variantId }] : []],
+    ]);
+    const tx = {
+      execute: jest.fn(async () => {
+        steps.push('variant');
+
+        return [];
+      }),
+      query: {
+        productMatchings: { findFirst: jest.fn(async () => matching) },
+        productVariantSkuLinks: { findMany: jest.fn(async () => []) },
+        salesVariantPolicies: { findFirst: jest.fn(async () => policy) },
+      },
+      selectDistinct: jest.fn(() => ({
+        from: () => ({ where: async () => [{ variantId, masterId: 'm-1' }] }),
+      })),
+      select: jest.fn(() => {
+        let selected: unknown;
+        const query = {
+          from: (table: unknown) => {
+            selected = table;
+
+            if (table === productMasterVariants) {
+              steps.push('live check');
+            }
+
+            return query;
+          },
+          innerJoin: () => query,
+          where: () => createThenableResult(rows.get(selected) ?? []),
+        };
+
+        return query;
+      }),
+      update: jest.fn(() => ({ set: () => ({ where: async () => [] }) })),
+      insert: jest.fn((table: unknown) => ({
+        values: (values: unknown) => {
+          inserts.push({ table, values });
+
+          return { returning: async () => [{ id: 'matching-1' }], onConflictDoUpdate: async () => undefined };
+        },
+      })),
+    };
+    const projection = createModel3dProjectionStub();
+    const linkResolver = { ...makeLinkResolver(), reserveNewSkuNames: jest.fn(async () => undefined) };
+    const sellable = { recalculateAndPublishForVariants: jest.fn(async () => undefined) };
+    const dbService = { run: jest.fn((fn, txArg) => fn(txArg ?? tx)) };
+    const service = createService(dbService, sellable, undefined, linkResolver, projection);
+
+    jest.spyOn(projection, 'lockVariantTargets').mockImplementation(async () => {
+      steps.push('master');
+
+      return [];
+    });
+    jest.spyOn(service, 'getVariantMatchingBatch').mockResolvedValue({ data: [] });
+
+    return { service, steps, inserts, linkResolver, sellable };
+  }
+
+  it('refuses an expectNotLive variant that is on sale and writes nothing', async () => {
+    const { service, inserts, linkResolver, sellable } = setup({ live: true });
+    const attempt = service.upsertMany({ items: [{ variantId, links: [{ skuId: 'sku-1' }], expectNotLive: true }] });
+
+    await expect(attempt).rejects.toBeInstanceOf(VariantAlreadyLiveError);
+    expect(new VariantAlreadyLiveError().getErrorCode()).toBe('VARIANT_ALREADY_LIVE');
+    expect(new VariantAlreadyLiveError().getHttpStatus()).toBe(409);
+    expect(inserts).toEqual([]);
+    expect(linkResolver.reserveNewSkuNames).not.toHaveBeenCalled();
+    expect(sellable.recalculateAndPublishForVariants).not.toHaveBeenCalled();
+  });
+
+  it('checks whether the variant is on sale only after the master lock', async () => {
+    const { service, steps } = setup();
+
+    await service.upsertMany({ items: [{ variantId, links: [{ skuId: 'sku-1' }], expectNotLive: true }] });
+
+    expect(steps).toEqual(['master', 'variant', 'live check']);
+  });
+
+  it('still saves a variant on sale without expectNotLive', async () => {
+    const { service, inserts, steps } = setup({ live: true });
+
+    await service.upsertMany({ items: [{ variantId, links: [{ skuId: 'sku-1' }] }] });
+
+    expect(steps).not.toContain('live check');
+    expect(inserts.map((entry) => entry.table)).toContain(wmsTables.productVariantSkuLinks);
+  });
+
+  it('creates an empty pending matching for keepUnlinked', async () => {
+    const { service, inserts } = setup();
+
+    await service.upsertMany({
+      items: [{ variantId, masterId: 'M-1', links: [], keepUnlinked: true, policy: { preStockSellable: false } }],
+    });
+
+    expect(inserts.find((entry) => entry.table === wmsTables.productMatchings)?.values).toMatchObject({
+      variantId,
+      masterId: 'm-1',
+      status: 'pending',
+      strategy: null,
+      isResolved: false,
+      preStockSellable: false,
+      alwaysSellableZeroStock: false,
+    });
+    expect(inserts.find((entry) => entry.table === wmsTables.salesVariantPolicies)?.values).toMatchObject({
+      preStockSellable: false,
+    });
+  });
+
+  it('takes omitted sale flags of a kept unlinked variant from its sales policy', async () => {
+    const flags = { preStockSellable: false, alwaysSellableZeroStock: true };
+    const { service, inserts } = setup({ policy: flags });
+
+    await service.upsertMany({
+      items: [{ variantId, links: [], keepUnlinked: true, policy: { discontinuing: true } }],
+    });
+
+    expect(inserts.find((entry) => entry.table === wmsTables.productMatchings)?.values).toMatchObject(flags);
+    expect(inserts.find((entry) => entry.table === wmsTables.salesVariantPolicies)?.values).toMatchObject({
+      ...flags,
+      discontinuing: true,
+    });
+  });
+
+  it.each([
+    ['without keepUnlinked', { keepUnlinked: undefined, matching: null }],
+    ['when a matching already exists', { keepUnlinked: true, matching: { id: 'matching-1' } }],
+  ])('creates no matching for empty links %s', async (_name, { keepUnlinked, matching }) => {
+    const { service, inserts } = setup({ matching });
+
+    await service.upsertMany({ items: [{ variantId, links: [], keepUnlinked, policy: { preStockSellable: true } }] });
+
+    expect(inserts.map((entry) => entry.table)).toEqual([wmsTables.salesVariantPolicies]);
   });
 });

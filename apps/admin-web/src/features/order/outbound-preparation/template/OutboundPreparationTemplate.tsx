@@ -71,6 +71,7 @@ import {
   PREPARATION_CHANNELS,
   PREPARATION_PERIODS,
   type PreparationSearchForm,
+  searchedHistoryHref,
   searchProblem,
   toPreparationSearch,
   withoutStart,
@@ -80,6 +81,7 @@ import {
   ChannelCountsTable,
   DateCountsTable,
 } from '../components/count-tables';
+import { SearchResultLine } from '../components/search-result-line';
 import { cn } from '@/lib/utils/ui';
 import { isUnfilteredPreparation } from '@/lib/services/orders/query-keys';
 import {
@@ -277,6 +279,9 @@ function PreparationWarehouse({
   const bucket = summary.data?.buckets.find(
     (entry) => entry.bucket === activeBucket
   );
+  const printBuckets =
+    summary.data?.buckets.filter((entry) => PRINT_VIEWS.has(entry.bucket)) ??
+    [];
 
   // 넘어온 상자는 최신 요약에서 한 번만 찾는다. 바로 준비할 수 있으면 그 상자만 담은 확인 창을 연다.
   // 피킹 방식은 창고 목록에서 정해지므로 목록이 온 뒤에 판정한다.
@@ -343,9 +348,10 @@ function PreparationWarehouse({
       return [];
     }
 
-    // 합칠 주문은 합치는 게 목적이라, 따로 보낼 상자는 사람이 하나씩 고른다
+    // 합칠 주문은 합치는 게 목적이라, 따로 보낼 상자는 사람이 하나씩 고른다.
+    // 검색어로 찾았을 때도 이름이 같은 다른 사람의 상자가 섞이므로 미리 고르지 않는다
     return selected === undefined
-      ? key === 'mergeable'
+      ? key === 'mergeable' || search.keyword
         ? []
         : bulkSelectableShipments(shipments).map(
             (shipment) => shipment.shipmentId
@@ -354,6 +360,22 @@ function PreparationWarehouse({
           .filter((shipment) => selected.includes(shipment.shipmentId))
           .map((shipment) => shipment.shipmentId);
   };
+
+  const historyHrefOf = (
+    row: PreparationView,
+    count: number,
+    shipments: PreparationShipmentDto[],
+    chosen?: string[]
+  ) =>
+    search.keyword && !chosen
+      ? searchedHistoryHref(
+          warehouseId,
+          row,
+          count,
+          search,
+          shipments.map((shipment) => shipment.shipmentId)
+        )
+      : orderHistoryHref(warehouseId, row, count, search, chosen);
 
   const toggle = (id: string, checked: boolean) => {
     if (!activeBucket || activeBucket === 'all') {
@@ -587,6 +609,24 @@ function PreparationWarehouse({
                 ))}
               </SelectContent>
             </Select>
+          </ConditionRow>
+          <ConditionRow
+            label="받는 분·주문번호"
+            htmlFor="preparation-keyword"
+            wide
+          >
+            <Input
+              id="preparation-keyword"
+              className={`w-[280px] ${FIELD}`}
+              value={form.keyword}
+              maxLength={100}
+              autoComplete="off"
+              placeholder="이름 또는 주문번호"
+              disabled={busy}
+              onChange={(event) =>
+                setForm({ ...form, keyword: event.target.value })
+              }
+            />
           </ConditionRow>
           <ConditionRow label="주문일자" wide>
             <div
@@ -831,6 +871,13 @@ function PreparationWarehouse({
                 </Link>
               </div>
               <TabsContent value={kind} className="space-y-3.5">
+                {search.keyword && (
+                  <SearchResultLine
+                    summary={summary.data}
+                    keyword={search.keyword}
+                    kind={kind}
+                  />
+                )}
                 {(summary.data.beforeRangeCount ?? 0) > 0 && (
                   <p
                     role="status"
@@ -894,13 +941,13 @@ function PreparationWarehouse({
                 {activeBucket === 'all' && (
                   <AllBoxesList
                     summary={summary.data}
-                    historyHref={orderHistoryHref(
-                      warehouseId,
+                    historyHref={historyHrefOf(
                       'all',
-                      summary.data.buckets
-                        .filter((entry) => PRINT_VIEWS.has(entry.bucket))
-                        .reduce((total, entry) => total + entry.count, 0),
-                      search
+                      printBuckets.reduce(
+                        (total, entry) => total + entry.count,
+                        0
+                      ),
+                      printBuckets.flatMap((entry) => entry.shipments)
                     )}
                   />
                 )}
@@ -915,11 +962,10 @@ function PreparationWarehouse({
                     onMerge={setSheetShipmentId}
                     canPrepare={canPrepare}
                     onPrepareSeparately={() => prepare('mergeable')}
-                    historyHref={orderHistoryHref(
-                      warehouseId,
+                    historyHref={historyHrefOf(
                       bucket.bucket,
                       bucket.count,
-                      search,
+                      bucket.shipments,
                       // 처음 체크된 묶음은 사람이 고른 게 아니라 줄 전체로 본다
                       selections[bucket.bucket] === undefined
                         ? undefined

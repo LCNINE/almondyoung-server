@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Check, Copy, Landmark, Lock } from 'lucide-react';
@@ -15,6 +15,12 @@ interface Props {
   onRefresh: () => void;
 }
 
+/**
+ * 계좌가 발급된 뒤에 주문이 만들어지고, 쿠폰·재고 때문에 거절되면 계좌가 닫힌다. 보통 몇 초 안에 정해지므로
+ * 화면을 연 직후에만 상태를 다시 읽어, 닫힌 계좌를 계속 보여 주지 않는다.
+ */
+const RECHECK_AFTER_MS = [3_000, 6_000, 10_000, 20_000, 30_000];
+
 export function BankTransferPending({
   pending,
   fallbackAmount,
@@ -24,6 +30,15 @@ export function BankTransferPending({
 }: Props) {
   const amount = formatAmount(pending.amount ?? fallbackAmount, pending.currency ?? fallbackCurrency);
   const accountNumber = pending.accountNumber ?? '';
+
+  const refreshRef = useRef(onRefresh);
+  useEffect(() => {
+    refreshRef.current = onRefresh;
+  }, [onRefresh]);
+  useEffect(() => {
+    const timers = RECHECK_AFTER_MS.map((ms) => setTimeout(() => refreshRef.current(), ms));
+    return () => timers.forEach(clearTimeout);
+  }, []);
 
   return (
     <div className="bg-muted/40 min-h-screen">

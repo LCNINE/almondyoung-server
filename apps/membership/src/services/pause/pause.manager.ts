@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestError } from '@app/shared';
 import { lockMembershipUser } from '../subscription/membership-user-lock';
 import { DbService } from '@app/db';
 import { and, eq, isNotNull } from 'drizzle-orm';
@@ -267,7 +268,7 @@ export class PauseManager {
         pauseDays,
         minDays,
       });
-      throw new Error(`최소 ${minDays}일 이상 일시정지해야 합니다`);
+      throw new BadRequestError(`최소 ${minDays}일 이상 일시정지해야 합니다`);
     }
 
     if (pauseDays > maxDays) {
@@ -276,7 +277,7 @@ export class PauseManager {
         pauseDays,
         maxDays,
       });
-      throw new Error(`최대 ${maxDays}일까지만 일시정지 가능합니다`);
+      throw new BadRequestError(`최대 ${maxDays}일까지만 일시정지 가능합니다`);
     }
 
     // 2. 블랙아웃 기간 확인
@@ -303,7 +304,7 @@ export class PauseManager {
               userId,
               period: period.name,
             });
-            throw new Error(`${period.name} 기간에는 일시정지할 수 없습니다: ${period.reason}`);
+            throw new BadRequestError(`${period.name} 기간에는 일시정지할 수 없습니다: ${period.reason}`);
           }
         }
       }
@@ -332,7 +333,7 @@ export class PauseManager {
         pauseCount,
         maxPausesPerYear,
       });
-      throw new Error(`연간 최대 ${maxPausesPerYear}회까지만 일시정지 가능합니다`);
+      throw new BadRequestError(`연간 최대 ${maxPausesPerYear}회까지만 일시정지 가능합니다`);
     }
 
     this.logger.log('Pause request validated', {

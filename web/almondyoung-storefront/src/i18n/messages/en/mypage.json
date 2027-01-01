@@ -86,6 +86,10 @@
       "claimSuccess": "Coupon claimed successfully.",
       "claimFailed": "Failed to claim the coupon. Please try again later."
     },
+    "minOrder": "orders of {amount} KRW or more",
+    "noCondition": "No minimum order",
+    "expiresOn": "Until {date}",
+    "copyCode": "Copy code",
     "maxCap": "up to {amount} KRW"
   },
   "point": {
@@ -553,6 +557,11 @@
       "addonBadge": "Add-on",
       "totalPaid": "Total paid",
       "itemQuantity": "Qty {count}",
+      "itemShipment": {
+        "shipping": "Shipping",
+        "preparing": "Preparing",
+        "partial": "{count} of {total} shipping"
+      },
       "itemReturn": {
         "returning": "Return in progress",
         "returned": "Returned",
@@ -655,6 +664,8 @@
         "loading": "Loading…",
         "failed": "We couldn't load the delivery details. Please try again shortly.",
         "empty": "No tracking number yet. It will appear here once your order ships.",
+        "partial": "We'll send the rest as soon as it's ready",
+        "itemQuantity": "{count} item(s)",
         "split": "Your order was sent in {count} parcels",
         "single": "You can check the delivery location on the carrier's site",
         "carrier": "Carrier",
@@ -663,6 +674,7 @@
         "copied": "Copied",
         "openCarrier": "Track on {carrier}"
       },
+      "partialTitle": "Some items are on the way",
       "waybillRegistered": "Tracking added",
       "unknownTitle": "Tracking number added",
       "unknownDescription": "We're still confirming the delivery status. Please check with the carrier",

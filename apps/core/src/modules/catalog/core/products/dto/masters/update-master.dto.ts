@@ -7,6 +7,7 @@ import {
   IsUrl,
   IsArray,
   IsEnum,
+  IsIn,
   IsBoolean,
   IsPositive,
   IsInt,
@@ -158,6 +159,16 @@ export class UpdateProductMasterDto {
   @IsOptional()
   @IsString()
   descriptionHtml?: string;
+
+  @ApiProperty({
+    description: '상세설명 모양. photo 면 사진 중심, null 이면 글을 그대로 보여 준다.',
+    enum: ['photo'],
+    required: false,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsIn(['photo'])
+  descriptionLayout?: 'photo' | null;
 
   // ========== 구매 제한 및 특별 가격 필드 ==========
 

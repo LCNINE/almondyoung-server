@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Put } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '@app/authorization';
+import { RequirePermission, User } from '@app/authorization';
 import { QuantityDiscountResponseDto, UpsertQuantityDiscountDto } from './dto';
 import { QuantityDiscountService } from './quantity-discount.service';
 
@@ -37,13 +37,20 @@ export class QuantityDiscountController {
     @Param('masterId') masterId: string,
     @Param('versionId') versionId: string,
     @Body() body: UpsertQuantityDiscountDto,
+    @User() user: { userId: string },
   ): Promise<QuantityDiscountResponseDto | null> {
-    return this.service.upsertForDraft(masterId, versionId, {
-      enabled: body.enabled,
-      startsOn: body.startsOn ?? null,
-      endsOn: body.endsOn ?? null,
-      tiers: body.tiers,
-      variantOverrides: body.variantOverrides ?? [],
-    });
+    return this.service.upsertForDraft(
+      masterId,
+      versionId,
+      {
+        enabled: body.enabled,
+        startsOn: body.startsOn ?? null,
+        endsOn: body.endsOn ?? null,
+        tiers: body.tiers,
+        variantOverrides: body.variantOverrides ?? [],
+      },
+      undefined,
+      user.userId,
+    );
   }
 }

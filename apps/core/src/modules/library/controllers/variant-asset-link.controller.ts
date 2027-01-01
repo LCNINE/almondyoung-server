@@ -3,7 +3,7 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 
 import { VariantAssetLinkService } from '../services/variant-asset-link.service';
 import { DigitalAssetResponseDto, SetVariantAssetLinksDto } from '../dto';
-import { RequirePermission } from '@app/authorization';
+import { RequirePermission, User } from '@app/authorization';
 
 @ApiTags('Library / Variant Asset Links')
 @Controller('variants/:variantId/digital-assets')
@@ -26,8 +26,9 @@ export class VariantAssetLinkController {
     @Param('variantId') variantId: string,
     @Body() dto: SetVariantAssetLinksDto,
     @Req() req: any,
+    @User() user: { userId: string },
   ): Promise<void> {
-    await this.service.setLinksForVariant(variantId, dto.assetIds, req.user?.id);
+    await this.service.setLinksForVariant(variantId, dto.assetIds, req.user?.id, undefined, user.userId);
   }
 
   @RequirePermission('catalog.digital_asset.write')
@@ -38,8 +39,9 @@ export class VariantAssetLinkController {
     @Param('variantId') variantId: string,
     @Param('assetId') assetId: string,
     @Req() req: any,
+    @User() user: { userId: string },
   ): Promise<void> {
-    await this.service.addLink(variantId, assetId, req.user?.id);
+    await this.service.addLink(variantId, assetId, req.user?.id, undefined, user.userId);
   }
 
   @RequirePermission('catalog.digital_asset.write')
@@ -49,7 +51,8 @@ export class VariantAssetLinkController {
   async remove(
     @Param('variantId') variantId: string,
     @Param('assetId') assetId: string,
+    @User() user: { userId: string },
   ): Promise<void> {
-    await this.service.removeLink(variantId, assetId);
+    await this.service.removeLink(variantId, assetId, undefined, user.userId);
   }
 }
