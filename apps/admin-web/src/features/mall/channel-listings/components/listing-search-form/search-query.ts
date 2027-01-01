@@ -61,6 +61,19 @@ export function emptyDraft(salesChannelId: string, today: string): SearchDraft {
   };
 }
 
+/** 채널 상품 하나만 찾는 조건 */
+export function itemDraft(
+  salesChannelId: string,
+  channelItemId: string,
+  today: string
+): SearchDraft {
+  return {
+    ...emptyDraft(salesChannelId, today),
+    keywordType: 'channel_item_id',
+    keyword: channelItemId,
+  };
+}
+
 export function draftToQuery(
   draft: SearchDraft,
   today: string

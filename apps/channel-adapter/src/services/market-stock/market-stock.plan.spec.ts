@@ -109,7 +109,10 @@ describe('planMarketStock', () => {
 });
 
 describe('settledFailures', () => {
-  const settled = (targets: Record<string, number | null>, items: Record<string, Item & { lastError: string | null }>) =>
+  const settled = (
+    targets: Record<string, number | null>,
+    items: Record<string, Item & { lastError: string | null }>,
+  ) =>
     settledFailures({
       targets: Object.entries(targets).map(([channelItemId, quantity]) => ({ channelItemId, quantity })),
       items: new Map(Object.entries(items)),
