@@ -1,9 +1,10 @@
 import { Logger } from '@nestjs/common';
 import { MarketStockManager } from './market-stock.manager';
 import type { PlannedSend } from './market-stock.plan';
-import type { NaverStockSender, SendResult } from './naver-stock.sender';
+import type { MarketStockSender, SendResult } from './market-stock.sender';
+import type { NaverStockWriter } from './naver-stock.writer';
 
-type SendInput = Parameters<NaverStockSender['send']>[0];
+type SendInput = Parameters<MarketStockSender['send']>[0];
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60 * 1000);
 
@@ -48,15 +49,30 @@ function setup(options: { caughtUpAt?: (Date | null)[]; quantities?: jest.Mock; 
       return { sent: 0, failed: 0, deferred: 0 };
     }),
   };
+  const naverWriter = { channel: 'naver' } as unknown as NaverStockWriter;
   const manager = new MarketStockManager(
     repository as any,
     { settleKnown } as any,
     { fetch } as any,
     syncStatus as any,
     sender as any,
+    naverWriter,
   );
   const saved = () => repository.savePlan.mock.calls.map(([channel, plan]) => [channel, plan]);
-  return { manager, repository, sender, syncStatus, fetch, settleKnown, saved, calls, unsettled, error, log };
+  return {
+    manager,
+    repository,
+    sender,
+    naverWriter,
+    syncStatus,
+    fetch,
+    settleKnown,
+    saved,
+    calls,
+    unsettled,
+    error,
+    log,
+  };
 }
 
 const NAVER = { channel: 'naver', mode: 'observe' } as const;
@@ -146,7 +162,7 @@ describe('MarketStockManager', () => {
     });
 
     it('act 는 정한 것을 남긴 뒤 그대로 보낸다', async () => {
-      const { manager, repository, sender, calls, log } = setup();
+      const { manager, repository, sender, naverWriter, calls, log } = setup();
       const items = new Map([['n1', { channelItemId: 'n1', parentProductId: 'P' }]]);
       repository.items.mockResolvedValue(items);
       sender.send.mockImplementationOnce(async () => {
@@ -159,6 +175,7 @@ describe('MarketStockManager', () => {
       expect(calls.slice(-2)).toEqual(['savePlan', 'send']);
       expect(sender.send).toHaveBeenCalledTimes(1);
       expect(sender.send.mock.calls[0][0]).toMatchObject({ plan: [ZERO, CHANGED], items });
+      expect(sender.send.mock.calls[0][0].writer).toBe(naverWriter);
       expect(log).toHaveBeenCalledWith(expect.stringMatching(/전송.*보냄 7, 실패 8, 미룸 9/));
     });
 

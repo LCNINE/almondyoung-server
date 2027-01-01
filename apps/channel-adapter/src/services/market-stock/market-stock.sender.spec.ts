@@ -1,7 +1,9 @@
 import { Logger } from '@nestjs/common';
+import { isNaverUnavailable } from '../../adapters/naver/clients/naver-base.client';
 import type { MarketStockItem } from '../../types';
 import type { PlannedSend } from './market-stock.plan';
-import { NaverStockSender, retryDelayMs } from './naver-stock.sender';
+import { MarketStockSender, retryDelayMs } from './market-stock.sender';
+import type { StockFailureKind } from './market-stock.writer';
 
 const NOW = new Date('2027-01-01T03:00:00Z');
 const READ_AT = new Date('2027-01-01T02:59:50Z');
@@ -34,12 +36,13 @@ const item = (channelItemId: string, parentProductId: string | null, failureCoun
 
 /** 네이버 클라이언트가 던지는 모양 (`isNaverUnavailable`) */
 const httpError = (status: number) => Object.assign(new Error(`네이버 ${status}`), { status });
+const channelPaused = () => Object.assign(new Error('채널이 멈췄다'), { paused: true });
 const noResponse = () => Object.assign(new Error('네이버 네트워크: timeout'), { naverUnavailable: true });
 
 type Send = { channelItemId: string; quantity: number };
 type Failure = { channelItemId: string; error: string; failureCount: number; nextAttemptAt: Date };
 
-/** `items` 는 [상품, 원상품, 앞선 실패 수]. 상품 이름이 `x` 로 시작하면 지원하지 않는 옵션이다. */
+/** 가짜 writer 는 원상품으로 묶고, 오류는 네이버처럼 가른다. `items` 는 [상품, 원상품, 앞선 실패 수]. 상품 이름이 `x` 로 시작하면 지원하지 않는 옵션이다. */
 function setup(items: [string, string | null, number?][]) {
   const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
   const calls: string[] = [];
@@ -49,6 +52,22 @@ function setup(items: [string, string | null, number?][]) {
   const failures = new Map<string, Failure>();
 
   const writer = {
+    channel: 'naver' as const,
+    restAfterRejectionMs: 0 as number,
+    batches: (plan: readonly PlannedSend[], known: ReadonlyMap<string, MarketStockItem>) => {
+      const groups = new Map<string, Send[]>();
+      const unsendable: { channelItemId: string; reason: string }[] = [];
+      for (const { channelItemId, quantity } of plan) {
+        const key = known.get(channelItemId)?.parentProductId;
+        if (!key) unsendable.push({ channelItemId, reason: '원상품번호를 모른다 — 첫 주문이 오면 배운다' });
+        else groups.set(key, [...(groups.get(key) ?? []), { channelItemId, quantity }]);
+      }
+      return { batches: [...groups].map(([key, sends]) => ({ key, sends })), unsendable };
+    },
+    failureKind: (error: unknown): StockFailureKind => {
+      if ((error as { paused?: boolean }).paused) return 'paused';
+      return isNaverUnavailable(error) ? 'unavailable' : 'rejected';
+    },
     prepare: jest.fn(async (originProductNo: string, sends: Send[]) => {
       calls.push(`prepare:${originProductNo}`);
       return {
@@ -79,19 +98,20 @@ function setup(items: [string, string | null, number?][]) {
       for (const row of rows) failures.set(row.channelItemId, row);
     }),
   };
-  const sender = new NaverStockSender(writer as any, repository as any);
-  const run = (plan: PlannedSend[], canRaise: () => Promise<boolean> = async () => true) =>
+  const sender = new MarketStockSender(repository as any);
+  const run = (plan: PlannedSend[], canRaise: () => Promise<boolean> = async () => true, deadline = DEADLINE) =>
     sender.send({
+      writer,
       plan,
       items: new Map(items.map(([id, parent, failed]) => [id, item(id, parent, failed)])),
       readAt: READ_AT,
-      deadline: DEADLINE,
+      deadline,
       canRaise,
     });
   return { run, writer, repository, calls, market, sent, failures, warn };
 }
 
-describe('NaverStockSender', () => {
+describe('MarketStockSender', () => {
   beforeEach(() => jest.useFakeTimers({ now: NOW }));
   afterEach(() => {
     jest.useRealTimers();
@@ -110,18 +130,6 @@ describe('NaverStockSender', () => {
     expect(writer.write).toHaveBeenCalledTimes(1);
     expect(Object.fromEntries(sent)).toEqual({ a: 0, b: 2, c: 3 });
     expect(result).toEqual({ sent: 3, failed: 0, deferred: 0 });
-  });
-
-  it('묶음은 첫 줄의 자리에서 나간다', async () => {
-    const { run, calls } = setup([
-      ['a', 'P'],
-      ['b', 'Q'],
-      ['c', 'P'],
-    ]);
-
-    await run([send('a', 0), send('b', 0), send('c', 5)]);
-
-    expect(calls.filter((call) => call.startsWith('write'))).toEqual(['write:P', 'write:Q']);
   });
 
   it('한 상품이 실패해도 다음 상품을 보낸다', async () => {
@@ -321,7 +329,89 @@ describe('NaverStockSender', () => {
     expect(result).toEqual({ sent: 1, failed: 0, deferred: 1 });
   });
 
-  it('원상품번호를 모르면 네이버를 부르지 않고 이유를 남긴다', async () => {
+  it.each(['prepare', 'write'] as const)(
+    '채널이 멈춰 있으면 남은 상품을 실패로 남기지 않고 미룬다 (%s)',
+    async (step) => {
+      const { run, writer, repository, calls } = setup(['a', 'b', 'c'].map((id) => [id, id]));
+      const real = writer[step].getMockImplementation() as (...args: unknown[]) => Promise<any>;
+      writer[step].mockImplementationOnce(real as any).mockRejectedValueOnce(channelPaused());
+
+      const result = await run(['a', 'b', 'c'].map((id) => send(id, 1)));
+
+      expect(result).toEqual({ sent: 1, failed: 0, deferred: 2 });
+      expect(repository.markFailed).not.toHaveBeenCalled();
+      expect(calls).not.toContain('prepare:c');
+    },
+  );
+
+  describe('거절 뒤에 쉬는 채널', () => {
+    const ids = (count: number, prefix = 'r') => Array.from({ length: count }, (_, index) => `${prefix}${index}`);
+
+    /** `r` 로 시작하는 상품의 쓰기는 거절된다. `at` 은 쓴 시각(회차 시작부터 ms). */
+    const resting = (names: string[], restMs = 2000) => {
+      const context = setup(names.map((id) => [id, id]));
+      context.writer.restAfterRejectionMs = restMs;
+      const at: number[] = [];
+      context.writer.write.mockImplementation(async ({ originProductNo }) => {
+        at.push(Date.now() - NOW.getTime());
+        if (originProductNo.startsWith('r')) throw httpError(400);
+      });
+      return { ...context, at };
+    };
+
+    const elapse = async <T>(running: Promise<T>) => {
+      await jest.advanceTimersByTimeAsync(2 * MINUTE);
+      return running;
+    };
+
+    it('거절이 이어져도 5초에 3건을 넘기지 않는다', async () => {
+      const { run, at } = resting(ids(10));
+
+      await elapse(run(ids(10).map((id) => send(id, 1))));
+
+      expect(at).toHaveLength(10);
+      const crowded = at.map((start) => at.filter((time) => time >= start && time <= start + 5000).length);
+      expect(Math.max(...crowded)).toBeLessThanOrEqual(3);
+    });
+
+    it('거절된 상품이 앞에 있어도 뒤의 품절이 나간다', async () => {
+      const names = [...ids(5), 'a'];
+      const { run, sent } = resting(names);
+
+      const result = await elapse(run(names.map((id) => send(id, id === 'a' ? 0 : 1))));
+
+      expect(Object.fromEntries(sent)).toEqual({ a: 0 });
+      expect(result).toEqual({ sent: 1, failed: 5, deferred: 0 });
+    });
+
+    it('쉬는 시간도 45초에 든다', async () => {
+      const { run, failures } = resting(ids(40));
+
+      const result = await elapse(
+        run(
+          ids(40).map((id) => send(id, 1)),
+          async () => true,
+          new Date(NOW.getTime() + 45_000),
+        ),
+      );
+
+      expect(result).toEqual({ sent: 0, failed: 23, deferred: 17 });
+      expect(failures.size).toBe(23);
+    });
+
+    it('쉬는 시간이 0 이면 쉬지 않는다', async () => {
+      const { run, at } = resting(ids(10), 0);
+
+      // 타이머를 하나라도 걸면 가짜 시계를 움직이지 않으므로 끝나지 않는다.
+      const result = await run(ids(10).map((id) => send(id, 1)));
+
+      expect(result).toEqual({ sent: 0, failed: 10, deferred: 0 });
+      expect(at).toEqual(ids(10).map(() => 0));
+      expect(jest.getTimerCount()).toBe(0);
+    });
+  });
+
+  it('묶지 못한 상품은 마켓을 부르지 않고 이유를 남긴다', async () => {
     const { run, writer, failures } = setup([['a', null, 1]]);
 
     const result = await run([send('a', 1), send('처음 보는 상품', 0)]);

@@ -141,7 +141,7 @@ import { MarketStockRepository } from './services/market-stock/market-stock.repo
 import { MarketOrderTracker } from './services/market-stock/market-order-tracker';
 import { MarketStockManager } from './services/market-stock/market-stock.manager';
 import { MarketStockJob } from './services/market-stock/market-stock.job';
-import { NaverStockSender } from './services/market-stock/naver-stock.sender';
+import { MarketStockSender } from './services/market-stock/market-stock.sender';
 import { NaverStockWriter } from './services/market-stock/naver-stock.writer';
 import { MarketQuantityClient } from './services/clients/market-quantity.client';
 import { ChannelOrderCancelManager } from './services/order-cancel/channel-order-cancel.manager';
@@ -321,7 +321,10 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
     // 권한 판정 — 라우트 인가를 결정한다(설정으로 끌 수 없다). 인증 가드 뒤에 둔다.
     { provide: APP_GUARD, useClass: PermissionGuard },
     // 개인정보 표시 제한 — 다른 응답 인터셉터보다 바깥에서 최종 본문을 본다.
-    ...piiMaskingProviders({ service: 'channel-adapter', recorder: process.env.KAFKA_BROKERS ? OutboxPiiAccessRecorder : UnavailablePiiAccessRecorder }),
+    ...piiMaskingProviders({
+      service: 'channel-adapter',
+      recorder: process.env.KAFKA_BROKERS ? OutboxPiiAccessRecorder : UnavailablePiiAccessRecorder,
+    }),
     SyncStatusService,
     ...(!IS_SAFE_DEMO_MODE
       ? [
@@ -427,7 +430,7 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
 
     // 마켓에 보낼 재고를 매분 정해 남기고, `MARKET_STOCK_ACT_CHANNELS` 의 채널에는 보낸다 (#1246)
     ...(!IS_SAFE_DEMO_MODE
-      ? [MarketQuantityClient, NaverStockWriter, NaverStockSender, MarketStockManager, MarketStockJob]
+      ? [MarketQuantityClient, NaverStockWriter, MarketStockSender, MarketStockManager, MarketStockJob]
       : []),
 
     // 채널 주문 대사 (#1016 45번). source 는 «since 이후 갱신 전부»를 주는 열린 질의만 — 지금은 Medusa.

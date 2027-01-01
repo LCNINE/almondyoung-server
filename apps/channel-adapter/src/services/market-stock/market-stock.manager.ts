@@ -7,7 +7,8 @@ import { MARKET_CHANNELS, type MarketChannel, type MarketStockMode } from './mar
 import { MarketOrderTracker } from './market-order-tracker';
 import { planMarketStock, type PlannedSend, type SendCause } from './market-stock.plan';
 import { MarketStockRepository } from './market-stock.repository';
-import { NaverStockSender } from './naver-stock.sender';
+import { MarketStockSender } from './market-stock.sender';
+import { NaverStockWriter } from './naver-stock.writer';
 
 /**
  * 따라잡은 시각이 이보다 오래되면 믿지 않는다. 그 시각은 다음 수집이 «시작할 때» 비므로, 채널을 껐다 켜거나 수집이
@@ -29,7 +30,8 @@ export class MarketStockManager {
     private readonly tracker: MarketOrderTracker,
     private readonly quantities: MarketQuantityClient,
     private readonly syncStatus: SyncStatusService,
-    private readonly naverSender: NaverStockSender,
+    private readonly sender: MarketStockSender,
+    private readonly naverWriter: NaverStockWriter,
   ) {}
 
   /**
@@ -77,7 +79,8 @@ export class MarketStockManager {
     // 전송은 네이버만 있다 — 다른 채널의 act 는 기동 때 거절된다.
     const result =
       mode === 'act' && channel === 'naver'
-        ? await this.naverSender.send({
+        ? await this.sender.send({
+            writer: this.naverWriter,
             plan,
             // `savePlan` 이 값이 바뀐 상품의 실패 횟수를 비웠다 — 옛 횟수로 다음 시도를 늦추지 않게 다시 읽는다.
             items: await this.repository.items(channel),
