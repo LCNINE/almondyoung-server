@@ -70,8 +70,8 @@ describe('NaverStockWriter', () => {
 
       expect(batches).toEqual([]);
       expect(unsendable).toEqual([
-        { channelItemId: 'a', reason: '원상품번호를 모른다 — 첫 주문이 오면 배운다' },
-        { channelItemId: '처음 보는 상품', reason: '원상품번호를 모른다 — 첫 주문이 오면 배운다' },
+        { channelItemId: 'a', reason: '원상품번호를 모릅니다. 첫 주문이 오면 저절로 보냅니다' },
+        { channelItemId: '처음 보는 상품', reason: '원상품번호를 모릅니다. 첫 주문이 오면 저절로 보냅니다' },
       ]);
     });
   });
@@ -124,7 +124,7 @@ describe('NaverStockWriter', () => {
 
       const { unsupported } = await send({ channelItemId: '11', quantity: 3 });
 
-      expect(unsupported).toEqual([{ channelItemId: '11', reason: '채널상품번호가 아니다' }]);
+      expect(unsupported).toEqual([{ channelItemId: '11', reason: '채널상품번호가 아닙니다' }]);
       expect(isChannelProduct).toHaveBeenCalledWith('11', '100');
       expect(updateOption).not.toHaveBeenCalled();
       expect(updateProduct).not.toHaveBeenCalled();
@@ -136,7 +136,7 @@ describe('NaverStockWriter', () => {
 
       const { unsupported } = await send({ channelItemId: '99', quantity: 1 }, { channelItemId: '11', quantity: 3 });
 
-      expect(unsupported).toEqual([{ channelItemId: '99', reason: '이 상품에 없는 옵션이다' }]);
+      expect(unsupported).toEqual([{ channelItemId: '99', reason: '이 상품에 없는 옵션입니다' }]);
       expect(updateOption.mock.calls).toEqual([
         ['100', { optionCombinations: [{ id: 11, stockQuantity: 3, usable: true }], optionStandards: [] }],
       ]);

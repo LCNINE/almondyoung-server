@@ -9,7 +9,7 @@ const product = (optionInfo: OptionInfo): NaverOriginProduct => ({
   detailAttribute: { optionInfo },
 });
 
-const NOT_HERE = { kind: 'unsupported', reason: '이 상품에 없는 옵션이다' };
+const NOT_HERE = { kind: 'unsupported', reason: '이 상품에 없는 옵션입니다' };
 
 describe('resolveNaverStockTarget', () => {
   it('조합형 옵션이면 조회한 사용 여부를 그대로 싣는다', () => {
@@ -29,7 +29,7 @@ describe('resolveNaverStockTarget', () => {
 
     expect(resolveNaverStockTarget(read, '21')).toEqual({
       kind: 'unsupported',
-      reason: '표준형 옵션의 재고 관리가 꺼져 있다',
+      reason: '표준형 옵션의 재고 관리가 꺼져 있습니다',
     });
   });
 
@@ -46,7 +46,7 @@ describe('resolveNaverStockTarget', () => {
 
     expect(resolveNaverStockTarget(read, '11')).toEqual({
       kind: 'unsupported',
-      reason: '단독형 옵션은 옵션별 재고가 없다',
+      reason: '단독형 옵션은 네이버에 옵션별 재고가 없습니다',
     });
   });
 

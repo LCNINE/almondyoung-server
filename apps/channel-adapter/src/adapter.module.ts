@@ -115,6 +115,7 @@ import { OrderCollectionFailuresController } from './controllers/order-collectio
 import { OrderCollectionController } from './controllers/order-collection.controller';
 import { ChannelOrderSyncController } from './controllers/channel-order-sync.controller';
 import { OrderReconcileFindingsController } from './controllers/order-reconcile-findings.controller';
+import { MarketStockIssuesController } from './controllers/market-stock-issues.controller';
 import { ReservationReconcileRunsController } from './controllers/reservation-reconcile-runs.controller';
 import { OrderReconcileSweepController } from './controllers/order-reconcile-sweep.controller';
 import { CoreSalesOrderLookupClient } from './services/clients/core-sales-order-lookup.client';
@@ -139,6 +140,7 @@ import { OrderCollectionStatusReader } from './services/order-collection/order-c
 import { OrderPollerOrchestrator } from './services/order-collection/order-poller.orchestrator';
 import { MarketStockRepository } from './services/market-stock/market-stock.repository';
 import { MarketOrderTracker } from './services/market-stock/market-order-tracker';
+import { MarketStockIssueReader } from './services/market-stock/market-stock-issue.reader';
 import { MarketStockManager } from './services/market-stock/market-stock.manager';
 import { MarketStockJob } from './services/market-stock/market-stock.job';
 import { MarketStockSender } from './services/market-stock/market-stock.sender';
@@ -312,6 +314,7 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
           ChannelOrderSyncController,
           OrderReconcileFindingsController,
           ReservationReconcileRunsController,
+          MarketStockIssuesController,
           OrderReconcileSweepController,
           ChannelOrdersCommandConsumer,
         ]),
@@ -438,6 +441,7 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
           MarketStockSender,
           MarketStockManager,
           MarketStockJob,
+          MarketStockIssueReader,
         ]
       : []),
 

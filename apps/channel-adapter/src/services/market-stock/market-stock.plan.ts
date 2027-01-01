@@ -44,6 +44,23 @@ export function planMarketStock(input: {
     .sort((a, b) => CAUSE_ORDER[a.cause] - CAUSE_ORDER[b.cause] || sentAt(a.channelItemId) - sentAt(b.channelItemId));
 }
 
+/**
+ * 더 보낼 것이 없는데 실패 기록이 남은 상품. 실패 기록은 다시 보내 성공해야 지워지므로, 연결이 끊겼거나 값이 되돌아와
+ * 보내지 않게 된 상품은 여기서 골라 지운다.
+ */
+export function settledFailures(input: {
+  targets: readonly { channelItemId: string; quantity: number | null }[];
+  items: ReadonlyMap<string, SentRecord & Pick<MarketStockItem, 'lastError'>>;
+  now: Date;
+}): string[] {
+  const quantities = new Map(input.targets.map(({ channelItemId, quantity }) => [channelItemId, quantity]));
+  return [...input.items].flatMap(([channelItemId, item]) => {
+    if (item.lastError === null) return [];
+    const quantity = quantities.get(channelItemId) ?? null;
+    return quantity === null || causeOf(quantity, item, input.now) === null ? [channelItemId] : [];
+  });
+}
+
 function causeOf(quantity: number, item: SentRecord | undefined, now: Date): SendCause | null {
   const changed = quantity !== (item?.lastSentQuantity ?? null);
   const flagged = item?.resendRequestedAt != null;

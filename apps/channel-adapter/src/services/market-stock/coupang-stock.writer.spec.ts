@@ -39,7 +39,7 @@ describe('CoupangStockWriter', () => {
   it('숫자가 아닌 id 는 부르지 않는다', async () => {
     const unsupported = await sendAll(['12/../34', 3]);
 
-    expect(unsupported).toEqual([{ channelItemId: '12/../34', reason: '쿠팡 옵션 ID 가 아니다' }]);
+    expect(unsupported).toEqual([{ channelItemId: '12/../34', reason: '쿠팡 옵션 ID가 아닙니다' }]);
     expect(update).not.toHaveBeenCalled();
   });
 

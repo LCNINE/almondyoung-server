@@ -268,6 +268,49 @@ describeIfDb('MarketStockRepository (PostgreSQL integration)', () => {
     expect((await repo.items('naver')).get('a')).toMatchObject({ ...noFailure, lastSentQuantity: 0 });
   });
 
+  it('failures 는 그 채널에서 실패한 상품만 돌려주고, clearFailures 는 고른 상품의 실패 칸만 비운다', async () => {
+    await repo.markSent('naver', [{ channelItemId: 'a', quantity: 3 }], { readAt, sentAt });
+    await repo.requestResend('naver', ['a'], newer);
+    await repo.markFailed('naver', [failure('b'), failure('a')]);
+    await repo.markFailed('coupang', [failure('a')]);
+
+    expect(await repo.failures('naver')).toEqual([
+      { channelItemId: 'a', error: 'boom' },
+      { channelItemId: 'b', error: 'boom' },
+    ]);
+
+    await repo.clearFailures('naver', ['a']);
+    await repo.clearFailures('naver', []);
+
+    expect(await repo.failures('naver')).toEqual([{ channelItemId: 'b', error: 'boom' }]);
+    expect(await repo.failures('coupang')).toEqual([{ channelItemId: 'a', error: 'boom' }]);
+    expect((await repo.items('naver')).get('a')).toMatchObject({
+      ...noFailure,
+      lastSentQuantity: 3,
+      resendRequestedAt: newer,
+    });
+  });
+
+  it('collectedButUnknownLines 는 우리가 수집한 지 오래된 주문의 줄만 돌려준다', async () => {
+    const mapping = (channelOrderId: string, createdAt: Date, last: number) => ({
+      salesChannel: 'naver',
+      channelOrderId,
+      wmsOrderId: `11111111-1111-4111-8111-11111111111${last}`,
+      createdAt,
+    });
+    await dbService.db.insert(wmsOrderMappings).values([mapping('stuck', older, 1), mapping('fresh', newer, 2)]);
+    // 입금 대기나 미매핑 주문은 매핑이 없다 — 오래 남아도 정상이거나 다른 화면이 보인다.
+    for (const order of ['stuck', 'fresh', 'not-collected']) {
+      await repo.replaceUnsettled('naver', order, [{ channelItemId: 'a', quantity: 1 }]);
+    }
+    await repo.replaceUnsettled('coupang', 'stuck', [{ channelItemId: 'a', quantity: 1 }]);
+
+    expect(await repo.collectedButUnknownLines('naver', readAt)).toEqual([
+      { channelItemId: 'a', externalOrderId: 'stuck' },
+    ]);
+    expect(await repo.collectedButUnknownLines('coupang', readAt)).toEqual([]);
+  });
+
   it('원상품번호가 바뀔 때만 실패 칸을 비운다', async () => {
     await repo.rememberParents('naver', new Map([['same', 'p1']]));
     await repo.markFailed('naver', [failure('same'), failure('learned')]);

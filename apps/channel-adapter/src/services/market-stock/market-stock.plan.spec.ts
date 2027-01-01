@@ -1,4 +1,4 @@
-import { planMarketStock } from './market-stock.plan';
+import { planMarketStock, settledFailures } from './market-stock.plan';
 
 const NOW = new Date('2026-12-31T12:00:00.000Z');
 const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 60 * 60 * 1000);
@@ -105,5 +105,38 @@ describe('planMarketStock', () => {
       'changedRecent',
       'resend',
     ]);
+  });
+});
+
+describe('settledFailures', () => {
+  const settled = (targets: Record<string, number | null>, items: Record<string, Item & { lastError: string | null }>) =>
+    settledFailures({
+      targets: Object.entries(targets).map(([channelItemId, quantity]) => ({ channelItemId, quantity })),
+      items: new Map(Object.entries(items)),
+      now: NOW,
+    });
+  const failed = (item: Item) => ({ ...item, lastError: '네이버 404' });
+
+  it('리스팅이 없어졌거나 창고 품목 연결이 끊긴 상품의 실패는 끝났다 — 다시 보내지 않으므로 저절로 지워지지 않는다', () => {
+    const items = { unlisted: failed(neverSent({})), unlinked: failed(sent(5, 1, { resendRequestedAt: NOW })) };
+
+    expect(settled({ unlinked: null }, items)).toEqual(['unlisted', 'unlinked']);
+  });
+
+  it('마지막으로 보낸 수량으로 되돌아온 상품의 실패는 끝났다', () => {
+    expect(settled({ a: 5 }, { a: failed(sent(5, 1, { plannedQuantity: 3 })) })).toEqual(['a']);
+  });
+
+  it('아직 보내야 하는 상품의 실패는 남긴다 — 다음 시도를 기다리는 중이거나 마켓에 닿았는지 모른다', () => {
+    const items = {
+      waiting: failed(neverSent({ plannedQuantity: 4, nextAttemptAt: hoursAgo(-1) })),
+      unsure: failed(sent(5, 1, { resendRequestedAt: NOW })),
+    };
+
+    expect(settled({ waiting: 4, unsure: 5 }, items)).toEqual([]);
+  });
+
+  it('실패한 적 없는 상품은 고르지 않는다', () => {
+    expect(settled({ a: null }, { a: { ...sent(5, 1), lastError: null } })).toEqual([]);
   });
 });

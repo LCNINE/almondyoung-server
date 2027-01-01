@@ -59,7 +59,7 @@ function setup(items: [string, string | null, number?][]) {
       const unsendable: { channelItemId: string; reason: string }[] = [];
       for (const { channelItemId, quantity } of plan) {
         const key = known.get(channelItemId)?.parentProductId;
-        if (!key) unsendable.push({ channelItemId, reason: '원상품번호를 모른다 — 첫 주문이 오면 배운다' });
+        if (!key) unsendable.push({ channelItemId, reason: '원상품번호를 모릅니다. 첫 주문이 오면 저절로 보냅니다' });
         else groups.set(key, [...(groups.get(key) ?? []), { channelItemId, quantity }]);
       }
       return { batches: [...groups].map(([key, sends]) => ({ key, sends })), unsendable };
@@ -78,7 +78,7 @@ function setup(items: [string, string | null, number?][]) {
         },
         unsupported: sends
           .filter((s) => s.channelItemId.startsWith('x'))
-          .map(({ channelItemId }) => ({ channelItemId, reason: '이 상품에 없는 옵션이다' })),
+          .map(({ channelItemId }) => ({ channelItemId, reason: '이 상품에 없는 옵션입니다' })),
       };
     }),
     write: jest.fn(async ({ originProductNo, sends }: { originProductNo: string; sends: Send[] }) => {
@@ -296,7 +296,7 @@ describe('MarketStockSender', () => {
 
     expect(Object.fromEntries(sent)).toEqual({ a: 1 });
     expect(failures.get('x1')).toMatchObject({
-      error: '이 상품에 없는 옵션이다',
+      error: '이 상품에 없는 옵션입니다',
       failureCount: 1,
       nextAttemptAt: retryIn(1),
     });
@@ -434,13 +434,13 @@ describe('MarketStockSender', () => {
     expect([...failures.values()]).toEqual([
       {
         channelItemId: 'a',
-        error: '원상품번호를 모른다 — 첫 주문이 오면 배운다',
+        error: '원상품번호를 모릅니다. 첫 주문이 오면 저절로 보냅니다',
         failureCount: 2,
         nextAttemptAt: retryIn(2),
       },
       {
         channelItemId: '처음 보는 상품',
-        error: '원상품번호를 모른다 — 첫 주문이 오면 배운다',
+        error: '원상품번호를 모릅니다. 첫 주문이 오면 저절로 보냅니다',
         failureCount: 1,
         nextAttemptAt: retryIn(1),
       },
@@ -456,13 +456,13 @@ describe('MarketStockSender', () => {
 
     expect(warn).toHaveBeenCalledTimes(1);
     const [line] = warn.mock.calls[0];
-    expect(line).toContain('12 (o0(원상품번호를 모른다');
+    expect(line).toContain('12 (o0(원상품번호를 모릅니다');
     expect(line).toContain('o9(');
     expect(line).not.toContain('x1');
 
     warn.mockClear();
     await run([send('x1', 1)]);
-    expect(warn.mock.calls).toEqual([[expect.stringContaining('1 (x1(이 상품에 없는 옵션이다))')]]);
+    expect(warn.mock.calls).toEqual([[expect.stringContaining('1 (x1(이 상품에 없는 옵션입니다))')]]);
   });
 
   it('못 보내는 상품이 없으면 로그도 없다', async () => {
