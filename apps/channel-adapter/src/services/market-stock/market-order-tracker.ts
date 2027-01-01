@@ -10,8 +10,9 @@ const ENDED_LINES_SEEN = 'market_order_ended_lines';
 /**
  * 사라진 주문은 한 번에 이만큼만 조회한다. 취소된 주문의 조회는 400 이라 제한기가 오류로 센다 — 몰아서 읽으면
  * 5초에 8건을 채워 주문 수집까지 멈춘다.
+ * 재고 거절이 5초에 3건까지 들므로 4 + 3 < 8 이 되게 4 로 둔다.
  */
-const MAX_VANISHED_READS = 5;
+const MAX_VANISHED_READS = 4;
 /** 사라진 주문을 조회하다 이만큼 실패하면 그 주기는 그만둔다 — 채널이 아플 때 호출을 쌓지 않는다. */
 const MAX_VANISHED_READ_FAILURES = 3;
 
