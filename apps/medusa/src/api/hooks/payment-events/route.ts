@@ -520,6 +520,11 @@ async function resolvePaymentSessionId(
   return (sessions[0] as any)?.id ?? null;
 }
 
+async function isZeroAmountSession(paymentModule: any, sessionId: string): Promise<boolean> {
+  const [session] = await paymentModule.listPaymentSessions({ id: sessionId }, { select: ['id', 'amount'] });
+  return session?.amount != null && Number(session.amount) === 0;
+}
+
 /**
  * 무통장입금 입금 대기 진입(payment.intent.awaiting_deposit) 시 주문을 '입금확인중' 으로 선생성.
  *
@@ -816,6 +821,14 @@ export async function handleCaptureProjection(
       { relations: ['captures'] },
     );
     payment = payments[0];
+
+    if (!payment && (await isZeroAmountSession(paymentModule, sessionId))) {
+      // 총액 0원이면 completeCartWorkflow 가 결제 승인을 건너뛰어 payment 행이 영영 생기지 않는다.
+      // 주문은 이미 있고 캡처할 돈도 없다 — 재시도해도 결과가 같으므로 여기서 끝낸다.
+      await cleanupSourceCartItems(scope, intentId, logger);
+      logger.info(`[payment-events] handleCaptureProjection: zero-amount order, nothing to capture. intentId=${intentId}`);
+      return;
+    }
 
     if (!payment) {
       // 세션은 있는데 payment 행이 없다 = 카트 완료(주문 생성) 워크플로가 아직 payment 를 만들기
