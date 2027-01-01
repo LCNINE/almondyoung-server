@@ -72,6 +72,11 @@ async function main(): Promise<void> {
   console.log(`판매가: ${before.salePrice} → ${after.salePrice}`);
   console.log(`판매 여부(onSale): ${before.onSale} → ${after.onSale}`);
 
+  if (after.amountInStock !== quantity) {
+    console.log(
+      `⚠️ 다시 읽은 수량(${after.amountInStock})이 보낸 수량(${quantity})과 다르다 — 반영되지 않았거나, 그사이 주문이 들어왔을 수 있다.`,
+    );
+  }
   if (after.salePrice !== before.salePrice) {
     console.error('🔴 재고만 보냈는데 판매가가 바뀌었다.');
     process.exitCode = 1;

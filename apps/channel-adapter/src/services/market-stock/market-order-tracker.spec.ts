@@ -323,6 +323,21 @@ describe('MarketOrderTracker.settleVanished', () => {
     expect(result).toEqual({ released: ['o2'], failed: [{ externalOrderId: 'o1', error: 'coupang 500' }] });
   });
 
+  it('한 번에 5건까지만 조회하고, 남은 주문은 다음 호출이 이어서 본다', async () => {
+    const ids = ['o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7'];
+    const { tracker, store } = holding(ids);
+    const read = jest.fn(departed);
+
+    const first = await tracker.settleVanished('coupang', new Set(), read);
+
+    expect(read.mock.calls.length).toBeLessThanOrEqual(5);
+
+    const second = await tracker.settleVanished('coupang', new Set(), read);
+
+    expect([...first.released, ...second.released]).toEqual(ids);
+    expect(store.lines.size).toBe(0);
+  });
+
   it('3번 실패하면 그만둔다', async () => {
     const { tracker, store } = holding(['o1', 'o2', 'o3', 'o4', 'o5']);
     const read = jest.fn().mockRejectedValue(new Error('coupang 500'));

@@ -7,6 +7,11 @@ import { MarketStockRepository, type UnsettledLine } from './market-stock.reposi
 
 /** 수집하지 않은 주문에서 이미 끝난 줄을 봤다는 기록(`polling_change_hashes`) — 같은 주문을 여러 주기 다시 읽는다. */
 const ENDED_LINES_SEEN = 'market_order_ended_lines';
+/**
+ * 사라진 주문은 한 번에 이만큼만 조회한다. 취소된 주문의 조회는 400 이라 제한기가 오류로 센다 — 몰아서 읽으면
+ * 5초에 8건을 채워 주문 수집까지 멈춘다.
+ */
+const MAX_VANISHED_READS = 5;
 /** 사라진 주문을 조회하다 이만큼 실패하면 그 주기는 그만둔다 — 채널이 아플 때 호출을 쌓지 않는다. */
 const MAX_VANISHED_READ_FAILURES = 3;
 
@@ -17,7 +22,7 @@ const MAX_VANISHED_READ_FAILURES = 3;
 @Injectable()
 export class MarketOrderTracker {
   private readonly logger = new Logger(MarketOrderTracker.name);
-  /** 조회 실패로 그만둔 채널의 마지막 실패 주문번호 — 다음에는 그 뒤부터 본다. */
+  /** 대상을 다 못 본 채널의 마지막 조회 주문번호 — 다음에는 그 뒤부터 본다. */
   private readonly resumeAfter = new Map<SalesChannel, string>();
 
   constructor(
@@ -128,25 +133,23 @@ export class MarketOrderTracker {
 
     const observed: string[] = [];
     const failed: { externalOrderId: string; error: string }[] = [];
-    let stoppedAt: string | undefined;
-    for (const externalOrderId of targets) {
+    let readCount = 0;
+    for (const externalOrderId of targets.slice(0, MAX_VANISHED_READS)) {
+      readCount += 1;
       let order: MarketOrder;
       try {
         order = await read(externalOrderId);
       } catch (error) {
         failed.push({ externalOrderId, error: error instanceof Error ? error.message : String(error) });
-        if (failed.length >= MAX_VANISHED_READ_FAILURES) {
-          stoppedAt = externalOrderId;
-          break;
-        }
+        if (failed.length >= MAX_VANISHED_READ_FAILURES) break;
         continue;
       }
       await this.observe(channel, [order]);
       observed.push(externalOrderId);
     }
 
-    if (stoppedAt === undefined) this.resumeAfter.delete(channel);
-    else this.resumeAfter.set(channel, stoppedAt);
+    if (readCount < targets.length) this.resumeAfter.set(channel, targets[readCount - 1]);
+    else this.resumeAfter.delete(channel);
 
     if (observed.length === 0) return { released: [], failed };
     // 그사이 수집된 주문은 줄이 남는다 — 실제로 지워졌는지는 읽어서 확인한다.

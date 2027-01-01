@@ -399,6 +399,20 @@ describe('MarketStockSender', () => {
       expect(failures.size).toBe(23);
     });
 
+    it('마켓 장애나 지원하지 않는 옵션 뒤에는 쉬지 않는다', async () => {
+      const names = ['u0', 'x0', 'a'];
+      const { run, writer, at } = resting(names);
+      writer.write.mockImplementation(async ({ originProductNo }) => {
+        at.push(Date.now() - NOW.getTime());
+        if (originProductNo === 'u0') throw httpError(503);
+      });
+
+      const result = await elapse(run(names.map((id) => send(id, 1))));
+
+      expect(at).toEqual([0, 0]);
+      expect(result).toEqual({ sent: 1, failed: 2, deferred: 0 });
+    });
+
     it('쉬는 시간이 0 이면 쉬지 않는다', async () => {
       const { run, at } = resting(ids(10), 0);
 

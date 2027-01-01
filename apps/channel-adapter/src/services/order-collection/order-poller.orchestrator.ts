@@ -1235,7 +1235,7 @@ export class OrderPollerOrchestrator {
         : fail('fetch', errorMessage(error), {});
     }
     if (!fetched) {
-      return fail('fetch', `채널에서 주문을 찾지 못했다: ${row.externalOrderId}`, {});
+      return fail('fetch', `채널에서 주문을 찾지 못했다(취소·반품됐을 수 있다): ${row.externalOrderId}`, {});
     }
 
     let result: SyncFetchResult;
