@@ -2,7 +2,9 @@ import { HttpService } from '@nestjs/axios';
 import { NaverAuthService } from '../../adapters/naver/clients/naver-auth.client';
 import { NaverProductClient } from '../../adapters/naver/clients/naver-product.client';
 import type { NaverOriginProduct } from '../../zods/naver/naver.product.zod';
-import { NaverStockWriter, type StockSend } from './naver-stock.writer';
+import type { MarketStockItem } from '../../types';
+import type { StockSend } from './market-stock.writer';
+import { NaverStockWriter } from './naver-stock.writer';
 
 const read = (over: Partial<NaverOriginProduct> = {}): NaverOriginProduct => ({
   statusType: 'SALE',
@@ -46,6 +48,40 @@ describe('NaverStockWriter', () => {
     await writer.write(prepared.write);
     return prepared;
   };
+
+  describe('묶음', () => {
+    const plan = (...ids: string[]) =>
+      ids.map((channelItemId) => ({ channelItemId, quantity: 1, cause: 'changed' as const }));
+    const items = (...rows: [string, string | null][]) =>
+      new Map(rows.map(([id, parentProductId]) => [id, { parentProductId } as MarketStockItem]));
+
+    it('원상품마다 묶고, 묶음은 첫 줄의 자리에서 나간다', () => {
+      const { batches, unsendable } = writer.batches(plan('a', 'b', 'c'), items(['a', 'P'], ['b', 'Q'], ['c', 'P']));
+
+      expect(batches.map(({ key, sends }) => [key, sends.map((row) => row.channelItemId)])).toEqual([
+        ['P', ['a', 'c']],
+        ['Q', ['b']],
+      ]);
+      expect(unsendable).toEqual([]);
+    });
+
+    it('원상품번호를 모르면 묶지 않고 이유를 준다', () => {
+      const { batches, unsendable } = writer.batches(plan('a', '처음 보는 상품'), items(['a', null]));
+
+      expect(batches).toEqual([]);
+      expect(unsendable).toEqual([
+        { channelItemId: 'a', reason: '원상품번호를 모른다 — 첫 주문이 오면 배운다' },
+        { channelItemId: '처음 보는 상품', reason: '원상품번호를 모른다 — 첫 주문이 오면 배운다' },
+      ]);
+    });
+  });
+
+  it('거절 뒤에는 쉬지 않고, 장애와 그 상품만의 거절을 가른다', () => {
+    const failed = (status: number) => writer.failureKind(Object.assign(new Error(), { status }));
+
+    expect(writer.restAfterRejectionMs).toBe(0);
+    expect([failed(503), failed(400)]).toEqual(['unavailable', 'rejected']);
+  });
 
   describe('옵션 재고', () => {
     it('옵션 둘은 한 요청에 묶고, 숨긴 옵션은 숨긴 채로 보낸다', async () => {

@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
+import { isNaverUnavailable } from '../../adapters/naver/clients/naver-base.client';
 import { NaverProductClient, type NaverOptionStock } from '../../adapters/naver/clients/naver-product.client';
+import type { MarketStockItem } from '../../types';
+import type { PlannedSend } from './market-stock.plan';
+import type { MarketStockWriter, StockFailureKind, StockSend, Unsendable } from './market-stock.writer';
 import { resolveNaverStockTarget, type NaverStockTarget } from './naver-stock.target';
-
-export type StockSend = { channelItemId: string; quantity: number };
 
 export type PreparedNaverWrite = {
   originProductNo: string;
@@ -12,16 +14,40 @@ export type PreparedNaverWrite = {
 
 /** 네이버만 부른다 — DB 를 모른다. */
 @Injectable()
-export class NaverStockWriter {
+export class NaverStockWriter implements MarketStockWriter {
+  readonly channel = 'naver';
+  readonly restAfterRejectionMs = 0;
+
   constructor(private readonly client: NaverProductClient) {}
+
+  /** 네이버는 원상품 단위로 받는다. 묶음의 순서는 계획에서 첫 줄이 놓인 자리다. */
+  batches(plan: readonly PlannedSend[], items: ReadonlyMap<string, MarketStockItem>) {
+    const groups = new Map<string, StockSend[]>();
+    const unsendable: Unsendable[] = [];
+    for (const { channelItemId, quantity } of plan) {
+      const parent = items.get(channelItemId)?.parentProductId;
+      if (!parent) {
+        unsendable.push({ channelItemId, reason: '원상품번호를 모른다 — 첫 주문이 오면 배운다' });
+        continue;
+      }
+      const group = groups.get(parent) ?? [];
+      group.push({ channelItemId, quantity });
+      groups.set(parent, group);
+    }
+    return { batches: [...groups].map(([key, sends]) => ({ key, sends })), unsendable };
+  }
+
+  failureKind(error: unknown): StockFailureKind {
+    return isNaverUnavailable(error) ? 'unavailable' : 'rejected';
+  }
 
   async prepare(
     originProductNo: string,
     sends: readonly StockSend[],
-  ): Promise<{ write: PreparedNaverWrite; unsupported: { channelItemId: string; reason: string }[] }> {
+  ): Promise<{ write: PreparedNaverWrite; unsupported: Unsendable[] }> {
     const product = await this.client.getOriginProduct(originProductNo);
     const prepared: PreparedNaverWrite['sends'] = [];
-    const unsupported: { channelItemId: string; reason: string }[] = [];
+    const unsupported: Unsendable[] = [];
 
     for (const send of sends) {
       const { channelItemId } = send;

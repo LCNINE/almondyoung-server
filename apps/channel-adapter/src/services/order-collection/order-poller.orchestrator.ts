@@ -577,6 +577,11 @@ export class OrderPollerOrchestrator {
       } catch (error) {
         this.logger.error(`[${provider.channel}] 처리 실패 자동 재시도 중단: ${errorMessage(error)}`);
       }
+      try {
+        await this.settleVanishedMarketOrders(provider, marketOrders, processingFailures);
+      } catch (error) {
+        this.logger.error(`[${provider.channel}] 목록에서 사라진 주문 정리 중단: ${errorMessage(error)}`);
+      }
     } catch (error) {
       await this.syncStatusService.recordSyncFailure(channelType, 'orders', {
         message: error.message,
@@ -1158,6 +1163,32 @@ export class OrderPollerOrchestrator {
     return this.marketOrderTracker.requestResend(channel, [order], new Set([order.externalOrderId]));
   }
 
+  /** 목록에 있었는데 읽지 못한 주문(`fetch`)은 사라진 것이 아니라 본 것으로 친다 (#1246). */
+  private async settleVanishedMarketOrders(
+    provider: ChannelOrderProvider,
+    marketOrders: readonly MarketOrder[] | undefined,
+    processingFailures: readonly OrderProcessingFailureItem[],
+  ): Promise<void> {
+    const read = provider.readMarketOrder?.bind(provider);
+    if (!read || !marketOrders) return;
+
+    const seen = new Set([
+      ...marketOrders.map((order) => order.externalOrderId),
+      ...processingFailures.filter((failure) => failure.stage === 'fetch').map((failure) => failure.externalOrderId),
+    ]);
+    const { released, failed } = await this.marketOrderTracker.settleVanished(provider.channel, seen, read);
+    if (released.length > 0) {
+      this.logger.log(
+        `[${provider.channel}] 목록에서 사라진 주문 ${released.length}건의 줄을 지웠다: ${released.join(', ')}`,
+      );
+    }
+    if (failed.length > 0) {
+      this.logger.warn(
+        `[${provider.channel}] 목록에서 사라진 주문을 조회하지 못해 계속 뺀다: ${failed.map(({ externalOrderId, error }) => `${externalOrderId}(${error})`).join(', ')}`,
+      );
+    }
+  }
+
   /** 채널 주기 끝의 자동 재시도 (스펙 §6.1·§6.2). syncable 이 아닌 provider 는 행을 그대로 둔다. */
   private async retryProcessingFailures(provider: ChannelOrderProvider, cycleStartedAt: Date): Promise<void> {
     if (!isSyncableProvider(provider)) {
@@ -1204,7 +1235,7 @@ export class OrderPollerOrchestrator {
         : fail('fetch', errorMessage(error), {});
     }
     if (!fetched) {
-      return fail('fetch', `채널에서 주문을 찾지 못했다: ${row.externalOrderId}`, {});
+      return fail('fetch', `채널에서 주문을 찾지 못했다(취소·반품됐을 수 있다): ${row.externalOrderId}`, {});
     }
 
     let result: SyncFetchResult;

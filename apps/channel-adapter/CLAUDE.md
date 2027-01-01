@@ -108,14 +108,17 @@ OrderPollerOrchestrator (@Cron 5분)
 - `Record<SalesChannel, …>` 가 exhaustive 라 채널 추가 시 컴파일러가 모든 결정을 요구한다
 
 ### 3-5c. 마켓에 보낼 재고 (#1246)
-`services/market-stock/` 이 네이버·쿠팡에 보낼 재고를 매분 정해 `market_stock_items.planned_*` 에 남기고, `act` 인 채널에는 보낸다. 스위치 env 는 둘이다(쉼표 목록, 둘 다 비면 꺼짐). `MARKET_STOCK_OBSERVE_CHANNELS` 는 정해서 남기기만 하고, `MARKET_STOCK_ACT_CHANNELS` 는 마켓에 보낸다(둘 다 있으면 act). 전송은 네이버만 있어 act 에 다른 채널을 적으면 기동이 거부된다. 판매채널이 꺼져 있으면 보내지 않는다.
+`services/market-stock/` 이 네이버·쿠팡에 보낼 재고를 매분 정해 `market_stock_items.planned_*` 에 남기고, `act` 인 채널에는 보낸다. 스위치 env 는 둘이다(쉼표 목록, 둘 다 비면 꺼짐). `MARKET_STOCK_OBSERVE_CHANNELS` 는 정해서 남기기만 하고, `MARKET_STOCK_ACT_CHANNELS` 는 마켓에 보낸다(둘 다 있으면 act). 판매채널이 꺼져 있으면 보내지 않는다.
 - 회차는 DB 잠금(`services/cycle-lock.ts` 의 `MARKET_STOCK_LOCK`)으로 감싼다. 앞 회차가 아직 돌면 건너뛴다 — 겹치면 옛 수량이 나중에 나갈 수 있다.
 - 마켓에 쓰기 **전에** «다시 보낼 표시»(`requestResend`)를 달고, 성공하면 `markSent` 가 지운다. 응답을 못 받거나 중간에 죽어도 다음 회차가 다시 보낸다.
-- 네이버 장애(응답 없음, 5xx, 429, 401, 토큰 발급 실패)가 상품 3개 연달아 나면 남은 상품은 다음 회차로 미룬다. 상품 하나만의 거절은 세지 않는다.
+- 순서와 기록은 `MarketStockSender` 하나가 맡는다. 채널마다 다른 것(묶는 단위, 조회, 쓰기, 오류 가르기, 거절 뒤 쉬는 시간)만 `MarketStockWriter`(`market-stock.writer.ts`)를 구현한다. DB 를 모른다. 채널은 한 회차 안에서 나란히 돈다.
+- 마켓 장애(응답 없음, 5xx, 429, 401, 네이버는 토큰 발급 실패, 쿠팡은 403)가 상품 3개 연달아 나면 남은 상품은 다음 회차로 미룬다. 상품 하나만의 거절은 세지 않는다.
+- 쿠팡은 거절 뒤 2초 쉰다 — 5초에 오류 8건이면 쿠팡 호출 전체(주문 수집 포함)가 10분 멈춘다. 이미 멈춰 있으면 재고 쓰기는 기다리지 않고 `CoupangPausedError` 를 던진다(회차 잠금을 쥐고 있다). 그 상품은 실패 기록 없이 미룬다.
 수량은 core 가 정한다(`POST /internal/channel-listings/market-quantities`). 이 앱은 core 가 아직 모르는 마켓 주문의 수량(`market_unsettled_order_lines`)만 실어 보낸다.
 - 마켓 주문을 읽는 길(수집 주기, 재시도, 격리 풀기, 즉시 끌어오기)은 모두 주문을 처리하기 **전에** `MarketOrderTracker.observe` 를 부른다. 매핑이 먼저 생기면 새 주문이 «이미 core 에 들어간 주문»으로 보여 팔린 수량을 빼지 못한다.
 - 0 은 언제든 보낸다. 0 이 아닌 값은 `sync_statuses.caught_up_at` 이 차 있을 때(수집이 현재까지 다 읽고 끝난 뒤)만 보낸다.
 - 새 마켓 source 는 스냅샷에 `marketStock` 을, 결과에 `caughtUp` 을 낸다. Medusa 는 내지 않는다.
+- 매 주기 열린 주문을 통째로 훑는 source(`rescansOpenOrders`, 지금은 쿠팡)는 남긴 주문이 목록에 없으면 단건 조회해 다시 본다(`MarketOrderTracker.settleVanished`). 채널에서 바로 출고·취소된 주문의 수량을 계속 빼지 않기 위해서다. 스위치와 상관없이 수집 주기마다 돈다.
 설계 `docs/superpowers/specs/2026-12-31-market-stock-sync-design.md`.
 
 ### 3-6. Core(legacy PIM) → Medusa 상품 동기화 흐름

@@ -1,4 +1,4 @@
-import { CoupangRateLimiter } from './coupang-rate-limiter';
+import { CoupangPausedError, CoupangRateLimiter } from './coupang-rate-limiter';
 
 function make() {
   let t = 1_000_000;
@@ -66,6 +66,23 @@ describe('CoupangRateLimiter', () => {
     await limiter.acquire();
     expect(sleeps[0]).toBeGreaterThan(599_000);
     expect(sleeps[0]).toBeLessThanOrEqual(600_000);
+  });
+
+  it('멈춘 동안 기다리지 않는 호출은 바로 던진다', async () => {
+    const { limiter, sleeps } = make();
+    limiter.recordRateLimited();
+    const before = limiter.callCount;
+    await expect(limiter.acquire({ waitWhilePaused: false })).rejects.toThrow(CoupangPausedError);
+    expect(sleeps).toEqual([]);
+    expect(limiter.callCount).toBe(before);
+  });
+
+  it('초당 한도는 기다린다', async () => {
+    const { limiter, sleeps } = make();
+    await limiter.acquire({ waitWhilePaused: false });
+    await limiter.acquire({ waitWhilePaused: false });
+    await limiter.acquire({ waitWhilePaused: false });
+    expect(sleeps).toHaveLength(1);
   });
 
   it('acquire 가 통과한 횟수를 센다 — 주기 로그가 쿠팡 호출 수를 앞뒤로 읽는다', async () => {

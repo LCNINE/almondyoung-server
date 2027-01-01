@@ -183,6 +183,11 @@ export interface ChannelOrderProvider {
   acknowledgeCollected?(externalOrderIds: string[]): Promise<void>;
   /** 채널에 접수되지 않은 채 남은 주문번호 — 수집하지 않은 주문도 섞여 있어 오케스트레이터가 거른다. */
   listUnacknowledged?(): Promise<string[]>;
+  /**
+   * 주문 하나의 마켓 줄만 읽는다 — 번역하지 않는다. 채널이 빈 응답을 주면 `lines: []`.
+   * 열린 주문을 통째로 훑는 source(`RescanningChannelOrderSource`)만 생긴다.
+   */
+  readMarketOrder?(externalOrderId: string): Promise<MarketOrder>;
 }
 
 export function isAcknowledgingProvider(

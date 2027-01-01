@@ -188,6 +188,15 @@ export function isReplayableSource(source: ChannelOrderSource): source is Replay
   return typeof (source as ReplayableChannelOrderSource).fetchOrder === 'function';
 }
 
+/** 매 주기 열린 주문을 통째로 훑는 source. 남긴 주문이 목록에 없으면 다른 상태로 넘어간 것이다. */
+export interface RescanningChannelOrderSource extends ReplayableChannelOrderSource {
+  readonly rescansOpenOrders: true;
+}
+
+export function isRescanningSource(source: ChannelOrderSource): source is RescanningChannelOrderSource {
+  return 'rescansOpenOrders' in source && source.rescansOpenOrders === true;
+}
+
 /** 창 안에서 단건 조회에 실패한 주문 (#1016 1번 행). 삼키면 다른 주문이 워터마크를 밀어 그 주문이 조용히 사라진다. */
 export interface ChannelOrderFetchFailure {
   externalOrderId: string;

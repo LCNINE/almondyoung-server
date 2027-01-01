@@ -133,7 +133,10 @@ export class CoupangOrderClient extends CoupangBaseClient {
       return body;
     } catch (error) {
       this.logger.error(`❌ 쿠팡 발주서 단건 조회 (orderId) 실패 (${orderId}):`, error);
-      throw new Error(`쿠팡 발주서 단건 조회 (orderId) 실패: ${error.message}`);
+      // `status` 를 잃으면 취소·반품된 주문의 400 을 가려낼 수 없다.
+      throw Object.assign(new Error(`쿠팡 발주서 단건 조회 (orderId) 실패: ${error.message}`), {
+        status: error.status,
+      });
     }
   }
 

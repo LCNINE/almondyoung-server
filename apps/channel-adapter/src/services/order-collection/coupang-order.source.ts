@@ -14,7 +14,7 @@ import {
   MarketOrder,
   MarketStockLine,
   AcknowledgingChannelOrderSource,
-  ReplayableChannelOrderSource,
+  RescanningChannelOrderSource,
   WindowedChannelOrderSource,
   WindowedFetchResult,
 } from './channel-order-source.interface';
@@ -109,9 +109,10 @@ interface ParsedReceipt extends RawReceipt {
 
 @Injectable()
 export class CoupangOrderSource
-  implements ReplayableChannelOrderSource, WindowedChannelOrderSource, AcknowledgingChannelOrderSource
+  implements RescanningChannelOrderSource, WindowedChannelOrderSource, AcknowledgingChannelOrderSource
 {
   readonly channel: SalesChannel = 'coupang';
+  readonly rescansOpenOrders = true;
   private readonly logger = new Logger(CoupangOrderSource.name);
 
   constructor(
@@ -263,10 +264,17 @@ export class CoupangOrderSource
 
   /**
    * replay·즉시 끌어오기 전용 단건. 주기 스캔과 같은 스냅샷을 만들되 취소 접수는 싣지 않는다 — replay 는 주문 후보만
-   * 다시 처리하고, 출고중지요청은 다음 주기 스캔이 다시 준다. 실패는 그대로 throw 한다.
+   * 다시 처리하고, 출고중지요청은 다음 주기 스캔이 다시 준다. 취소·반품된 주문의 400 은 `null`, 그 밖의 실패는 그대로
+   * throw 한다. 수집 주기는 그 400 도 실패로 남긴다 — 수집한 주문의 취소가 흔적 없이 사라지면 안 된다.
    */
   async fetchOrder(externalOrderId: string): Promise<ChannelOrderSnapshot | null> {
-    const sheets = await this.fetchSheetsByOrderId(externalOrderId);
+    let sheets: ParsedSheet[];
+    try {
+      sheets = await this.fetchSheetsByOrderId(externalOrderId);
+    } catch (error) {
+      if (isCancelledOrReturned(error)) return null;
+      throw error;
+    }
     if (sheets.length === 0) return null;
     return this.buildSnapshot(externalOrderId, sheets, [], new Date().toISOString());
   }
@@ -649,6 +657,16 @@ export class CoupangOrderSource
       ];
     });
   }
+}
+
+/**
+ * 취소·반품된 주문의 단건 조회는 빈 응답이 아니라 400 이다(쿠팡 공식 문서, 반복 호출하지 말라고 한다) — «발주서 없음»으로 읽는다.
+ * 틀린 주문번호·다른 판매자의 주문도 400 이라 문구까지 본다.
+ */
+function isCancelledOrReturned(error: unknown): boolean {
+  return (
+    error instanceof Error && 'status' in error && error.status === 400 && error.message.includes('취소 또는 반품')
+  );
 }
 
 /** 응답 봉투가 타입대로 왔는지 런타임에 본다 — 타입은 검증된 적 없는 약속일 뿐이다. */

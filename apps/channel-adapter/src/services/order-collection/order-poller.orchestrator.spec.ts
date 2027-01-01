@@ -2772,7 +2772,12 @@ describe('OrderPollerOrchestrator — 마켓이 판 수량 기록 (#1246)', () =
 
   function setup(
     fetchOrders: jest.Mock,
-    options: { channel?: 'naver' | 'medusa'; failEnqueue?: boolean; acknowledge?: jest.Mock } = {},
+    options: {
+      channel?: 'naver' | 'medusa' | 'coupang';
+      failEnqueue?: boolean;
+      acknowledge?: jest.Mock;
+      readMarketOrder?: jest.Mock;
+    } = {},
   ) {
     for (const level of ['warn', 'error'] as const) {
       jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined);
@@ -2794,6 +2799,7 @@ describe('OrderPollerOrchestrator — 마켓이 판 수량 기록 (#1246)', () =
           fetchOrders,
           fetchOrderForSync,
           ...(options.acknowledge ? { acknowledgeCollected: options.acknowledge } : {}),
+          ...(options.readMarketOrder ? { readMarketOrder: options.readMarketOrder } : {}),
         } as ChannelOrderProvider,
       ],
       syncStatus as any,
@@ -2809,7 +2815,18 @@ describe('OrderPollerOrchestrator — 마켓이 판 수량 기록 (#1246)', () =
       tracker,
     );
     const caughtUp = () => syncStatus.recordSyncComplete.mock.calls.at(-1)?.[2].caughtUp;
-    return { orchestrator, syncStatus, db, store, observe, requestResend, caughtUp, failures, fetchOrderForSync };
+    return {
+      orchestrator,
+      syncStatus,
+      db,
+      store,
+      tracker,
+      observe,
+      requestResend,
+      caughtUp,
+      failures,
+      fetchOrderForSync,
+    };
   }
 
   it('새 주문을 수집한 주기에 줄이 남고 매핑도 생긴다 — 순서가 바뀌면 «이미 core 에 들어간 주문»으로 보인다', async () => {
@@ -2979,6 +2996,55 @@ describe('OrderPollerOrchestrator — 마켓이 판 수량 기록 (#1246)', () =
     await orchestrator.poll();
 
     expect(requestResend.mock.invocationCallOrder[0]).toBeLessThan(acknowledge.mock.invocationCallOrder[0]);
+  });
+
+  describe('채널 목록에서 사라진 주문', () => {
+    const departed = () =>
+      jest.fn(async (externalOrderId: string) => ({
+        externalOrderId,
+        lines: [{ channelItemId: `item-${externalOrderId}`, unsettledQuantity: 2, onlyIfCollected: true as const }],
+      }));
+    const held = (externalOrderId: string) => [{ channelItemId: `item-${externalOrderId}`, quantity: 2 }];
+
+    it('하나씩 조회해 줄을 지우고 번호를 남긴다', async () => {
+      const readMarketOrder = departed();
+      const { orchestrator, store } = setup(read([], []), { channel: 'coupang', readMarketOrder });
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+      const log = jest.spyOn(Logger.prototype, 'log');
+      store.lines.set('Y', held('Y'));
+
+      await orchestrator.poll();
+
+      expect(store.lines.size).toBe(0);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('core 재고를 손으로 맞춘다: Y'));
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('1건의 줄을 지웠다: Y'));
+    });
+
+    it('목록에는 있는데 읽지 못한 주문은 사라진 것이 아니다', async () => {
+      const readMarketOrder = departed();
+      const { orchestrator, store } = setup(read([], [unread('X')]), { channel: 'coupang', readMarketOrder });
+      store.lines.set('X', held('X'));
+      store.lines.set('Y', held('Y'));
+
+      await orchestrator.poll();
+
+      expect(readMarketOrder.mock.calls).toEqual([['Y']]);
+      expect([...store.lines.keys()]).toEqual(['X']);
+    });
+
+    it('정리에 실패해도 주기는 성공이다', async () => {
+      const { orchestrator, syncStatus, tracker } = setup(read([], []), {
+        channel: 'coupang',
+        readMarketOrder: departed(),
+      });
+      const settle = jest.spyOn(tracker, 'settleVanished').mockRejectedValue(new Error('db down'));
+
+      await orchestrator.poll();
+
+      expect(settle).toHaveBeenCalledTimes(1);
+      expect(syncStatus.recordSyncComplete).toHaveBeenCalledTimes(1);
+      expect(syncStatus.recordSyncFailure).not.toHaveBeenCalled();
+    });
   });
 
   describe('주기 밖에서 되살린 주문', () => {

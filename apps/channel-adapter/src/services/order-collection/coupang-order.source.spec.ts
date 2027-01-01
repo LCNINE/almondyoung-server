@@ -733,6 +733,40 @@ describe('CoupangOrderSource', () => {
     });
   });
 
+  describe('취소·반품된 주문의 단건 조회는 400 이다 (#1246)', () => {
+    const badRequest = (message: string) =>
+      Object.assign(new Error(`쿠팡 발주서 단건 조회 (orderId) 실패: 쿠팡 400: {"code":400,"message":"${message}"}`), {
+        status: 400,
+      });
+    const cancelled = () => badRequest('해당 주문이 취소 또는 반품 되었습니다.');
+
+    it('발주서가 없는 것으로 읽는다', async () => {
+      getSingleOrderSheetByOrderId.mockRejectedValue(cancelled());
+
+      await expect(source.fetchOrder(ORDER_A)).resolves.toBeNull();
+    });
+
+    it('수집 주기에서는 즉시취소만 있는 주문도 실패로 남긴다 — 수집한 주문의 취소가 흔적 없이 사라지면 안 된다', async () => {
+      instantCancels = [
+        receipt('500000000000000004', ORDER_B, 'CANCEL_REQUEST', [{ vendorItemId: 300000003, cancelCount: 2 }]),
+      ];
+      getSingleOrderSheetByOrderId.mockRejectedValue(cancelled());
+
+      const { cancelledOrders, fetchFailures } = await source.fetchOrdersInWindow(null);
+
+      expect(cancelledOrders).toEqual([]);
+      expect(fetchFailures).toEqual([
+        expect.objectContaining({ externalOrderId: ORDER_B, error: expect.stringContaining('취소 또는 반품') }),
+      ]);
+    });
+
+    it('다른 400 은 던진다 — 틀린 주문번호를 취소로 읽지 않는다', async () => {
+      getSingleOrderSheetByOrderId.mockRejectedValue(badRequest('다른 판매자의 주문입니다.'));
+
+      await expect(source.fetchOrder(ORDER_A)).rejects.toThrow('다른 판매자의 주문');
+    });
+  });
+
   describe('fetchOrder', () => {
     it('단건 조회로 같은 스냅샷을 만든다', async () => {
       singleSheets[ORDER_A] = [sheet(ORDER_A, BOX_A1, 'ACCEPT', [item(300000001)])];
@@ -743,6 +777,16 @@ describe('CoupangOrderSource', () => {
       expect(snapshot?.paymentState).toBe('accepted');
       expect(snapshot?.lines.map((line) => line.channelOrderItemId)).toEqual([`${ORDER_A}:300000001`]);
       expect(snapshot?.sourceUpdatedAt).toBe(NOW.toISOString());
+    });
+
+    it('상품준비중을 지난 주문은 우리가 수집한 주문일 때만 세라고 표시한다 — 밖에서 출고된 주문의 줄이 지워지는 근거다 (#1246)', async () => {
+      singleSheets[ORDER_A] = [sheet(ORDER_A, BOX_A1, 'DEPARTURE', [item(300000001)])];
+
+      const snapshot = await source.fetchOrder(ORDER_A);
+
+      expect(snapshot?.marketStock).toEqual([
+        { channelItemId: '300000001', unsettledQuantity: 2, onlyIfCollected: true },
+      ]);
     });
 
     it('0건이면 null', async () => {
