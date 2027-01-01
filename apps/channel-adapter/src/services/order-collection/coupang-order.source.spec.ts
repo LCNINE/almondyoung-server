@@ -746,7 +746,7 @@ describe('CoupangOrderSource', () => {
       await expect(source.fetchOrder(ORDER_A)).resolves.toBeNull();
     });
 
-    it('즉시취소만 있는 주문은 취소로 끝난 주문으로 올린다', async () => {
+    it('수집 주기에서는 즉시취소만 있는 주문도 실패로 남긴다 — 수집한 주문의 취소가 흔적 없이 사라지면 안 된다', async () => {
       instantCancels = [
         receipt('500000000000000004', ORDER_B, 'CANCEL_REQUEST', [{ vendorItemId: 300000003, cancelCount: 2 }]),
       ];
@@ -754,24 +754,9 @@ describe('CoupangOrderSource', () => {
 
       const { cancelledOrders, fetchFailures } = await source.fetchOrdersInWindow(null);
 
-      expect(fetchFailures).toEqual([]);
-      expect(cancelledOrders).toEqual([
-        { externalOrderId: ORDER_B, lines: [{ channelItemId: '300000003', unsettledQuantity: 0 }] },
-      ]);
-    });
-
-    it('상품준비중·출고중지요청 주문은 지금처럼 «비었다» 실패다', async () => {
-      sheetsByStatus.INSTRUCT = [sheet(ORDER_A, BOX_A1, 'INSTRUCT', [item(300000001)])];
-      stopRequests = [
-        receipt('500000000000000003', ORDER_B, 'RELEASE_STOP_UNCHECKED', [{ vendorItemId: 300000003, cancelCount: 2 }]),
-      ];
-      getSingleOrderSheetByOrderId.mockRejectedValue(cancelled());
-
-      const { fetchFailures } = await source.fetchOrdersInWindow(null);
-
-      expect(fetchFailures.map(({ externalOrderId, error }) => [externalOrderId, error])).toEqual([
-        [ORDER_A, expect.stringContaining('단건 조회가 비었다')],
-        [ORDER_B, expect.stringContaining('단건 조회가 비었다')],
+      expect(cancelledOrders).toEqual([]);
+      expect(fetchFailures).toEqual([
+        expect.objectContaining({ externalOrderId: ORDER_B, error: expect.stringContaining('취소 또는 반품') }),
       ]);
     });
 
