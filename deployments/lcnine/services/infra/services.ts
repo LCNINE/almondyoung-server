@@ -1199,6 +1199,13 @@ export function setup(infra: SharedInfra) {
     // live 만: CloudFront 표준 액세스 로그 → S3 (정부망 IP 발견용, 위 블록 참조).
     transform: {
       ...(storefrontCdnTransform ? { cdn: storefrontCdnTransform } : {}),
+      // 서버가 Medusa·Core 조회 결과를 `_cache/__fetch/<빌드 ID>/` 에 쌓는데, 배포마다 빌드 ID 가 바뀌어 옛 폴더는
+      // 다시 읽히지 않은 채 남는다(2026-12 에 버킷의 거의 전부가 이것이었다). 지금 빌드의 항목이 지워져도 다음 요청이
+      // 다시 받아 쓰므로, 수명(revalidate)이 얼마든, 없든 만든 지 7일이 지나면 지운다.
+      // 페이지 캐시(`_cache/<빌드 ID>/`)와 정적 자산(`_assets/`)은 이 규칙에 걸리지 않는다.
+      assets: (bucketArgs) => {
+        bucketArgs.lifecycle = [{ id: 'expire-fetch-cache', prefix: '_cache/__fetch/', expiresIn: '7 days' }];
+      },
       // Lambda 환경변수 4KB 한도: 빌드 때 번들에 박히는 지도 키는 서버 함수에 넘기지 않는다.
       server: (serverArgs) => {
         serverArgs.environment = $output(serverArgs.environment).apply(
