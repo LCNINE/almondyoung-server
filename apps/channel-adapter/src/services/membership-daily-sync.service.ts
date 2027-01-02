@@ -7,6 +7,12 @@ import { MembershipServiceClient } from './membership-service.client';
 import { cafe24MemberMappings } from '../schema';
 import type { ChannelAdapterSchema } from '../types';
 
+/**
+ * 하루에 빼도 되는 인원. 평소에는 이벤트가 이미 뺐으므로 0~몇 명이다. 이보다 많으면 이벤트가 통째로 멈췄거나
+ * 판정이 틀린 것이라, 돈 낸 회원을 무더기로 빼는 대신 멈추고 사람이 본다.
+ */
+const removalLimit = (groupSize: number) => Math.max(20, Math.floor(groupSize * 0.1));
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -65,8 +71,7 @@ export class MembershipDailySyncService {
    * 이 신규가입자들은 어떤 백스톱도 없이 영구히 그룹에 못 들어간다.
    *
    * 이 크론은 SSOT 활성 회원 전수를 받아 그룹 소속을 보장(누락분 추가)해 그 구멍을 메운다.
-   * 만료분 제거는 실시간 EXPIRED 이벤트 + reconcileMembership(cafe24) 가 담당하므로
-   * 여기서는 add 만 한다(오제거 위험 회피).
+   * 여기서는 add 만 한다. 끝난 회원을 빼는 것은 removeEndedMembersFromGroup 이 맡는다.
    */
   @CronOnce('30 2 * * *', { name: 'membership-daily-group-reconcile', timeZone: 'Asia/Seoul' })
   async reconcileAllActiveMembersToGroup(): Promise<void> {
@@ -99,6 +104,63 @@ export class MembershipDailySyncService {
       );
     } catch (error) {
       this.logger.error('전체 활성회원 그룹 정합화 크론 실패', error?.stack);
+    }
+  }
+
+  /**
+   * 이용권이 끝났는데 Medusa 멤버십 그룹에 남은 회원을 뺀다 (매일 새벽 3시 30분, #481).
+   *
+   * 해지·만료 이벤트가 유실되거나 가입 이벤트보다 먼저 처리되면, cafe24 매핑이 없는 회원은 이 크론 말고는
+   * 빼 줄 곳이 없어 회원가로 계속 산다.
+   */
+  @CronOnce('30 3 * * *', { name: 'membership-daily-group-removal', timeZone: 'Asia/Seoul' })
+  async removeEndedMembersFromGroup(): Promise<void> {
+    try {
+      // 그룹을 먼저 읽는다 — 그 사이 가입한 회원은 나중에 읽은 이용권 목록에 들어 있다.
+      const members = await this.membershipMedusaSyncService.listMembershipGroupMembers();
+      if (!members) return;
+      const holders = new Set(await this.membershipServiceClient.getCurrentHolderUserIds());
+      if (holders.size === 0) {
+        this.logger.error('이용권을 가진 회원이 0명으로 왔다 — 믿지 않고 그룹 제거를 멈춘다');
+        return;
+      }
+
+      const ended: { customerId: string; userId: string }[] = [];
+      let unknown = 0;
+      for (const { customerId, userId } of members) {
+        if (!userId) unknown += 1;
+        else if (!holders.has(userId)) ended.push({ customerId, userId });
+      }
+
+      const limit = removalLimit(members.length);
+      if (ended.length > limit) {
+        this.logger.error(
+          `그룹 제거 대상이 한도를 넘어 아무도 빼지 않는다 — 대상 ${ended.length}명, 한도 ${limit}명, 그룹 ${members.length}명`,
+        );
+        return;
+      }
+
+      let removed = 0;
+      let kept = 0;
+      let failed = 0;
+      for (const { customerId, userId } of ended) {
+        try {
+          const outcome = await this.membershipMedusaSyncService.removeFromMembershipGroupIfEnded(customerId, userId);
+          if (outcome === 'removed') removed += 1;
+          else kept += 1;
+        } catch (err) {
+          failed += 1;
+          this.logger.error(`userId=${userId} 그룹 제거 실패: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        await sleep(200);
+      }
+
+      this.logger.log(
+        `끝난 회원 그룹 제거 완료: 그룹 ${members.length}명 ` +
+          `(제거 ${removed} / 재가입 등으로 유지 ${kept} / 실패 ${failed} / 회원번호 없음 ${unknown})`,
+      );
+    } catch (error) {
+      this.logger.error('끝난 회원 그룹 제거 크론 실패', error instanceof Error ? error.stack : String(error));
     }
   }
 

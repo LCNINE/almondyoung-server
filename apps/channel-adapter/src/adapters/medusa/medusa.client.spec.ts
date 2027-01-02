@@ -1103,6 +1103,57 @@ describe('MedusaClient.addCustomerToGroup', () => {
   });
 });
 
+describe('MedusaClient.listCustomersInGroup', () => {
+  const GROUP = 'cusgroup_membership';
+  type Row = { id: string; metadata: Record<string, unknown> | null; groups: { id: string }[] };
+
+  /** limit·offset 을 지키는 가짜 목록 */
+  function makeClient(rows: Row[]) {
+    const list = jest.fn(({ limit, offset }: { limit: number; offset: number }) =>
+      Promise.resolve({ customers: rows.slice(offset, offset + limit), count: rows.length, limit, offset }),
+    );
+    const client = Object.create(MedusaClient.prototype) as MedusaClient;
+    Object.defineProperties(client, {
+      sdk: { value: { admin: { customer: { list } } } },
+      logger: { value: { log: jest.fn(), warn: jest.fn(), error: jest.fn() } },
+    });
+    return { client, list };
+  }
+
+  const row = (n: number, over: Partial<Row> = {}): Row => ({
+    id: `cus_${n}`,
+    metadata: { almond_user_id: `user-${n}` },
+    groups: [{ id: GROUP }],
+    ...over,
+  });
+
+  it('한 쪽에 다 안 담겨도 끝까지 읽는다', async () => {
+    const rows = Array.from({ length: 450 }, (_, n) => row(n));
+    const { client } = makeClient(rows);
+
+    const members = await client.listCustomersInGroup(GROUP);
+
+    expect(members.map((m) => m.customerId)).toEqual(rows.map((r) => r.id));
+    expect(members[0]).toEqual({ customerId: 'cus_0', userId: 'user-0' });
+  });
+
+  it('회원번호가 없는 고객은 userId 를 null 로 돌려준다', async () => {
+    const { client } = makeClient([row(1, { metadata: null }), row(2, { metadata: {} })]);
+
+    await expect(client.listCustomersInGroup(GROUP)).resolves.toEqual([
+      { customerId: 'cus_1', userId: null },
+      { customerId: 'cus_2', userId: null },
+    ]);
+  });
+
+  // 이 목록은 «뺄 사람» 을 고르는 데 쓰인다. 필터가 안 먹어 온 고객이 와도 그룹 밖은 섞이지 않아야 한다.
+  it('그룹에 속하지 않은 고객이 응답에 섞여 와도 버린다', async () => {
+    const { client } = makeClient([row(1), row(2, { groups: [{ id: 'cusgroup_other' }] })]);
+
+    await expect(client.listCustomersInGroup(GROUP)).resolves.toEqual([{ customerId: 'cus_1', userId: 'user-1' }]);
+  });
+});
+
 describe('MedusaClient.refreshCustomerCartPrices', () => {
   function makeRefreshClient() {
     const client = Object.create(MedusaClient.prototype) as MedusaClient;

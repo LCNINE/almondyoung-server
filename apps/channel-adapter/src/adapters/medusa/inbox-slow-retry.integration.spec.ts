@@ -45,7 +45,8 @@ describeIfDb('Inbox 슬로우 재시도 — 고객 미존재 순서역전 (Postg
     const syncService = new MembershipMedusaSyncService(
       medusaClient as never,
       { trackEffect: jest.fn().mockResolvedValue(undefined) } as never,
-      { getActiveUserIds: jest.fn().mockResolvedValue([]) } as never,
+      // 이 스펙의 회원은 모두 자격이 살아 있다. 자격이 없으면 그룹에 넣지 않는다(#481)
+      { getActiveUserIds: jest.fn((userIds: string[]) => Promise.resolve(userIds)) } as never,
     );
     return new InboxWorkerService(
       { db } as never,

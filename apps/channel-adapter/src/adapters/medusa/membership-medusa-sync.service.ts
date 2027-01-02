@@ -206,9 +206,8 @@ export class MembershipMedusaSyncService {
   /**
    * SSOT(멤버십 서비스) 기준 자격 생존 여부.
    *
-   * 조회에 실패하면 **제거를 그대로 진행한다**(=이 확인이 없던 동작). 백스톱이 한쪽에만 있기 때문이다.
-   * 잘못 뺀 건은 02:30 전체 활성회원 정합화가 도로 넣어주지만, 빼지 못한 건은 02:00 정합화가
-   * cafe24 연동 회원만 돌아 자체가입자는 아무도 복구하지 않는다.
+   * 조회에 실패하면 **제거를 그대로 진행한다**(=이 확인이 없던 동작).
+   * 잘못 뺀 건은 02:30 전체 활성회원 정합화가 도로 넣어준다.
    */
   private async isStillActiveInSsot(userId: string): Promise<boolean> {
     try {
@@ -257,5 +256,41 @@ export class MembershipMedusaSyncService {
         .catch((e) => this.logger.warn(`정합화 후 카트 재계산 실패 (userId=${userId}): ${e?.message}`));
     }
     return outcome;
+  }
+
+  /** 멤버십 그룹에 든 고객 전부. 그룹 ID 가 없으면 null. */
+  async listMembershipGroupMembers(): Promise<{ customerId: string; userId: string | null }[] | null> {
+    const membershipGroupId = process.env.MEDUSA_MEMBERSHIP_GROUP_ID;
+    if (!membershipGroupId) {
+      this.logger.warn('MEDUSA_MEMBERSHIP_GROUP_ID is not set. Skipping reconcile.');
+      return null;
+    }
+    return this.medusaClient.listCustomersInGroup(membershipGroupId);
+  }
+
+  /**
+   * 정합화 전용: 이용권이 끝난 회원을 그룹에서 뺀다. 목록을 읽은 뒤 다시 가입했을 수 있어 빼기 직전에 한 번 더 묻는다.
+   * 조회 실패는 던진다 — 모르는 채로 빼지 않는다.
+   */
+  async removeFromMembershipGroupIfEnded(customerId: string, userId: string): Promise<'removed' | 'kept'> {
+    const membershipGroupId = process.env.MEDUSA_MEMBERSHIP_GROUP_ID;
+    const holders = await this.membershipServiceClient.getCurrentHolderUserIds([userId]);
+    if (!membershipGroupId || holders.includes(userId)) return 'kept';
+
+    await this.medusaClient.removeCustomerFromGroup(customerId, membershipGroupId);
+    // 실패는 삼킨다 — 이미 그룹에서 빠져 다음 날 다시 집히지 않는다. 고객이 카트를 열면 렌더 백스톱이 고친다.
+    await this.medusaClient
+      .refreshCustomerCartPrices(customerId)
+      .catch((e: Error) => this.logger.warn(`정합화 후 카트 재계산 실패 (userId=${userId}): ${e.message}`));
+    await this.eventTrackingService
+      .trackEffect({
+        resourceType: 'MedusaCustomer',
+        resourceId: customerId,
+        action: 'SYNCED',
+        description: `일일 정합화로 멤버십 그룹 제거 (userId=${userId})`,
+        eventType: 'MembershipStatusChanged',
+      })
+      .catch((e: Error) => this.logger.warn(`trackEffect 실패: ${e.message}`));
+    return 'removed';
   }
 }

@@ -2442,6 +2442,34 @@ export class MedusaClient {
     }
   }
 
+  /** 그룹에 든 고객 전부. `userId` 는 metadata.almond_user_id 이고 없으면 null 이다. */
+  async listCustomersInGroup(groupId: string): Promise<{ customerId: string; userId: string | null }[]> {
+    const limit = 200;
+    const members: { customerId: string; userId: string | null }[] = [];
+    try {
+      for (let offset = 0; ; offset += limit) {
+        const { customers, count } = await this.sdk.admin.customer.list({
+          groups: groupId,
+          fields: 'id,metadata,groups.id',
+          order: 'id',
+          limit,
+          offset,
+        });
+        for (const customer of customers) {
+          // 이 목록으로 사람을 뺀다. 필터만 믿지 않고 실제 소속을 한 번 더 본다.
+          if (!customer.groups?.some((group) => group.id === groupId)) continue;
+          const userId = customer.metadata?.almond_user_id;
+          members.push({ customerId: customer.id, userId: typeof userId === 'string' && userId ? userId : null });
+        }
+        if (customers.length === 0 || offset + limit >= count) return members;
+      }
+    } catch (error) {
+      const fetchError = error as FetchError;
+      this.logger.error(`Failed to list customers in group ${groupId}: ${fetchError.message}`);
+      throw new Error(`Medusa listCustomersInGroup failed: ${fetchError.message}`, { cause: fetchError });
+    }
+  }
+
   async updateCustomerMetadata(customerId: string, metadata: Record<string, unknown>): Promise<void> {
     try {
       await this.sdk.admin.customer.update(customerId, { metadata });

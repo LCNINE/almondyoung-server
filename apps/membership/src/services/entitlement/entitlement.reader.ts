@@ -143,6 +143,28 @@ export class EntitlementReader {
     return rows.map((r) => r.userId);
   }
 
+  /**
+   * 이용권이 아직 닫히지 않은 회원. channel-adapter 가 Medusa 멤버십 그룹에서 «뺄» 사람을 고를 때 쓴다.
+   *
+   * `getAllActiveUserIds` 와 달리 종료일과 정지를 보지 않는다. 종료일이 지나도 결제 결과를 기다리는 회원은
+   * 만료 크론이 일부러 닫지 않고, 정지 중인 회원은 혜택을 유지한다 — 둘 다 빼면 안 된다.
+   */
+  async getCurrentHolderUserIds(userIds?: string[]): Promise<string[]> {
+    if (userIds && !userIds.length) return [];
+
+    const rows = await this.dbService.db
+      .selectDistinct({ userId: schema.subscriptionEntitlement.userId })
+      .from(schema.subscriptionEntitlement)
+      .where(
+        and(
+          eq(schema.subscriptionEntitlement.isCurrent, true),
+          userIds ? inArray(schema.subscriptionEntitlement.userId, userIds) : undefined,
+        ),
+      );
+
+    return rows.map((r) => r.userId);
+  }
+
   async getBulkUserEntitlementDetails(userIds: string[]) {
     if (!userIds.length) return [];
 
