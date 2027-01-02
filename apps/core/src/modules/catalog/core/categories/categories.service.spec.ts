@@ -1,5 +1,6 @@
 import { PRODUCT_STREAM } from '@packages/event-contracts/streams/product.stream';
 import { ProductCategoriesService } from './categories.service';
+import { CategoryMapper } from './mappers/category.mapper';
 import { productMasterVersions, productMasterCategories, productMasters } from '../../schema/catalog.schema';
 
 describe('ProductCategoriesService Medusa projection outbox events', () => {
@@ -340,6 +341,46 @@ describe('ProductCategoriesService 멤버십 전용 카테고리 지정', () => 
     await service.updateCategory('cat-1', { name: 'Updated' } as any);
 
     expect(setSpy).toHaveBeenCalledWith(expect.not.objectContaining({ displaySettings: expect.anything() }));
+  });
+
+  it('다른 표시 설정을 저장해도 기존 기본 정렬을 보존한다', async () => {
+    const { service, setSpy } = makeService({ defaultSort: 'created_at', isBrand: false });
+
+    await service.updateCategory('cat-1', { isBrand: true });
+
+    expect(setSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ displaySettings: { defaultSort: 'created_at', isBrand: true } }),
+    );
+  });
+
+  it('기본 정렬 저장과 초기화를 표시 설정에 병합한다', async () => {
+    const { service, setSpy } = makeService({ isBrand: true, defaultSort: 'created_at' });
+
+    await service.updateCategory('cat-1', { defaultSort: null });
+
+    expect(setSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ displaySettings: { isBrand: true, defaultSort: null } }),
+    );
+  });
+
+  it('카테고리 응답에 저장된 기본 정렬을 반환한다', () => {
+    const category = {
+      id: 'cat-1',
+      name: 'Lip',
+      description: null,
+      slug: 'lip',
+      parentId: null,
+      level: 0,
+      path: 'cat-1',
+      sortOrder: 0,
+      isActive: true,
+      imageUrl: null,
+      createdAt: new Date('2026-06-07T00:00:00.000Z'),
+      updatedAt: new Date('2026-06-07T00:00:00.000Z'),
+      displaySettings: { defaultSort: 'price_asc' },
+    };
+
+    expect(CategoryMapper.toDto(category as Parameters<typeof CategoryMapper.toDto>[0]).defaultSort).toBe('price_asc');
   });
 });
 

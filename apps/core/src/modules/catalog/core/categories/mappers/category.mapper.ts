@@ -37,6 +37,7 @@ export class CategoryMapper {
       // 폴백 추정(로고/리프)을 쓰고, false 는 "그룹" 명시다. ?? false 로 뭉개면
       // 기존 브랜드가 저장 한 번에 그룹으로 오판된다.
       isBrand: entity.displaySettings?.isBrand,
+      defaultSort: entity.displaySettings?.defaultSort,
     };
   }
 

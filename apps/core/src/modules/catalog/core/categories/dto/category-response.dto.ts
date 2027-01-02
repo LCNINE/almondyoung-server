@@ -49,6 +49,9 @@ export class CategoryResponseDto {
   @ApiProperty({ description: '브랜드 카테고리 여부', required: false })
   isBrand?: boolean;
 
+  @ApiProperty({ description: '카테고리 페이지 기본 정렬', required: false, nullable: true })
+  defaultSort?: string | null;
+
   @ApiProperty({ description: '기본 가격', required: false, nullable: true })
   basePrice?: string | null;
 }
