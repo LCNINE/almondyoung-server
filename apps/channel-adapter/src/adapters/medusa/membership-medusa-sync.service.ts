@@ -117,6 +117,24 @@ export class MembershipMedusaSyncService {
       const removeStatuses = new Set(['CANCELLED', 'EXPIRED']); // PAUSED는 혜택 유지 (RESUMED 시 자동 복구)
 
       if (addStatuses.has(status)) {
+        // 재시도로 밀리거나 리컨실이 되살린 이벤트는 그 뒤의 해지보다 늦게 처리될 수 있다. 그대로 넣으면
+        // 끝난 회원이 회원가로 계속 산다 — 매일 도는 정합화는 넣기만 해서 되돌리지 않는다(#481).
+        // 조회 실패는 던진다. 넣는 쪽은 재시도하면 되고, 모르는 채로 정할 이유가 없다.
+        const activeUserIds = await this.membershipServiceClient.getActiveUserIds([userId]);
+        if (!activeUserIds.includes(userId)) {
+          this.logger.warn(`멤버십 그룹 추가 취소 — SSOT 기준 자격 없음 (userId=${userId}, status=${status})`);
+          await this.eventTrackingService
+            .trackEffect({
+              resourceType: 'UserMembership',
+              resourceId: userId,
+              action: 'SKIPPED',
+              description: `멤버십 그룹 추가 취소 — SSOT 자격 없음 (userId=${userId}, status=${status})`,
+              eventType: 'MembershipStatusChanged',
+            })
+            .catch((e: Error) => this.logger.warn(`trackEffect 실패: ${e.message}`));
+          return { success: true, data: { userId, action: 'skipped' } };
+        }
+
         await this.medusaClient.addCustomerToGroup(customer.id, membershipGroupId);
         await this.refreshCartPricesAfterGroupChange(customer.id, userId);
         // ACTIVE 전환 시 membership_activated 트리거 쿠폰 자동 발급.

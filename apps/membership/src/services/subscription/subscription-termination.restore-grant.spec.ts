@@ -79,6 +79,7 @@ describe('계약 종료 경로 — 잠금 재확인과 임시 이용권 복구',
       makeDb(tx) as never,
       contractEventManager as never,
       entitlementManager as never,
+      {} as never,
     );
 
     const result = await manager.voidSubscription('u1', contract);
@@ -96,6 +97,7 @@ describe('계약 종료 경로 — 잠금 재확인과 임시 이용권 복구',
       makeDb(tx) as never,
       contractEventManager as never,
       entitlementManager as never,
+      {} as never,
     );
 
     await manager.voidSubscription('u1', contract);
@@ -103,6 +105,34 @@ describe('계약 종료 경로 — 잠금 재확인과 임시 이용권 복구',
     expect(lockModes).toEqual(['no key update']);
     expect(order).toEqual(['user-lock', 'terminate', 'restore']);
     expect(entitlementManager.restoreTakenOverGrant).toHaveBeenCalledWith(tx, contract, expect.any(Date));
+  });
+
+  describe('voidSubscription 의 해지 알림', () => {
+    const eventPublisher = { saveStatusChanged: jest.fn().mockResolvedValue(undefined) };
+    const makeManager = (tx: unknown) =>
+      new SubscriptionManager(
+        makeDb(tx) as never,
+        contractEventManager as never,
+        entitlementManager as never,
+        eventPublisher as never,
+      );
+
+    it('이미 해지된 계약이면 알리지 않는다 (환불 재배달)', async () => {
+      const { tx } = makeTx({ status: 'CANCELLED', cancelledAt: new Date() }, order);
+
+      await makeManager(tx).voidSubscription('u1', contract, '결제 환불', { reasonCode: 'PAYMENT_REFUNDED' });
+
+      expect(eventPublisher.saveStatusChanged).not.toHaveBeenCalled();
+    });
+
+    // 정기결제 설정이 실패해 무른 가입은 가입했다고 알린 적이 없다. 해지 안내가 가면 안 된다.
+    it('알림을 청하지 않으면 해지 이벤트를 남기지 않는다', async () => {
+      const { tx } = makeTx({ status: 'ACTIVE' }, order);
+
+      await makeManager(tx).voidSubscription('u1', contract, '정기결제 설정 실패');
+
+      expect(eventPublisher.saveStatusChanged).not.toHaveBeenCalled();
+    });
   });
 
   it('세 종료 경로는 트랜잭션 첫 문장으로 회원 잠금을 건다', async () => {
@@ -124,6 +154,7 @@ describe('계약 종료 경로 — 잠금 재확인과 임시 이용권 복구',
         makeDb(tx) as never,
         contractEventManager as never,
         entitlementManager as never,
+        {} as never,
       ).voidSubscription('u1', contract),
     );
     await run((tx) => makeCancellation(tx).cancelImmediately('u1', contract, plan, 'R', undefined, eligibility));

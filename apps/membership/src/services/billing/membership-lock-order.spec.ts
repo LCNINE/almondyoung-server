@@ -68,7 +68,7 @@ describe('회원 잠금이 첫 문장인 트랜잭션', () => {
     return new PauseManager(db(tx) as never, {} as never);
   }
   function makeSub(tx: unknown) {
-    return new SubscriptionManager(db(tx) as never, { addEvent: jest.fn() } as never, {} as never);
+    return new SubscriptionManager(db(tx) as never, { addEvent: jest.fn() } as never, {} as never, {} as never);
   }
   function makeInvoice(tx: unknown) {
     return new InvoiceOutcomeHandler(

@@ -386,7 +386,9 @@ describe('SubscriptionService - Layer Refactoring', () => {
 
       await service.voidByPaymentIntent('intent_1', '결제 환불', 4990);
 
-      expect(mockSubscriptionManager.voidSubscription).toHaveBeenCalledWith('u1', activeContract, '결제 환불');
+      expect(mockSubscriptionManager.voidSubscription).toHaveBeenCalledWith('u1', activeContract, '결제 환불', {
+        reasonCode: 'PAYMENT_REFUNDED',
+      });
     });
 
     // 결제관리에서 배송 지연 사과 같은 소액 보상을 멤버십 결제에 걸면, 예전에는 그 환불 이벤트만으로

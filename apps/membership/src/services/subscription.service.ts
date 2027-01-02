@@ -330,7 +330,9 @@ export class SubscriptionService {
       return;
     }
 
-    await this.subscriptionManager.voidSubscription(contract.userId, contract, reason);
+    await this.subscriptionManager.voidSubscription(contract.userId, contract, reason, {
+      reasonCode: 'PAYMENT_REFUNDED',
+    });
   }
 
   /**
