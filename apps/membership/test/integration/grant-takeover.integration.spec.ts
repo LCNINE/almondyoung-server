@@ -345,6 +345,60 @@ describeIfDb('임시 이용권 이어받기 (실 DB)', () => {
       { grantContractId: grant.contractId, grantEndsAt: grant.endsAt },
     );
 
+  // 결제관리에서 전액 환불하면 이 길로만 자격이 닫힌다. 해지를 알리지 않으면 Medusa 멤버십 그룹에 남는다 (#481).
+  describe('전액 환불로 회수할 때', () => {
+    async function signUp(suffix: string) {
+      const userId = newUser();
+      const intent = `it-intent-${RUN_ID}-${suffix}`;
+      const created = await creator.createNewSubscription(
+        userId,
+        plan,
+        tier,
+        { initialPaymentIntentId: intent, initialPaymentAmount: plan.price },
+        'one_time',
+        false,
+        'CHARGE',
+        '',
+      );
+      events.saveStatusChanged.mockClear();
+      wallet.getRefundability.mockResolvedValue({
+        intentId: intent,
+        refundableAmount: 0,
+        alreadyRefundedAmount: plan.price,
+        autoRefundSupported: true,
+        requiresReceiveAccount: false,
+        methodTypes: ['TOSS'],
+      });
+      return { userId, intent, contractId: created.contractId };
+    }
+
+    it('해지를 한 번 알리고, 같은 환불이 다시 와도 또 알리지 않는다', async () => {
+      const { userId, intent, contractId } = await signUp('refund-event');
+
+      await subscriptionService.voidByPaymentIntent(intent, '결제 환불', plan.price);
+      await subscriptionService.voidByPaymentIntent(intent, '결제 환불', plan.price);
+
+      expect(await currentEntitlements(userId)).toHaveLength(0);
+      expect(events.saveStatusChanged).toHaveBeenCalledTimes(1);
+      expect(events.saveStatusChanged).toHaveBeenCalledWith(
+        expect.objectContaining({ userId, contractId, status: 'CANCELLED', reasonCode: 'PAYMENT_REFUNDED' }),
+        expect.anything(),
+      );
+    });
+
+    it('해지를 기록하지 못하면 회수도 되돌려, 환불 이벤트가 재시도될 때 다시 처리된다', async () => {
+      const { userId, intent, contractId } = await signUp('refund-rollback');
+      events.saveStatusChanged.mockRejectedValue(new Error('outbox down'));
+
+      await expect(subscriptionService.voidByPaymentIntent(intent, '결제 환불', plan.price)).rejects.toThrow(
+        'outbox down',
+      );
+
+      expect((await loadContract(contractId)).status).toBe('ACTIVE');
+      expect(await currentEntitlements(userId)).toHaveLength(1);
+    });
+  });
+
   it('즉시해지 후 임시 이용권이 복구되고, 같은 결제의 환불 재배달이 복구분을 닫지 않는다', async () => {
     const userId = newUser();
     const grant = await giveGrant(userId, 10);

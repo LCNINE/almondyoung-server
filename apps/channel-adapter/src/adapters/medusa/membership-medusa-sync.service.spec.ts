@@ -55,6 +55,7 @@ describe('MembershipMedusaSyncService.handleMembershipStatusChanged', () => {
     const { service, medusaClient } = createService({
       byAlmondUserId: { id: 'cus_1', email: 'medusa@example.com' },
       byEmail: null,
+      ssotActive: true,
     });
 
     const result = await service.handleMembershipStatusChanged(event('userservice@example.com'));
@@ -69,6 +70,7 @@ describe('MembershipMedusaSyncService.handleMembershipStatusChanged', () => {
     const { service, medusaClient } = createService({
       byAlmondUserId: { id: 'cus_ghost', email: 'old@example.com' },
       byEmail: { id: 'cus_real', email: 'current@example.com' },
+      ssotActive: true,
     });
 
     await service.handleMembershipStatusChanged(event('current@example.com'));
@@ -122,6 +124,49 @@ describe('MembershipMedusaSyncService.handleMembershipStatusChanged', () => {
 
     expect(medusaClient.removeCustomerFromGroup).toHaveBeenCalledWith('cus_1', GROUP_ID);
     expect(result.success).toBe(true);
+  });
+
+  // 가입 직후 해지하면 재시도로 밀린 ACTIVE 가 CANCELLED 보다 늦게 처리될 수 있다 (#481).
+  it.each(['ACTIVE', 'RESUMED'] as const)(
+    '자격이 이미 끝났으면 뒤늦은 %s 로 그룹에 넣지도 쿠폰을 주지도 않는다',
+    async (status) => {
+      const { service, medusaClient } = createService({
+        byAlmondUserId: { id: 'cus_1', email: 'a@example.com' },
+        ssotActive: false,
+      });
+
+      const result = await service.handleMembershipStatusChanged({ ...event('a@example.com'), status });
+
+      expect(medusaClient.addCustomerToGroup).not.toHaveBeenCalled();
+      expect(medusaClient.issuePromotionsByTrigger).not.toHaveBeenCalled();
+      expect(result).toEqual({ success: true, data: { userId: USER_ID, action: 'skipped' } });
+    },
+  );
+
+  it('자격이 살아 있으면 ACTIVE 로 그룹에 넣고 가입 쿠폰을 준다', async () => {
+    const { service, medusaClient } = createService({
+      byAlmondUserId: { id: 'cus_1', email: 'a@example.com' },
+      ssotActive: true,
+    });
+
+    await service.handleMembershipStatusChanged(event('a@example.com'));
+
+    expect(medusaClient.addCustomerToGroup).toHaveBeenCalledWith('cus_1', GROUP_ID);
+    expect(medusaClient.issuePromotionsByTrigger).toHaveBeenCalledWith('cus_1', 'membership_activated');
+  });
+
+  // 모르는 채로 넣으면 되돌릴 사람이 없고, 건너뛰면 돈 낸 회원이 할인을 못 받는다. 던져서 inbox 가 다시 묻게 한다.
+  it('넣기 전에 자격을 조회하지 못하면 넣지 않고 던져 재시도하게 한다', async () => {
+    const { service, medusaClient } = createService({
+      byAlmondUserId: { id: 'cus_1', email: 'a@example.com' },
+      ssotError: new Error('membership service down'),
+    });
+
+    await expect(service.handleMembershipStatusChanged(event('a@example.com'))).rejects.toThrow(
+      'membership service down',
+    );
+
+    expect(medusaClient.addCustomerToGroup).not.toHaveBeenCalled();
   });
 
   it('어느 경로로도 고객을 못 찾으면 SlowRetryInboxError 를 던져 장기 재시도로 넘긴다', async () => {

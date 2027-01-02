@@ -7,6 +7,7 @@ import { addDays } from 'date-fns';
 import { ContractEventManager } from './contract-event.manager';
 import { lockMembershipUser } from './membership-user-lock';
 import { EntitlementManager } from '../entitlement/entitlement.manager';
+import { MembershipEventPublisher } from '../membership-event.publisher';
 import { SubscriptionException } from '../../shared/exceptions/subscription.exceptions';
 
 type Contract = typeof schema.subscriptionContracts.$inferSelect;
@@ -27,6 +28,7 @@ export class SubscriptionManager {
     private readonly dbService: DbService<typeof membershipSchema>,
     private readonly contractEventManager: ContractEventManager,
     private readonly entitlementManager: EntitlementManager,
+    private readonly membershipEventPublisher: MembershipEventPublisher,
   ) {}
 
   /**
@@ -177,11 +179,15 @@ export class SubscriptionManager {
 
   /**
    * 구독 무효화 (취소)
+   *
+   * `announce` 를 넘기면 해지(CANCELLED)를 같은 트랜잭션의 아웃박스에 남긴다 — Medusa 멤버십 그룹 제거와
+   * 해지 안내가 이 이벤트로 나간다. 가입했다고 알린 적 없는 계약을 무를 때(정기결제 설정 실패)는 넘기지 않는다.
    */
   async voidSubscription(
     userId: string,
     contract: Contract,
     reason?: string,
+    announce?: { reasonCode: string },
   ): Promise<{ cancelledAt: Date; contractId: string }> {
     return await this.dbService.db.transaction(async (tx) => {
       await lockMembershipUser(tx, userId);
@@ -227,6 +233,21 @@ export class SubscriptionManager {
 
       // 4. 이어받기 계약이면 남은 임시 일수를 되돌린다(종료 뒤에 불러야 한다)
       await this.entitlementManager.restoreTakenOverGrant(tx, contract, now);
+
+      if (announce) {
+        await this.membershipEventPublisher.saveStatusChanged(
+          {
+            userId,
+            status: 'CANCELLED',
+            occurredAt: now.toISOString(),
+            contractId: contract.id,
+            planId: contract.planId,
+            reasonCode: announce.reasonCode,
+            reasonText: reason,
+          },
+          tx,
+        );
+      }
 
       return {
         cancelledAt: now,
