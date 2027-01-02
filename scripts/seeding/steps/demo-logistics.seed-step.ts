@@ -24,7 +24,8 @@ export function assertDemoLogisticsSeedEnvironment(env: DemoSeedEnvironment = pr
   let resourceStage: unknown;
   if (env.SST_RESOURCE_App) {
     try {
-      resourceStage = JSON.parse(env.SST_RESOURCE_App).stage;
+      const resource: unknown = JSON.parse(env.SST_RESOURCE_App);
+      resourceStage = resource && typeof resource === 'object' && 'stage' in resource ? resource.stage : undefined;
     } catch {
       throw new Error('Demo logistics can only be seeded in demo');
     }
@@ -207,10 +208,10 @@ export class DemoLogisticsSeedStep extends SeedStep {
 
         for (const warehouse of fixture.warehouses) {
           await trx`
-            INSERT INTO warehouses (id, name, type, is_sellable, supported_picking_strategies)
-            VALUES (${warehouse.id}, ${warehouse.name}, ${warehouse.type}, ${warehouse.isSellable}, ARRAY['discrete']::picking_strategy[])
+            INSERT INTO warehouses (id, name, type, is_sellable, accepts_returns, supported_picking_strategies)
+            VALUES (${warehouse.id}, ${warehouse.name}, ${warehouse.type}, ${warehouse.isSellable}, ${warehouse.type === 'domestic' && warehouse.isSellable}, ARRAY['discrete']::picking_strategy[])
             ON CONFLICT (id) DO UPDATE SET
-              name = EXCLUDED.name, is_sellable = EXCLUDED.is_sellable,
+              name = EXCLUDED.name, is_sellable = EXCLUDED.is_sellable, accepts_returns = EXCLUDED.accepts_returns,
               supported_picking_strategies = EXCLUDED.supported_picking_strategies
           `;
         }

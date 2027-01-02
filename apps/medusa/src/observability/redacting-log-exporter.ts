@@ -11,6 +11,7 @@ interface ExportResultLike {
 export interface LogRecordExporterLike {
   export(logs: readonly unknown[], resultCallback: (result: ExportResultLike) => void): void;
   shutdown(): Promise<void>;
+  forceFlush?(): Promise<void>;
 }
 
 export class RedactingLogExporter implements LogRecordExporterLike {
@@ -38,5 +39,9 @@ export class RedactingLogExporter implements LogRecordExporterLike {
 
   shutdown(): Promise<void> {
     return this.inner.shutdown();
+  }
+
+  forceFlush(): Promise<void> {
+    return this.inner.forceFlush?.() ?? Promise.resolve();
   }
 }

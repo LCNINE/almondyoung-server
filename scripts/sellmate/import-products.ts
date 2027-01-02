@@ -16,6 +16,7 @@
  *
  * 재실행 가능(idempotent): code 기준 upsert 라 같은 파일을 여러 번 돌려도 중복이 안 생기고
  * 추가분/변경분만 반영된다. 재고 수량은 여기서 안 건드린다 → sync-stock.ts 담당.
+ * 다른 SKU 가 이미 쓰는 이름의 행은 가져오지 않고 목록으로 알린다. 이름이 그대로인 기존 SKU 는 다시 가져온다.
  * 전체 반영은 단일 트랜잭션이라 중간 실패 시 전부 롤백된다(부분 반영 없음).
  *
  * ── 실행 ─────────────────────────────────────────────────────────────────────
@@ -44,6 +45,7 @@ import postgres, { Sql } from 'postgres';
 import { readRows, detectColumns } from './parse';
 import { excludedReason } from './excluded';
 import { unwrapFormula } from './formula-barcodes-plan';
+import { skuNameKey } from '../../apps/core/src/modules/inventory/sku-catalog/sku-name-key';
 import { planSecondaryBarcodes, type Barcode2Plan, type Barcode2Want } from './barcode2-plan';
 
 // 셀메이트 헤더 후보. 실제 양식 헤더(2026-06 개발팀 데이터 내보내기용) 기준으로 확정.
@@ -240,6 +242,48 @@ export function dedupeByItemCode(items: ParsedItem[]): ParsedItem[] {
   return [...byItem.values()];
 }
 
+type StoredSku = { code: string; name: string };
+export type TakenName = StoredSku & { ownerCode: string };
+
+export function splitTakenNames(
+  { groups, skus }: Pick<Plan, 'groups' | 'skus'>,
+  stored: readonly StoredSku[],
+): Pick<Plan, 'groups' | 'skus'> & { taken: TakenName[] } {
+  const storedKeyByCode = new Map(stored.map(({ code, name }) => [code, skuNameKey(name)]));
+  const ownerByKey = new Map(stored.map(({ code, name }) => [skuNameKey(name), code]));
+  const taken: TakenName[] = [];
+
+  const kept = skus.filter(({ code, name }) => {
+    const key = skuNameKey(name);
+    const ownerCode = ownerByKey.get(key);
+
+    if (ownerCode === undefined) {
+      ownerByKey.set(key, code);
+
+      return true;
+    }
+
+    if (ownerCode === code || storedKeyByCode.get(code) === key) {
+      return true;
+    }
+
+    taken.push({ code, name, ownerCode });
+
+    return false;
+  });
+  const keptGroups = new Set(kept.map(({ groupCode }) => groupCode));
+
+  return { groups: groups.filter(({ code }) => keptGroups.has(code)), skus: kept, taken };
+}
+
+/** 재고 만들기 화면과 같은 잠금을 잡아, 확인한 뒤 쓰는 동안 같은 이름이 생기지 않게 한다. */
+export async function dropTakenNames(tx: Sql, plan: Pick<Plan, 'groups' | 'skus'>) {
+  await tx`SELECT pg_advisory_xact_lock(hashtext('sku-catalog:create'))`;
+  const stored = await tx<StoredSku[]>`SELECT code, name FROM skus WHERE is_deleted = false`;
+
+  return splitTakenNames(plan, stored);
+}
+
 async function main() {
   const target = process.argv[2];
   if (!target) {
@@ -274,7 +318,8 @@ async function main() {
     console.log(`ℹ️  파일 간 중복 itemCode ${allItems.length - deduped.length}건 제거(마지막 파일 우선).`);
   }
 
-  const { groups, skus, invalid } = buildPlan(deduped);
+  const plan = buildPlan(deduped);
+  const { invalid } = plan;
 
   if (invalid.length) {
     console.error(`\n❌ 상품일련번호·상품코드가 둘 다 빈 행 ${invalid.length}건 — 그룹을 못 잡습니다. 원본 확인 필요:`);
@@ -284,11 +329,11 @@ async function main() {
     process.exit(1);
   }
 
-  console.log(`\n📊 집계: SKU 그룹 ${groups.length}개, SKU ${skus.length}개 (단독 SKU 포함)`);
+  console.log(`\n📊 집계: SKU 그룹 ${plan.groups.length}개, SKU ${plan.skus.length}개 (단독 SKU 포함)`);
 
   if (DRY_RUN) {
     console.log('\n🔎 [DRY-RUN] 샘플 8개 SKU:');
-    for (const s of skus.slice(0, 8)) {
+    for (const s of plan.skus.slice(0, 8)) {
       console.log(
         `   code=${s.code} | name="${s.name}" | option=${s.optionKey ?? '-'} | group=${s.groupCode ?? '(단독)'} | barcode=${s.barcode || '(없음)'} | barcode2=${s.barcode2 || '(없음)'}`,
       );
@@ -324,47 +369,50 @@ async function main() {
     secondaryInserted: number;
     secondaryAlreadyOk: number;
     secondaryConflicts: Barcode2Plan['conflicts'];
+    taken: TakenName[];
   };
   let captured: Summary | null = null;
 
   try {
-    const summary = await sql.begin(async (txRaw) => {
-      // postgres TransactionSql 는 Omit 기반이라 호출 시그니처가 사라진다(TS 한계) → 호출 가능한 Sql 로 취급.
-      const tx = txRaw as unknown as Sql;
-      const now = new Date();
+    const summary = await sql
+      .begin(async (txRaw) => {
+        // postgres TransactionSql 는 Omit 기반이라 호출 시그니처가 사라진다(TS 한계) → 호출 가능한 Sql 로 취급.
+        const tx = txRaw as unknown as Sql;
+        const now = new Date();
+        const { groups, skus, taken } = await dropTakenNames(tx, plan);
 
-      // 1) sku_groups upsert (배치). 한 문장 안에 같은 code 가 두 번 들어가면 ON CONFLICT 가
-      //    같은 행을 두 번 건드려 에러나므로 code 로 먼저 유일화한다.
-      const uniqueGroups = [...new Map(groups.map((g) => [g.code, g])).values()];
-      const groupIdByCode = new Map<string, string>();
-      for (const part of chunk(uniqueGroups)) {
-        const rows = part.map((g) => ({ name: g.name, code: g.code, updated_at: now }));
-        // 제네릭을 붙이면 다중행 헬퍼(tx(rows, ...)) 인자 타입이 never 로 좁혀진다(postgres.js 타입 한계)
-        // → 제네릭 대신 결과를 캐스팅한다.
-        const res = (await tx`
+        // 1) sku_groups upsert (배치). 한 문장 안에 같은 code 가 두 번 들어가면 ON CONFLICT 가
+        //    같은 행을 두 번 건드려 에러나므로 code 로 먼저 유일화한다.
+        const uniqueGroups = [...new Map(groups.map((g) => [g.code, g])).values()];
+        const groupIdByCode = new Map<string, string>();
+        for (const part of chunk(uniqueGroups)) {
+          const rows = part.map((g) => ({ name: g.name, code: g.code, updated_at: now }));
+          // 제네릭을 붙이면 다중행 헬퍼(tx(rows, ...)) 인자 타입이 never 로 좁혀진다(postgres.js 타입 한계)
+          // → 제네릭 대신 결과를 캐스팅한다.
+          const res = (await tx`
           INSERT INTO sku_groups ${tx(rows, 'name', 'code', 'updated_at')}
           ON CONFLICT (code) DO UPDATE SET name = excluded.name, updated_at = ${now}
           RETURNING id, code
         `) as unknown as { id: string; code: string }[];
-        for (const r of res) groupIdByCode.set(r.code, r.id);
-      }
+          for (const r of res) groupIdByCode.set(r.code, r.id);
+        }
 
-      // 2) skus upsert (배치). skus 는 itemCode 로 이미 dedup 되어 code 가 유일하다.
-      const [defaultProfile] = (await tx`
+        // 2) skus upsert (배치). skus 는 itemCode 로 이미 dedup 되어 code 가 유일하다.
+        const [defaultProfile] = (await tx`
         SELECT id FROM delivery_profiles WHERE 'in_house' = ANY(supported_fulfillment_modes) ORDER BY created_at LIMIT 1
       `) as unknown as { id: string }[];
-      const defaultProfileId = defaultProfile?.id ?? null;
-      const skuIdByCode = new Map<string, string>();
-      for (const part of chunk(skus)) {
-        const rows = part.map((s) => ({
-          name: s.name,
-          code: s.code,
-          option_key: s.optionKey,
-          group_id: s.groupCode ? (groupIdByCode.get(s.groupCode) ?? null) : null,
-          delivery_profile_id: defaultProfileId,
-          updated_at: now,
-        }));
-        const res = (await tx`
+        const defaultProfileId = defaultProfile?.id ?? null;
+        const skuIdByCode = new Map<string, string>();
+        for (const part of chunk(skus)) {
+          const rows = part.map((s) => ({
+            name: s.name,
+            code: s.code,
+            option_key: s.optionKey,
+            group_id: s.groupCode ? (groupIdByCode.get(s.groupCode) ?? null) : null,
+            delivery_profile_id: defaultProfileId,
+            updated_at: now,
+          }));
+          const res = (await tx`
           INSERT INTO skus ${tx(rows, 'name', 'code', 'option_key', 'group_id', 'delivery_profile_id', 'updated_at')}
           ON CONFLICT (code) DO UPDATE SET
             name = excluded.name, option_key = excluded.option_key,
@@ -373,92 +421,105 @@ async function main() {
             updated_at = ${now}
           RETURNING id, code
         `) as unknown as { id: string; code: string }[];
-        for (const r of res) skuIdByCode.set(r.code, r.id);
-      }
-
-      // 3) 대표 바코드. itemCode 를 바코드로 위조하지 않고, 빈 바코드는 건너뛴다.
-      //    - 이미 같은 sku 에 달려있으면 그대로 둠(멱등)
-      //    - 다른 sku 가 그 바코드를 점유 중이면 충돌로 보고 보고만 함(조용히 무시 X)
-      //    - 새 바코드는 해당 sku 의 기존 primary 를 내리고 단일 primary 로 삽입(변경 바코드도 정리됨)
-      const wanted = skus
-        .map((s) => ({ skuId: skuIdByCode.get(s.code)!, barcode: s.barcode }))
-        .filter((r) => r.skuId && r.barcode);
-
-      // 기존 점유자를 배치로 미리 읽어둔다(행별 SELECT 였던 자리).
-      const ownerByBarcode = new Map<string, string>();
-      for (const part of chunk(wanted.map((w) => w.barcode))) {
-        const res = (await tx`
-          SELECT barcode, sku_id FROM sku_barcodes WHERE barcode IN ${tx(part)}
-        `) as unknown as { barcode: string; sku_id: string }[];
-        for (const r of res) ownerByBarcode.set(r.barcode, r.sku_id);
-      }
-
-      let alreadyOk = 0;
-      const conflicts: { barcode: string; wantedSku: string; ownerSku: string }[] = [];
-      const toInsert: { skuId: string; barcode: string }[] = [];
-      for (const w of wanted) {
-        const owner = ownerByBarcode.get(w.barcode);
-        if (owner) {
-          if (owner === w.skuId) alreadyOk++;
-          else conflicts.push({ barcode: w.barcode, wantedSku: w.skuId, ownerSku: owner });
-          continue;
+          for (const r of res) skuIdByCode.set(r.code, r.id);
         }
-        // 같은 바코드를 두 sku 가 원하면 행별 실행 때와 같이 먼저 온 쪽이 점유하고 뒤는 충돌로 남는다.
-        ownerByBarcode.set(w.barcode, w.skuId);
-        toInsert.push(w);
-      }
 
-      // sku 당 primary 하나 보장: 새 바코드가 붙을 sku 들의 기존 primary 를 먼저 내린다.
-      for (const part of chunk(toInsert.map((w) => w.skuId))) {
-        await tx`UPDATE sku_barcodes SET is_primary = false, updated_at = ${now}
-                 WHERE sku_id IN ${tx(part)} AND is_primary = true`;
-      }
-      for (const part of chunk(toInsert)) {
-        const rows = part.map((w) => ({ sku_id: w.skuId, barcode: w.barcode, is_primary: true, updated_at: now }));
-        await tx`INSERT INTO sku_barcodes ${tx(rows, 'sku_id', 'barcode', 'is_primary', 'updated_at')}`;
-      }
+        // 3) 대표 바코드. itemCode 를 바코드로 위조하지 않고, 빈 바코드는 건너뛴다.
+        //    - 이미 같은 sku 에 달려있으면 그대로 둠(멱등)
+        //    - 다른 sku 가 그 바코드를 점유 중이면 충돌로 보고 보고만 함(조용히 무시 X)
+        //    - 새 바코드는 해당 sku 의 기존 primary 를 내리고 단일 primary 로 삽입(변경 바코드도 정리됨)
+        const wanted = skus
+          .map((s) => ({ skuId: skuIdByCode.get(s.code)!, barcode: s.barcode }))
+          .filter((r) => r.skuId && r.barcode);
 
-      // 4) 보조 바코드(바코드번호2, #1356). 대표 배정이 끝난 ownerByBarcode 를 그대로 점유 상태로 쓴다 —
-      //    이번 실행에서 대표로 선점한 값도 들어 있어 «대표가 먼저 차지한다» 가 지켜진다. 대표는 건드리지 않는다.
-      const secondaryWants: Barcode2Want[] = skus
-        .filter((s) => skuIdByCode.has(s.code))
-        .map((s) => ({ skuId: skuIdByCode.get(s.code)!, primary: s.barcode, secondary: s.barcode2 }));
-      const unknownSecondaries = [
-        ...new Set(secondaryWants.map((w) => w.secondary).filter((b) => b && !ownerByBarcode.has(b))),
-      ];
-      for (const part of chunk(unknownSecondaries)) {
-        const res = (await tx`
+        // 기존 점유자를 배치로 미리 읽어둔다(행별 SELECT 였던 자리).
+        const ownerByBarcode = new Map<string, string>();
+        for (const part of chunk(wanted.map((w) => w.barcode))) {
+          const res = (await tx`
           SELECT barcode, sku_id FROM sku_barcodes WHERE barcode IN ${tx(part)}
         `) as unknown as { barcode: string; sku_id: string }[];
-        for (const r of res) ownerByBarcode.set(r.barcode, r.sku_id);
-      }
-      const secondary = planSecondaryBarcodes(secondaryWants, ownerByBarcode);
-      for (const part of chunk(secondary.insert)) {
-        const rows = part.map((w) => ({ sku_id: w.skuId, barcode: w.barcode, is_primary: false, updated_at: now }));
-        await tx`INSERT INTO sku_barcodes ${tx(rows, 'sku_id', 'barcode', 'is_primary', 'updated_at')}
-                 ON CONFLICT (barcode) DO NOTHING`;
-      }
+          for (const r of res) ownerByBarcode.set(r.barcode, r.sku_id);
+        }
 
-      captured = {
-        groups: groupIdByCode.size,
-        skus: skuIdByCode.size,
-        inserted: toInsert.length,
-        alreadyOk,
-        conflicts,
-        secondaryInserted: secondary.insert.length,
-        secondaryAlreadyOk: secondary.alreadyOk,
-        secondaryConflicts: secondary.conflicts,
-      };
-      if (ROLLBACK) throw new Error(ROLLBACK_SIGNAL);
-      return captured;
-    }).catch((e: unknown) => {
-      if (e instanceof Error && e.message === ROLLBACK_SIGNAL && captured) return captured;
-      throw e;
-    });
+        let alreadyOk = 0;
+        const conflicts: { barcode: string; wantedSku: string; ownerSku: string }[] = [];
+        const toInsert: { skuId: string; barcode: string }[] = [];
+        for (const w of wanted) {
+          const owner = ownerByBarcode.get(w.barcode);
+          if (owner) {
+            if (owner === w.skuId) alreadyOk++;
+            else conflicts.push({ barcode: w.barcode, wantedSku: w.skuId, ownerSku: owner });
+            continue;
+          }
+          // 같은 바코드를 두 sku 가 원하면 행별 실행 때와 같이 먼저 온 쪽이 점유하고 뒤는 충돌로 남는다.
+          ownerByBarcode.set(w.barcode, w.skuId);
+          toInsert.push(w);
+        }
+
+        // sku 당 primary 하나 보장: 새 바코드가 붙을 sku 들의 기존 primary 를 먼저 내린다.
+        for (const part of chunk(toInsert.map((w) => w.skuId))) {
+          await tx`UPDATE sku_barcodes SET is_primary = false, updated_at = ${now}
+                 WHERE sku_id IN ${tx(part)} AND is_primary = true`;
+        }
+        for (const part of chunk(toInsert)) {
+          const rows = part.map((w) => ({ sku_id: w.skuId, barcode: w.barcode, is_primary: true, updated_at: now }));
+          await tx`INSERT INTO sku_barcodes ${tx(rows, 'sku_id', 'barcode', 'is_primary', 'updated_at')}`;
+        }
+
+        // 4) 보조 바코드(바코드번호2, #1356). 대표 배정이 끝난 ownerByBarcode 를 그대로 점유 상태로 쓴다 —
+        //    이번 실행에서 대표로 선점한 값도 들어 있어 «대표가 먼저 차지한다» 가 지켜진다. 대표는 건드리지 않는다.
+        const secondaryWants: Barcode2Want[] = skus
+          .filter((s) => skuIdByCode.has(s.code))
+          .map((s) => ({ skuId: skuIdByCode.get(s.code)!, primary: s.barcode, secondary: s.barcode2 }));
+        const unknownSecondaries = [
+          ...new Set(secondaryWants.map((w) => w.secondary).filter((b) => b && !ownerByBarcode.has(b))),
+        ];
+        for (const part of chunk(unknownSecondaries)) {
+          const res = (await tx`
+          SELECT barcode, sku_id FROM sku_barcodes WHERE barcode IN ${tx(part)}
+        `) as unknown as { barcode: string; sku_id: string }[];
+          for (const r of res) ownerByBarcode.set(r.barcode, r.sku_id);
+        }
+        const secondary = planSecondaryBarcodes(secondaryWants, ownerByBarcode);
+        for (const part of chunk(secondary.insert)) {
+          const rows = part.map((w) => ({ sku_id: w.skuId, barcode: w.barcode, is_primary: false, updated_at: now }));
+          await tx`INSERT INTO sku_barcodes ${tx(rows, 'sku_id', 'barcode', 'is_primary', 'updated_at')}
+                 ON CONFLICT (barcode) DO NOTHING`;
+        }
+
+        captured = {
+          groups: groupIdByCode.size,
+          skus: skuIdByCode.size,
+          inserted: toInsert.length,
+          alreadyOk,
+          conflicts,
+          secondaryInserted: secondary.insert.length,
+          secondaryAlreadyOk: secondary.alreadyOk,
+          secondaryConflicts: secondary.conflicts,
+          taken,
+        };
+        if (ROLLBACK) throw new Error(ROLLBACK_SIGNAL);
+        return captured;
+      })
+      .catch((e: unknown) => {
+        if (e instanceof Error && e.message === ROLLBACK_SIGNAL && captured) return captured;
+        throw e;
+      });
 
     console.log(`✔ sku_groups: ${summary.groups}개 upsert`);
     if (ROLLBACK) console.log('↩️  ROLLBACK=1 — 아래 수치는 롤백된 결과다(DB 미반영).');
     console.log(`✔ skus: ${summary.skus}개 upsert`);
+    if (summary.taken.length) {
+      console.warn(`\n⚠️  이미 있는 이름 ${summary.taken.length}건(다른 SKU 가 쓰는 중 — 가져오지 않음):`);
+
+      for (const t of summary.taken) {
+        console.warn(`   code=${t.code} name="${t.name}" 이미 쓰는 sku=${t.ownerCode}`);
+      }
+
+      console.warn(
+        '   → 이름을 바꾸거나 이미 있는 SKU 를 정리한 뒤 재실행하세요. 새 품목이면 그 전에는 sync-stock 이 없는 품목이라고 멈춘다.',
+      );
+    }
     console.log(`✔ sku_barcodes: 신규 ${summary.inserted}개 / 기존 유지 ${summary.alreadyOk}개`);
     if (summary.conflicts.length) {
       console.warn(`\n⚠️  바코드 충돌 ${summary.conflicts.length}건(다른 SKU 가 이미 점유 — 미반영):`);

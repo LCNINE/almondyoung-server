@@ -5,6 +5,7 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { User, RequirePermission } from '@app/authorization';
 import { StockEventService } from '../services/stock-event.service';
 import { InventoryCommandService } from '../services/inventory-command.service';
+import { DbTx } from '../../schema/inventory.schema';
 import { AdjustStockDto } from '../dto/inventory/adjust-stock.dto';
 import { CreateStockEntryBySkuIdDto } from '../../inbound/dto/create-stock-entry-by-skuid.dto';
 
@@ -35,6 +36,7 @@ export class InventoryController {
     @Headers('idempotency-key') headerKey?: string,
   ) {
     const actorId = warehouseOperationContext(adjustDto, user, headerKey);
+    const repeat = adjustDto.repeatCheck && { repeatCheck: adjustDto.repeatCheck };
     if (actorId) {
       if (!Number.isSafeInteger(adjustDto.delta) || adjustDto.delta === 0)
         throw new BadRequestException('수량이 올바르지 않아요.');
@@ -45,36 +47,37 @@ export class InventoryController {
         reason: adjustDto.reason,
         idempotencyKey: `v2:${adjustDto.idempotencyKey}`,
         quantity: Math.abs(adjustDto.delta),
+        expectedQuantity: adjustDto.expectedQuantity,
       };
       return this.idempotency.withIdempotency(
         'inventory.adjust.v2',
         adjustDto.idempotencyKey!,
         warehouseRequest(adjustDto, actorId),
         (tx) =>
-          adjustDto.delta > 0 ? this.commandService.adjustUp(input, tx) : this.commandService.adjustDown(input, tx),
+          adjustDto.delta > 0
+            ? this.commandService.adjustUp(input, tx)
+            : this.commandService.adjustDown({ ...input, ...repeat }, tx),
+        undefined,
+        { rememberRejection: true },
       );
     }
-    if (adjustDto.delta > 0) {
-      return this.commandService.adjustUp({
-        skuId: adjustDto.skuId,
-        warehouseId: adjustDto.warehouseId,
-        locationId: adjustDto.locationId,
-        quantity: Math.abs(adjustDto.delta),
-        reason: adjustDto.reason,
-        idempotencyKey: adjustDto.idempotencyKey,
-      });
-    } else if (adjustDto.delta < 0) {
-      return this.commandService.adjustDown({
-        skuId: adjustDto.skuId,
-        warehouseId: adjustDto.warehouseId,
-        locationId: adjustDto.locationId,
-        quantity: Math.abs(adjustDto.delta),
-        reason: adjustDto.reason,
-        idempotencyKey: adjustDto.idempotencyKey,
-      });
-    } else {
-      throw new BadRequestException('delta cannot be zero');
-    }
+    if (adjustDto.delta === 0) throw new BadRequestException('delta cannot be zero');
+
+    const input = {
+      skuId: adjustDto.skuId,
+      warehouseId: adjustDto.warehouseId,
+      locationId: adjustDto.locationId,
+      quantity: Math.abs(adjustDto.delta),
+      reason: adjustDto.reason,
+      idempotencyKey: adjustDto.idempotencyKey,
+      expectedQuantity: adjustDto.expectedQuantity,
+    };
+    const adjust = (tx?: DbTx) =>
+      adjustDto.delta > 0
+        ? this.commandService.adjustUp(input, tx)
+        : this.commandService.adjustDown({ ...input, ...repeat }, tx);
+
+    return adjustDto.idempotencyKey ? this.idempotency.withStockEventKey(adjustDto.idempotencyKey, adjust) : adjust();
   }
 
   @RequirePermission('inventory.stock.adjust')

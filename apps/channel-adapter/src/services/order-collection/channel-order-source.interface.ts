@@ -63,6 +63,28 @@ export interface ChannelOrderLineSnapshot {
   cancelled?: boolean;
 }
 
+/** 마켓이 이미 판 줄 하나 — 마켓에 보낼 재고를 정할 때만 쓴다 (#1246). 변경 해시와 이벤트에는 들어가지 않는다. */
+export interface MarketStockLine {
+  channelItemId: string;
+  /** core 에 이 주문이 없으면 마켓 재고에서 빠진 채 우리가 모르는 수량. 취소·반품으로 끝난 줄은 0. */
+  unsettledQuantity: number;
+  /** 우리가 수집한 주문일 때만 센다. 쿠팡 상품준비중 주문은 셀메이트가 가져간 것일 수 있다. */
+  onlyIfCollected?: true;
+  /** 네이버 원상품번호 — 재고 API 가 요구한다. */
+  parentProductId?: string;
+}
+
+export interface MarketOrder {
+  externalOrderId: string;
+  lines: MarketStockLine[];
+}
+
+/** 취소로 끝났는데 채널이 내용을 돌려주지 않아 스냅샷이 없는 주문. */
+export interface CancelledChannelOrder extends MarketOrder {
+  sourceUpdatedAt: string;
+  lifecycle: LifecycleObservation[];
+}
+
 /** 반품 관측 payload — 채널 키(`orderId`·`salesChannel`·`externalOrderId`)는 오케스트레이터가 붙인다. */
 export type ReturnObservationPayload<P> = Omit<P, 'orderId' | 'salesChannel' | 'externalOrderId'>;
 
@@ -151,6 +173,8 @@ export interface ChannelOrderSnapshot {
    */
   orderCancelled?: true;
   createdAt: string;
+  /** 마켓 재고 계산용 줄. 네이버·쿠팡만 낸다. */
+  marketStock?: MarketStockLine[];
   lifecycle: LifecycleObservation[];
   /** 격리 시 운영자가 볼 채널 원본. */
   raw: Record<string, unknown>;
@@ -168,6 +192,15 @@ export interface ReplayableChannelOrderSource extends ChannelOrderSource {
 
 export function isReplayableSource(source: ChannelOrderSource): source is ReplayableChannelOrderSource {
   return typeof (source as ReplayableChannelOrderSource).fetchOrder === 'function';
+}
+
+/** 매 주기 열린 주문을 통째로 훑는 source. 남긴 주문이 목록에 없으면 다른 상태로 넘어간 것이다. */
+export interface RescanningChannelOrderSource extends ReplayableChannelOrderSource {
+  readonly rescansOpenOrders: true;
+}
+
+export function isRescanningSource(source: ChannelOrderSource): source is RescanningChannelOrderSource {
+  return 'rescansOpenOrders' in source && source.rescansOpenOrders === true;
 }
 
 /** 창 안에서 단건 조회에 실패한 주문 (#1016 1번 행). 삼키면 다른 주문이 워터마크를 밀어 그 주문이 조용히 사라진다. */
@@ -197,6 +230,12 @@ export interface WindowedFetchResult {
   fetchFailures: ChannelOrderFetchFailure[];
   /** 방금 **끝까지 훑은** 닫힌 창의 끝. 창이 열려 있거나 페이징이 잘렸으면 `null`. */
   completedWindowEnd: Date | null;
+  /**
+   * 현재 시각까지의 변경을 다 읽었는가 (#1246). `false` 면 마켓이 판 것을 아직 다 모르므로 0 이 아닌 재고를 보내지 않는다.
+   * 조회에 실패한 주문은 이 값을 바꾸지 않는다 — 주문 하나가 채널 전체의 재고 전송을 멈추면 안 된다.
+   */
+  caughtUp: boolean;
+  cancelledOrders?: CancelledChannelOrder[];
 }
 
 export interface WindowedChannelOrderSource extends ChannelOrderSource {
@@ -208,12 +247,16 @@ export function isWindowedSource(source: ChannelOrderSource): source is Windowed
 }
 
 /**
- * 수집이 커밋된 주문을 채널 쪽에서 «접수됨» 상태로 넘기는 source (쿠팡 결제완료 → 상품준비중, 스펙 §3 결정 1).
- * 오케스트레이터가 항목 루프 뒤에 한 번 부른다. 실패는 주기를 바꾸지 않는다 — 그 주문은 채널에 결제완료로 남아
- * 다음 주기가 다시 넘긴다. Medusa·네이버는 구현하지 않는다.
+ * 수집이 커밋된 주문을 채널 쪽에서 «접수됨» 상태로 넘기는 source (쿠팡 결제완료 → 상품준비중, 네이버 발주확인).
+ * 오케스트레이터가 항목 루프 뒤에 한 번 부른다. 실패는 주기를 바꾸지 않고 다음 주기가 다시 넘긴다. Medusa 는 구현하지 않는다.
  */
 export interface AcknowledgingChannelOrderSource extends ChannelOrderSource {
   acknowledgeCollected(externalOrderIds: string[]): Promise<void>;
+  /**
+   * 채널에 아직 접수되지 않은 채 남은 주문번호. 접수에 실패한 주문이 다음 조회에 저절로 다시 나오지 않는 채널만 구현한다
+   * (네이버 변경 피드. 쿠팡은 결제완료 목록을 매번 훑어 필요 없다). 우리가 수집하지 않은 주문도 섞여 있다.
+   */
+  listUnacknowledged?(): Promise<string[]>;
 }
 
 export function isAcknowledgingSource(source: ChannelOrderSource): source is AcknowledgingChannelOrderSource {

@@ -12,8 +12,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiBody, ApiResponse } from '@nestjs/swagger';
+import { ApplicationException } from '@app/shared';
 import { ProductSkuMappingService } from '../services/product-sku-mapping.service';
 import { UpsertMatchingDto } from '../dto/upsert-matching.dto';
+import { BulkUpsertMatchingDto } from '../dto/bulk-upsert-matching.dto';
 import {
   BatchVariantMatchingsRequestDto,
   UpdateVariantStockPolicyDto,
@@ -21,7 +23,7 @@ import {
   VariantMatchingBatchResponseDto,
 } from '../dto/variant-matching-batch.dto';
 import { NewSkuPermissionGuard } from '../guards/new-sku-permission.guard';
-import { RequirePermission } from '@app/authorization';
+import { RequirePermission, User } from '@app/authorization';
 
 @ApiTags('Product Matchings')
 @Controller('matchings')
@@ -62,6 +64,19 @@ export class ProductSkuMappingController {
     }
   }
 
+  @RequirePermission('order.matching.write')
+  @Put('variants/bulk')
+  @UseGuards(NewSkuPermissionGuard)
+  @ApiOperation({
+    summary: '여러 variant 의 재고를 한 번에 만들고 연결',
+    description: '최대 500개를 한 트랜잭션으로 저장합니다. 하나라도 실패하면 아무것도 저장하지 않습니다.',
+  })
+  @ApiBody({ type: BulkUpsertMatchingDto })
+  @ApiResponse({ status: 200, type: VariantMatchingBatchResponseDto })
+  async upsertMany(@Body() dto: BulkUpsertMatchingDto, @User() user: { userId: string }) {
+    return this.service.upsertMany(dto, undefined, user.userId);
+  }
+
   @RequirePermission('order.order.read')
   @Get(':variantId')
   async get(@Param('variantId') variantId: string) {
@@ -79,6 +94,10 @@ export class ProductSkuMappingController {
     try {
       return await this.service.upsert(variantId, dto);
     } catch (e: any) {
+      if (e instanceof ApplicationException) {
+        throw e;
+      }
+
       const msg = (e?.message ?? '').toLowerCase();
       if (msg.match(/already|invalid|failed|required|exceed/)) throw new BadRequestException(e.message);
       throw new InternalServerErrorException(e.message);

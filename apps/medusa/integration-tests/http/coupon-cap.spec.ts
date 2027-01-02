@@ -103,7 +103,7 @@ medusaIntegrationTestRunner({
       salesChannelId = scRes[0].id;
 
       const { result: regionRes } = await createRegionsWorkflow(container).run({
-        input: { regions: [{ name: 'KR', currency_code: 'krw', countries: ['kr'] }] },
+        input: { regions: [{ name: 'KR', currency_code: 'krw', countries: ['kr'], payment_providers: ['pp_almond-payment_almond-payment'] }] },
       });
       regionId = regionRes[0].id;
 
@@ -224,6 +224,34 @@ medusaIntegrationTestRunner({
         storeHeaders,
       );
       expect(res.data.cart.discount_total).toBe(25000);
+    });
+
+    it('할인액이 소수면 원 미만을 버리고, 결제 금액도 같은 정수로 잡힌다', async () => {
+      seq++;
+      const code = `WHOLE_WON_${seq}`;
+      await createCappedPromo(code, 3.333, null);
+      // 10,000원의 3.333% = 333.3원
+      const cart = await newCart(1);
+      const pcRes = await api.post('/store/payment-collections', { cart_id: cart.id }, storeHeaders);
+      const paymentCollectionId = pcRes.data.payment_collection.id;
+      const paymentAmount = async () => {
+        const collection = await getContainer()
+          .resolve(Modules.PAYMENT)
+          .retrievePaymentCollection(paymentCollectionId);
+        return Number(collection.amount);
+      };
+
+      const viaCart = await api.post(`/store/carts/${cart.id}`, { promo_codes: [code] }, storeHeaders);
+      expect(viaCart.data.cart.discount_total).toBe(333);
+      expect(viaCart.data.cart.total).toBe(9667);
+      expect(await paymentAmount()).toBe(9667);
+
+      await api.delete(`/store/carts/${cart.id}/promotions`, { ...storeHeaders, data: { promo_codes: [code] } });
+      expect(await paymentAmount()).toBe(10000);
+
+      const viaRoute = await api.post(`/store/carts/${cart.id}/promotions`, { promo_codes: [code] }, storeHeaders);
+      expect(viaRoute.data.cart.total).toBe(9667);
+      expect(await paymentAmount()).toBe(9667);
     });
 
     it('카트 생성 시 promo_codes 로 붙여도 캡이 걸린다 (createCartWorkflow.cartCreated)', async () => {

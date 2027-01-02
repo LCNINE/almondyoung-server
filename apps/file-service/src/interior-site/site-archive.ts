@@ -1,6 +1,7 @@
 import * as JSZip from 'jszip';
 import { BadRequestError } from '@app/shared';
 import { contentTypeOf } from '../storage/content-types';
+import { optimizeTourScript } from './optimize-tour-script';
 
 export interface SiteFile {
   path: string;
@@ -66,7 +67,12 @@ export async function readSiteArchive(
 
   rejectOutsideUrls(files);
 
-  return slimOfflineBundle(files).map((file) => (file.path === 'index.html' ? prepareIndex(file) : file));
+  return slimOfflineBundle(files).map((file) => {
+    if (file.path === 'index.html') return prepareIndex(file);
+    if (file.path !== 'tour.js') return file;
+
+    return { ...file, body: Buffer.from(optimizeTourScript(file.body.toString('utf8')), 'utf8') };
+  });
 }
 
 // 파일로 열 때 쓰는 묶음은 자산 전체를 base64 로 품어 수십 MB 다. 같은 파일이 zip 에 낱개로도 있으면 주소만 남긴다

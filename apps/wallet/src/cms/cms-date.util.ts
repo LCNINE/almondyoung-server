@@ -1,6 +1,11 @@
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const CMS_CUTOFF_HOUR_KST = 17;
 
+/**
+ * 출금일에서 빼는 공휴일. 우주항공청이 해마다 6월 말쯤 내는 다음 해 «월력요항»의 «관공서의 공휴일» 표를 그대로 옮긴다.
+ * 다음 해 목록은 9월 말까지 넣는다 — 10월 1일부터 cms-date.util.spec.ts 가 실패한다.
+ * 임시공휴일은 월력요항에 없다. 지정되면 여기에 더한다.
+ */
 const DEFAULT_KR_HOLIDAYS = new Set([
   // 2026 public/bank holidays relevant to CMS business-day settlement.
   '20260101',
@@ -25,18 +30,20 @@ const DEFAULT_KR_HOLIDAYS = new Set([
   '20261005',
   '20261009',
   '20261225',
-  // 2027 is included because CMS allows paymentDate within one month and year-end charges can cross years.
+  // 2027 월력요항(2026-06-29 발표)
   '20270101',
+  '20270206',
   '20270207',
   '20270208',
   '20270209',
-  '20270210',
   '20270301',
   '20270501',
+  '20270503',
   '20270505',
   '20270513',
   '20270606',
-  '20270607',
+  '20270717',
+  '20270719',
   '20270815',
   '20270816',
   '20270914',
@@ -47,6 +54,7 @@ const DEFAULT_KR_HOLIDAYS = new Set([
   '20271009',
   '20271011',
   '20271225',
+  '20271227',
 ]);
 
 export function kstNow(): Date {

@@ -15,6 +15,7 @@ import {
 import { RefundResponseDto, RefundReceiveAccountDto } from '../../refunds/dto';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ORDER_REJECTION_REASONS, type OrderRejectionReason } from '@packages/event-contracts/streams';
 import { PaymentIntentStatus, RefundExecution, RefundKind, refundExecutionEnum, refundKindEnum } from '../../schema';
 
 // ─── Create Intent ────────────────────────────────────────────────────────────
@@ -267,6 +268,18 @@ export class NicepayApproveDto {
   signature: string;
 }
 
+// ─── Cancel ───────────────────────────────────────────────────────────────────
+
+export class CancelPaymentIntentDto {
+  @ApiPropertyOptional({
+    enum: ORDER_REJECTION_REASONS,
+    description: '입금 전에 주문을 만들 수 없어 취소할 때의 이유. 서버 간 호출(API 키)에서만 받는다.',
+  })
+  @IsOptional()
+  @IsIn(ORDER_REJECTION_REASONS)
+  orderRejection?: OrderRejectionReason;
+}
+
 // ─── Refund by Intent ─────────────────────────────────────────────────────────
 
 export class RefundByIntentDto {
@@ -321,6 +334,32 @@ export class RefundByIntentDto {
 export class RefundByIntentResponseDto {
   @ApiProperty()
   intentId: string;
+
+  @ApiProperty({ type: [RefundResponseDto] })
+  refunds: RefundResponseDto[];
+}
+
+export class RecordSettledManualRefundDto {
+  @ApiProperty({ description: '이미 고객 계좌로 송금한 금액 (positive integer)', minimum: 1 })
+  @IsInt()
+  @Min(1)
+  amount: number;
+
+  @ApiProperty({ description: '호출자 쪽 식별자(멤버십 계약 id). 같은 값은 한 번만 기록된다', maxLength: 64 })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  reference: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  reasonMessage?: string;
+}
+
+export class RecordSettledManualRefundResponseDto {
+  @ApiProperty({ description: 'false 면 효성 CMS 결제가 아니라 기록하지 않았다' })
+  recorded: boolean;
 
   @ApiProperty({ type: [RefundResponseDto] })
   refunds: RefundResponseDto[];

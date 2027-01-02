@@ -1,8 +1,11 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { LockWait } from '../../../platform/database/lock-wait';
 import { DbTx } from '../../inventory/schema/inventory.schema';
 import { SkuCatalogService } from '../../inventory/sku-catalog/services/sku-catalog.service';
 import { SkuCreationSource } from '../../inventory/sku-catalog/dto/create-sku.dto';
+import { NewStockItemDto } from '../dto/bulk-upsert-matching.dto';
 import { MatchingLinkInputDto } from '../dto/matching-link-input.dto';
+import { CreatedStockDto } from '../dto/variant-matching-batch.dto';
 import { SkuQuantityMapping } from '../strategies/matching-strategy.interface';
 
 /**
@@ -14,8 +17,24 @@ import { SkuQuantityMapping } from '../strategies/matching-strategy.interface';
 export class MatchingLinkResolver {
   constructor(private readonly skuCatalogService: SkuCatalogService) {}
 
-  async resolve(links: MatchingLinkInputDto[], trx: DbTx): Promise<SkuQuantityMapping[]> {
+  async reserveNewSkuNames(links: MatchingLinkInputDto[], trx: DbTx, wait?: LockWait): Promise<void> {
+    const names = links.flatMap((link) => (link.newSku && !link.skuId ? [link.newSku.name] : []));
+
+    if (names.length > 0) {
+      await this.skuCatalogService.reserveNames(names, trx, wait);
+    }
+  }
+
+  async resolve(
+    links: MatchingLinkInputDto[],
+    trx: DbTx,
+    options: { namesReserved?: boolean; wait?: LockWait } = {},
+  ): Promise<SkuQuantityMapping[]> {
     const mappings: SkuQuantityMapping[] = [];
+
+    if (!options.namesReserved) {
+      await this.reserveNewSkuNames(links, trx, options.wait);
+    }
 
     // 순차 생성이어야 한다. SkuCatalogManager.generateSkuCode 가 max(code) 를 읽어
     // 다음 코드를 만들므로 병렬로 만들면 같은 코드가 나와 unique 제약에 걸린다.
@@ -35,14 +54,30 @@ export class MatchingLinkResolver {
       // 구조분해로 source 를 분리해 버리고 skus 테이블에 대응 컬럼이 없어 실제로는
       // 저장되지 않는다. 감사(「매칭에서 만들어진 SKU」 카운트)가 필요해지면
       // 컬럼 추가가 선행돼야 하며, 그 전까지 이 값은 아무 효과도 없다.
-      const created = await this.skuCatalogService.create(
+      const created = await this.skuCatalogService.createBare(
         { ...link.newSku, source: SkuCreationSource.AUTO_MATCHING },
         trx,
+        { nameReserved: true },
       );
+
       mappings.push({ skuId: created.id, quantity });
     }
 
     return mappings;
+  }
+
+  async createStocks(newStocks: NewStockItemDto[], trx: DbTx): Promise<CreatedStockDto[]> {
+    const created = await this.skuCatalogService.createStocks(
+      newStocks.map(({ newSku }) => newSku),
+      trx,
+    );
+
+    return created.map((sku, index) => ({
+      variantId: newStocks[index].variantId,
+      skuId: sku.id,
+      skuName: sku.name,
+      skuCode: sku.code,
+    }));
   }
 
   private normalizeQuantity(value: number | undefined): number {

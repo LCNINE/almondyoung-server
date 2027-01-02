@@ -192,3 +192,136 @@ describe('idx188 sales_order_lines size', () => {
     expect(write.mock.calls.map(([line]) => JSON.parse(line).step)).toEqual(['idx185-size', 'idx188-size']);
   });
 });
+
+describe('idx195 additive columns size', () => {
+  const addonColumns = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === 1796872264682,
+  )!;
+
+  it('reports only two relation estimates for the exact pending live Core migration', async () => {
+    expect(addonColumns.hash).toBe('84e3fc8bec006fae969e6761bfbf6f18970b92737f2c9ecd2246c291ab4cb578');
+    const { query, write } = capture([{ estimated_rows: '1000', total_bytes: '65536', index_bytes: '16384' }]);
+
+    await maybeReportMigrationSizes(true, liveCore, [addonColumns], 1, query, write);
+
+    expect(query.mock.calls.map(([sql]) => /to_regclass\('([^']+)'\)/.exec(sql)?.[1])).toEqual([
+      'public.product_master_versions',
+      'public.sales_order_lines',
+    ]);
+    expect(write.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      {
+        step: 'idx195-product-versions-size',
+        coreSlot: 1,
+        available: 1,
+        estimatedRows: 1000,
+        totalBytes: 65536,
+        indexBytes: 16384,
+      },
+      {
+        step: 'idx195-order-lines-size',
+        coreSlot: 1,
+        available: 1,
+        estimatedRows: 1000,
+        totalBytes: 65536,
+        indexBytes: 16384,
+      },
+    ]);
+  });
+
+  it.each([
+    [false, liveCore, [addonColumns]],
+    [true, { ...liveCore, stage: 'demo' }, [addonColumns]],
+    [true, { ...liveCore, service: 'analytics' }, [addonColumns]],
+    [true, liveCore, [{ ...addonColumns, hash: 'changed' }]],
+    [true, liveCore, []],
+  ] as const)('does not query outside the reviewed context: %j', async (checkOnly, context, pending) => {
+    const { query, write } = capture([]);
+
+    await maybeReportMigrationSizes(checkOnly, context, [...pending], 1, query, write);
+
+    expect(query).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+});
+
+describe('idx199 consignment handovers size', () => {
+  const handoverColumns = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === 1797300546300,
+  )!;
+
+  it('reports only the handover table estimate for the exact pending live Core migration', async () => {
+    expect(handoverColumns.hash).toBe('3ad7d50c805893e5dc54359371ebde9b84ca0708fefa8fae56f52b5c83a30af4');
+    const { query, write } = capture([{ estimated_rows: '12', total_bytes: '16384', index_bytes: '8192' }]);
+
+    await maybeReportMigrationSizes(true, liveCore, [handoverColumns], 1, query, write);
+
+    expect(query.mock.calls.map(([sql]) => /to_regclass\('([^']+)'\)/.exec(sql)?.[1])).toEqual([
+      'public.consignment_waybill_handovers',
+    ]);
+    expect(write.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      {
+        step: 'idx199-consignment-handovers-size',
+        coreSlot: 1,
+        available: 1,
+        estimatedRows: 12,
+        totalBytes: 16384,
+        indexBytes: 8192,
+      },
+    ]);
+  });
+
+  it.each([
+    [false, liveCore, [handoverColumns]],
+    [true, { ...liveCore, stage: 'demo' }, [handoverColumns]],
+    [true, { ...liveCore, service: 'analytics' }, [handoverColumns]],
+    [true, liveCore, [{ ...handoverColumns, hash: 'changed' }]],
+    [true, liveCore, []],
+  ] as const)('does not query outside the reviewed context: %j', async (checkOnly, context, pending) => {
+    const { query, write } = capture([]);
+
+    await maybeReportMigrationSizes(checkOnly, context, [...pending], 1, query, write);
+
+    expect(query).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+});
+
+describe('idx200 sellmate waybills size', () => {
+  const sharedTracking = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === 1797382793384,
+  )!;
+
+  it('reports only the sellmate waybill table estimate for the exact pending live Core migration', async () => {
+    expect(sharedTracking.hash).toBe('30f7afe0f63ea7b3fa6f657d58231f30761db8739bcacf824488a9f38ab3983f');
+    const { query, write } = capture([{ estimated_rows: '900', total_bytes: '163840', index_bytes: '81920' }]);
+
+    await maybeReportMigrationSizes(true, liveCore, [sharedTracking], 1, query, write);
+
+    expect(query.mock.calls.map(([sql]) => /to_regclass\('([^']+)'\)/.exec(sql)?.[1])).toEqual([
+      'public.sellmate_waybills',
+    ]);
+    expect(write.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      {
+        step: 'idx200-sellmate-waybills-size',
+        coreSlot: 1,
+        available: 1,
+        estimatedRows: 900,
+        totalBytes: 163840,
+        indexBytes: 81920,
+      },
+    ]);
+  });
+
+  it.each([
+    [false, liveCore, [sharedTracking]],
+    [true, { ...liveCore, stage: 'demo' }, [sharedTracking]],
+    [true, liveCore, [{ ...sharedTracking, hash: 'changed' }]],
+  ] as const)('does not query outside the reviewed context: %j', async (checkOnly, context, pending) => {
+    const { query, write } = capture([]);
+
+    await maybeReportMigrationSizes(checkOnly, context, [...pending], 1, query, write);
+
+    expect(query).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+});

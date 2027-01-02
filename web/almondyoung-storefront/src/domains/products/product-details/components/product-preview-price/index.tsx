@@ -17,24 +17,20 @@ import {
 import { HttpTypes } from "@medusajs/types"
 import { Lock } from "lucide-react"
 import { useTranslations } from "next-intl"
+import { ProductShippingNotice } from "../product-shipping-notice"
 import QuantityDiscountOffer from "../quantity-discount-offer"
 
 interface Props {
   hasMembership: boolean
   product: HttpTypes.StoreProduct
-  /** 고른 옵션 — 묶음 카드를 그 옵션 가격으로 보이고 고른 수량의 카드를 선택 상태로 둔다 */
+  /** 고른 옵션. 있으면 수량 할인 가격표를 그 옵션 가격으로 보인다 */
   focusVariant?: HttpTypes.StoreProductVariant
-  quantity?: number
-  /** 묶음 카드를 누르면 고른 옵션의 수량을 바꾼다. 없으면 카드는 보여주기만 한다 */
-  onSelectQuantity?: (quantity: number) => void
 }
 
 export default function ProductPreviewPrice({
   hasMembership,
   product,
   focusVariant,
-  quantity,
-  onSelectQuantity,
 }: Props) {
   const now = useQuantityDiscountNow([product.metadata])
   const pricingContext = {
@@ -50,8 +46,6 @@ export default function ProductPreviewPrice({
         product={product}
         context={pricingContext}
         focusVariant={focusVariant}
-        quantity={quantity}
-        onSelect={onSelectQuantity}
         className="mb-2"
       />
     </>
@@ -172,6 +166,7 @@ function PriceSummary({
             ).toLocaleString(),
           })}
         </p>
+        <ProductShippingNotice product={product} />
       </div>
     )
   }
@@ -241,6 +236,8 @@ function PriceSummary({
             )}
         </div>
       )}
+
+      <ProductShippingNotice product={product} />
 
       {/* 비멤버에게 멤버십 가격 프로모션 (비공개 상품은 숫자 대신 안내 문구) */}
       {showMembershipPriceHiddenNotice ? (

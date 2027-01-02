@@ -143,6 +143,31 @@ it('연락처 조건과 상세 포함값을 POST 검색 본문으로 넘긴다',
   });
 });
 
+it('통합검색 범위는 현재 응답에서만 알리고 이전 결과를 재사용할 때는 숨긴다', async () => {
+  searchSalesOrders
+    .mockResolvedValueOnce({
+      ...page(['o1']),
+      keywordScope: 'order-product',
+    } as never)
+    .mockImplementationOnce(
+      () => new Promise<Awaited<ReturnType<typeof searchSalesOrders>>>(() => {})
+    );
+
+  const { result, rerender } = renderHook(
+    ({ keyword }) =>
+      useSalesOrderRows({ keywordType: 'all', keyword, limit: 50, offset: 0 }),
+    { wrapper, initialProps: { keyword: 'first' } }
+  );
+
+  await waitFor(() =>
+    expect(result.current.keywordScope).toBe('order-product')
+  );
+
+  rerender({ keyword: 'second' });
+  await waitFor(() => expect(searchSalesOrders).toHaveBeenCalledTimes(2));
+  expect(result.current.keywordScope).toBeUndefined();
+});
+
 it('응답의 상자 정보를 화면이 쓰는 캐시 키에 넣는다', async () => {
   searchSalesOrders
     .mockResolvedValueOnce(page(['o1', 'o2']) as never)

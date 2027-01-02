@@ -4,6 +4,7 @@ import { validateAndTransformBody, validateAndTransformQuery } from '@medusajs/f
 import { StorePurchaseSatisfactionWrite } from './store/orders/[id]/purchase-satisfaction/validators';
 import { StoreAddLineItem } from './store/carts/[id]/add-line-item/validators';
 import { adminRouteMiddlewares } from './admin/middlewares';
+import { prepareTokenRefresh } from './auth/prepare-token-refresh';
 import { defaultReturnWriteMiddlewares } from './reject-default-return-writes';
 import { listTransformQueryConfig as ordersListQueryConfig } from './store/orders-list/query-config';
 import { StoreGetOrdersListParams } from './store/orders-list/validators';
@@ -11,7 +12,9 @@ import { perCustomerLimitMiddleware } from './store/carts/middlewares/per-custom
 import { cartMembershipPriceVisibilityMiddleware } from './store/carts/middlewares/membership-price-visibility';
 import { customerCreationIdentityMiddleware } from './store/customers/identity-metadata';
 import { rejectAwaitingDepositCompleteMiddleware } from './store/carts/middlewares/reject-awaiting-deposit-complete';
+import { requireCartCustomerMiddleware } from './store/carts/middlewares/require-cart-customer';
 import { membershipPriceVisibilityMiddleware } from './store/products/middlewares/membership-price-visibility';
+import { storeFieldSelectionMiddleware } from './store/field-selection';
 import {
   promotionAdditionalDataCreateShape,
   promotionAdditionalDataUpdateShape,
@@ -50,10 +53,21 @@ export default defineMiddlewares({
       matcher: '/*',
       middlewares: [timingMiddleware],
     },
+    // method 를 적지 않는다 — 적으면 코어의 쿼리 검증보다 늦게 돌아 효과가 없다.
+    {
+      matcher: '/store/*',
+      middlewares: [storeFieldSelectionMiddleware],
+    },
     // 서버 간 호출(channel-adapter). 다른 Medusa 호출과 같은 시크릿 API 키로 들어온다.
     {
       matcher: '/hooks/payment-events',
       middlewares: [authenticate('user', ['api-key'])],
+    },
+    // method 를 적어야 코어의 authenticate 가 auth_context 를 채운 뒤에 돈다.
+    {
+      matcher: '/auth/token/refresh',
+      method: 'POST',
+      middlewares: [prepareTokenRefresh],
     },
     ...adminRouteMiddlewares,
     // 기본 반품·교환·클레임·사유 쓰기 라우트 차단(K8). 우리 반품 라우트는 다른 경로에 둔다.
@@ -158,6 +172,11 @@ export default defineMiddlewares({
       matcher: '/store/carts/:id/complete',
       method: 'POST',
       middlewares: [rejectAwaitingDepositCompleteMiddleware],
+    },
+    {
+      matcher: '/store/payment-collections/:id/payment-sessions',
+      method: 'POST',
+      middlewares: [requireCartCustomerMiddleware],
     },
     {
       matcher: '/store/coupons/preview',

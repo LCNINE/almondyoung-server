@@ -4,25 +4,24 @@ import { ALMONDYOUNG_API_BASE_URL } from '@/const';
 import { client } from '../../client';
 import type {
   ChannelListingDto,
-  ChannelListingListResponseDto,
+  ChannelVariantListQuery,
+  ChannelVariantListResponseDto,
   CreateChannelListingDto,
   UpdateChannelListingDto,
 } from '../../../types/dto/products';
 
 export const channelListingsClient = {
+  listVariants: async (query: ChannelVariantListQuery): Promise<ChannelVariantListResponseDto> => {
+    const response = await client.get(`${ALMONDYOUNG_API_BASE_URL}/channel-listings/variants`, {
+      params: query,
+    });
+    return response.data;
+  },
+
   createChannelListing: async (
     data: CreateChannelListingDto
   ): Promise<ChannelListingDto> => {
     const response = await client.post(`${ALMONDYOUNG_API_BASE_URL}/channel-listings`, data);
-    return response.data;
-  },
-
-  getChannelListingsByVariant: async (
-    variantId: string
-  ): Promise<ChannelListingListResponseDto> => {
-    const response = await client.get(
-      `${ALMONDYOUNG_API_BASE_URL}/channel-listings/by-variant/${encodeURIComponent(variantId)}`
-    );
     return response.data;
   },
 

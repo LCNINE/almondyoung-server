@@ -16,7 +16,10 @@ export function readLastBox(prefs: DevicePrefs): ShipmentByWaybill | null {
   }
 }
 
-export function writeLastBox(prefs: DevicePrefs, shipment: ShipmentByWaybill): void {
+export function writeLastBox(
+  prefs: DevicePrefs,
+  shipment: ShipmentByWaybill
+): void {
   prefs.set(KEY, JSON.stringify(shipment));
 }
 
@@ -41,8 +44,16 @@ export function readLastBatch(prefs: DevicePrefs): LastBatch | null {
   if (raw === null) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<LastBatch>;
-    if (typeof parsed?.id !== 'string' || typeof parsed.batchNumber !== 'string') return null;
-    return { id: parsed.id, batchNumber: parsed.batchNumber, name: typeof parsed.name === 'string' ? parsed.name : null };
+    if (
+      typeof parsed?.id !== 'string' ||
+      typeof parsed.batchNumber !== 'string'
+    )
+      return null;
+    return {
+      id: parsed.id,
+      batchNumber: parsed.batchNumber,
+      name: typeof parsed.name === 'string' ? parsed.name : null,
+    };
   } catch {
     return null;
   }

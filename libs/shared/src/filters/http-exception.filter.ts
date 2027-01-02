@@ -1,7 +1,12 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { ApplicationException } from './application.exception';
-import { ConflictError, type ManualOrderConflictDetails } from './domain-exceptions';
+import {
+  ConflictError,
+  type ManualOrderConflictDetails,
+  type RecentSameStockChange,
+  type RecentSameStockChangeDetails,
+} from './domain-exceptions';
 
 interface ErrorResponse {
   code?: string;
@@ -78,6 +83,30 @@ function lineBoxNotDraftDetails(candidate: unknown): LineBoxNotDraftDetails | un
   return { fulfillmentOrderId, boxes };
 }
 
+function recentSameStockChangeDetails(candidate: unknown): RecentSameStockChangeDetails | undefined {
+  if (typeof candidate !== 'object' || candidate === null || !('recentSameStockChanges' in candidate)) return undefined;
+  if (!Array.isArray(candidate.recentSameStockChanges)) return undefined;
+
+  const rows: unknown[] = candidate.recentSameStockChanges;
+  const recentSameStockChanges: RecentSameStockChange[] = [];
+
+  for (const row of rows) {
+    if (typeof row !== 'object' || row === null) return undefined;
+
+    const eventId = 'eventId' in row ? row.eventId : undefined;
+    const skuId = 'skuId' in row ? row.skuId : undefined;
+    const quantity = 'quantity' in row ? row.quantity : undefined;
+    const occurredAt = 'occurredAt' in row ? row.occurredAt : undefined;
+
+    if (typeof eventId !== 'string' || typeof skuId !== 'string') return undefined;
+    if (typeof quantity !== 'number' || typeof occurredAt !== 'string') return undefined;
+
+    recentSameStockChanges.push({ eventId, skuId, quantity, occurredAt });
+  }
+
+  return { recentSameStockChanges };
+}
+
 /** Postgres 교착 감지 — 한쪽 트랜잭션이 끊긴다 */
 const DEADLOCK_DETECTED = '40P01';
 
@@ -110,6 +139,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<FastifyReply>();
     const request = ctx.getRequest<FastifyRequest>();
+    const requestPath = request.url.split('?')[0];
 
     let status = 500;
     let errorCode = 'INTERNAL_SERVER_ERROR';
@@ -118,7 +148,12 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     // 검증 실패 상세 (zod issues 등). 이게 응답에서 빠져 있어서
     // "Invalid pricing rules structure" 만 보이고 어느 룰이 문제인지 알 수 없었다.
     let errors: unknown;
-    let details: PreparationDetails | LineBoxNotDraftDetails | ManualOrderConflictDetails | undefined;
+    let details:
+      | PreparationDetails
+      | LineBoxNotDraftDetails
+      | ManualOrderConflictDetails
+      | RecentSameStockChangeDetails
+      | undefined;
     // 권한 거부(403)가 어떤 권한이 필요한지 알려 주면 화면이 그 이름으로 안내한다. 문자열 목록만 통과시킨다.
     let requiredPermissions: string[] | undefined;
     // 거절을 관리자 화면에 남겼다는 표시 — 현장 앱이 «관리자에게 알려 주세요» 대신 그 사실을 말한다.
@@ -131,8 +166,12 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       status = exception.getHttpStatus();
       errorCode = exception.getErrorCode();
       message = exception.message;
-      details = exception instanceof ConflictError ? manualOrderConflictDetails(exception.details) : undefined;
-      devMessage = `${exception.name}: ${exception.message} - ${request.method} ${request.url}`;
+      if (errorCode === 'RECENT_SAME_STOCK_CHANGE') {
+        details = recentSameStockChangeDetails(exception.details);
+      } else if (exception instanceof ConflictError) {
+        details = manualOrderConflictDetails(exception.details);
+      }
+      devMessage = `${exception.name}: ${exception.message} - ${request.method} ${requestPath}`;
     }
     // 2. NestJS HttpException 처리
     else if (exception instanceof HttpException) {
@@ -184,7 +223,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       ) {
         scannedSkuName = errorResponse.scannedSkuName;
       }
-      devMessage = `${exception.message} - ${request.method} ${request.url}`;
+      devMessage = `${exception.message} - ${request.method} ${requestPath}`;
     }
     // 3. 교착(40P01)으로 끊긴 요청 — 다시 시도하면 되는 요청이다. 어느 자리에서 끊길지는 Postgres 가 고르므로
     //    명령마다 잡지 않고 여기서 한 번에 409 로 답한다(ConflictError 와 같은 모양). 결함이 아니라 경합이라 warn 한 줄
@@ -193,19 +232,19 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       errorCode = 'DEADLOCK_RETRY';
       message = '잠시 뒤 다시 시도해 주세요';
       const driverMessage = deadlockMessageOf(exception);
-      this.logger.warn(`교착으로 끊긴 요청 ${request.method} ${request.url}: ${driverMessage}`);
-      devMessage = `Deadlock: ${driverMessage} - ${request.method} ${request.url}`;
+      this.logger.warn(`교착으로 끊긴 요청 ${request.method} ${requestPath}: ${driverMessage}`);
+      devMessage = `Deadlock: ${driverMessage} - ${request.method} ${requestPath}`;
     }
     // 4. 일반 Error 처리
     else if (exception instanceof Error) {
       console.error('Unhandled error:', exception);
       message = process.env.NODE_ENV === 'production' ? '서버 오류가 발생했습니다' : exception.message;
-      devMessage = `${exception.name}: ${exception.message} - ${request.method} ${request.url}`;
+      devMessage = `${exception.name}: ${exception.message} - ${request.method} ${requestPath}`;
     }
     // 5. 알 수 없는 에러
     else {
       console.error('Unknown error:', exception);
-      devMessage = `Unknown error: ${JSON.stringify(exception)} - ${request.method} ${request.url}`;
+      devMessage = `Unknown error: ${JSON.stringify(exception)} - ${request.method} ${requestPath}`;
     }
 
     // 통일된 응답 형식

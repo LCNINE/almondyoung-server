@@ -1,3 +1,4 @@
+import { SimpleSpanProcessor, TracerProvider } from '@medusajs/framework/opentelemetry/sdk-trace';
 import { RedactingSpanExporter, type SpanExporterLike } from '../redacting-span-exporter';
 
 /**
@@ -53,5 +54,31 @@ describe('RedactingSpanExporter (wrapper regression)', () => {
     expect(exported.attributes).not.toHaveProperty('cookie');
     expect(exported.attributes?.['http.route']).toBe('/store/customers/me');
     expect(exported.attributes?.['http.method']).toBe('GET');
+  });
+
+  // 위 스펙은 «attributes 가 평범한 필드»라는 가정에 선다. SDK 를 올리면 그 가정이 깨질 수 있어
+  // (접근자·동결) Medusa 가 쓰는 바로 그 SDK 의 실제 span 으로도 확인한다.
+  it('실제 SDK span 을 통과시켜도 헤더 속성이 빠진다', async () => {
+    const inner = new CapturingExporter();
+    const exporter = new RedactingSpanExporter(inner);
+    const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
+
+    const span = provider.getTracer('redacting-span-exporter.unit.spec').startSpan('GET /store/customers/me');
+    span.setAttributes({
+      authorization: 'Bearer eyJhbGciOi',
+      'x-publishable-api-key': 'pk_1',
+      'http.route': '/store/customers/me',
+      'db.connection_string': 'postgresql://postgres:s3cr3t@localhost:5432/medusa',
+    });
+    span.end();
+    await provider.forceFlush();
+    await provider.shutdown();
+
+    expect(inner.captured).toHaveLength(1);
+    const [exported] = inner.captured;
+    expect(exported.attributes).not.toHaveProperty('authorization');
+    expect(exported.attributes).not.toHaveProperty('x-publishable-api-key');
+    expect(exported.attributes?.['http.route']).toBe('/store/customers/me');
+    expect(JSON.stringify(exported.attributes)).not.toContain('s3cr3t');
   });
 });

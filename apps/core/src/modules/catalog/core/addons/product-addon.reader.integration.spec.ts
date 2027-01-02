@@ -20,6 +20,7 @@ import {
   productMasterVariants,
   productMasterVersions,
   productMasters,
+  productImages,
   productOptionValues,
   productOptionValueDisplays,
   productOptionGroupDisplays,
@@ -446,5 +447,40 @@ describeIfDb('추가 상품 옵션 표기 (실 Postgres)', () => {
     expect(await addonsOf(ownerDraft)).toEqual([
       { masterId: linked.masterId, variantId: edited.variantId, label: null, sortOrder: 0 },
     ]);
+  });
+
+  it('대표 이미지는 연결 상품 활성 버전의 대표 이미지다', async () => {
+    const owner = await seedProduct({ name: '사진 본품', basePrice: 30000 });
+    const linked = await seedProduct({ name: '사진 있는 연결 상품', basePrice: 1000 });
+    const variantId = await variantIdOf(linked.versionId);
+    const oldPrimary = randomUUID();
+    const primary = randomUUID();
+    const secondary = randomUUID();
+
+    await db.run((trx) =>
+      trx.insert(productImages).values({ versionId: linked.versionId, fileId: oldPrimary, isPrimary: true }),
+    );
+
+    const nextVersionId = (await versions.createDraftVersion(linked.versionId, randomUUID())).id;
+    await versions.publishVersion(nextVersionId, randomUUID());
+    await db.run(async (trx) => {
+      await trx.delete(productImages).where(eq(productImages.versionId, nextVersionId));
+      await trx.insert(productImages).values([
+        { versionId: nextVersionId, fileId: secondary, isPrimary: false, sortOrder: 0 },
+        { versionId: nextVersionId, fileId: primary, isPrimary: true, sortOrder: 1 },
+      ]);
+    });
+
+    const ownerDraft = (await versions.createDraftVersion(owner.versionId, randomUUID())).id;
+    await db.run((trx) =>
+      trx
+        .update(productMasterVersions)
+        .set({ addons: [{ masterId: linked.masterId, variantId, label: null, sortOrder: 0 }] })
+        .where(eq(productMasterVersions.id, ownerDraft)),
+    );
+
+    const views = await reader.viewsForVersion(owner.masterId, ownerDraft);
+
+    expect(views.map((v) => v.thumbnail)).toEqual([primary]);
   });
 });

@@ -1,4 +1,6 @@
-import { REQUIRED_PERMISSIONS_KEY } from '@app/authorization';
+import { REQUIRED_PERMISSIONS_KEY, piiResponseOf } from '@app/authorization';
+import { maskPaths } from '@app/shared/pii';
+import { Reflector } from '@nestjs/core';
 import { PATH_METADATA } from '@nestjs/common/constants';
 import { CsCaseCommentsController } from './cs-case-comments.controller';
 import { CsCaseLabelsController } from './cs-case-labels.controller';
@@ -28,7 +30,13 @@ describe('CsCasesController', () => {
       assign: jest.fn(),
     };
     const checkpoints = { check: jest.fn().mockReturnValue(true) };
-    return { controller: new CsCasesController(service as any, checkpoints as any), service, checkpoints };
+    const searchService = { search: jest.fn() };
+    return {
+      controller: new CsCasesController(service as any, checkpoints as any, searchService as any),
+      service,
+      checkpoints,
+      searchService,
+    };
   }
 
   it('uses the authenticated user id as the creator', () => {
@@ -47,6 +55,44 @@ describe('CsCasesController', () => {
     const { controller, service } = makeController();
     controller.assign('case-1', { assigneeId: 'agent-2' } as any, { userId: 'u-3' });
     expect(service.assign).toHaveBeenCalledWith('case-1', 'agent-2', 'u-3');
+  });
+
+  it('searches cases without order links when order read permission is absent', () => {
+    const { controller, searchService, checkpoints } = makeController();
+    checkpoints.check.mockReturnValue(false);
+    const query = { status: 'open' as const };
+
+    controller.search(query, { id: 'agent-1', roles: ['cs'] });
+
+    expect(searchService.search).toHaveBeenCalledWith(query, false);
+  });
+
+  it('keeps the existing list route and array delegation', () => {
+    const { controller, service } = makeController();
+    const list = [{ id: 'case-1' }];
+    service.list.mockReturnValue(list);
+
+    expect(controller.list(20)).toBe(list);
+    expect(service.list).toHaveBeenCalledWith({ limit: 20, state: undefined });
+    const handler: unknown = Object.getOwnPropertyDescriptor(CsCasesController.prototype, 'list')?.value;
+    expect(typeof handler).toBe('function');
+    if (typeof handler !== 'function') throw new Error('CS case list handler missing');
+    expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe('/');
+  });
+
+  it('masks customer text in the wrapped search response', () => {
+    const handler: unknown = Object.getOwnPropertyDescriptor(CsCasesController.prototype, 'search')?.value;
+    expect(typeof handler).toBe('function');
+    if (typeof handler !== 'function') throw new Error('CS case search handler missing');
+    const spec = piiResponseOf(new Reflector(), handler);
+    expect(spec).toBeDefined();
+    const body = { data: [{ customerName: '김고객', subject: '전화 주세요', metadata: { phone: '01012345678' } }] };
+
+    const masked = JSON.stringify(maskPaths(body, spec!.fields).body);
+
+    expect(masked).not.toContain('김고객');
+    expect(masked).not.toContain('전화 주세요');
+    expect(masked).not.toContain('01012345678');
   });
 
   it.each([

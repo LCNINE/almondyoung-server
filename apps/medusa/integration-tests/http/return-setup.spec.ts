@@ -26,11 +26,14 @@ process.env.WALLET_BASE_URL = WALLET_BASE_URL;
 process.env.WALLET_API_KEY = 'test-wallet-key';
 const wallet = new FakeWallet();
 
-/** 반품이 쓸 배송 옵션·사유의 보장(K8 PR2). 케이스들이 한 DB 를 이어 쓰므로 순서에 기댄다. */
+/**
+ * 반품이 쓸 배송 옵션·사유의 보장(K8 PR2).
+ * 테스트 러너(Medusa 2.24)가 케이스마다 DB 를 beforeAll 직후 상태로 되돌린다. 그래서 «한 번 부팅한 DB»를 beforeAll 에서 만들고,
+ * 없는 DB 에서 시작해야 하는 케이스는 스스로 지운다.
+ */
 medusaIntegrationTestRunner({
   inApp: true,
   env: { WALLET_BASE_URL, WALLET_API_KEY: 'test-wallet-key' },
-  disableAutoTeardown: true,
   testSuite: ({ api, getContainer }) => {
     let c: Commerce;
     let groupCountBefore: number;
@@ -38,6 +41,9 @@ medusaIntegrationTestRunner({
     beforeAll(async () => {
       await wallet.start();
       c = await setupCommerce(ctx);
+      // 한 번 부팅한 DB 에서 시작한다(기본 배송비 그룹·반품 준비가 있다). 기본 그룹 만들기는 잠금 밖이라
+      // 빈 DB 에서 시드를 동시에 돌리면 «Default» 배송 프로필 만들기가 부딪힌다 — 이 스펙이 보는 것은 반품 준비 쪽이다.
+      await seedShipping({ container: getContainer() } as any);
       groupCountBefore = (await listShippingGroups(getContainer())).length;
     });
     afterAll(async () => wallet.stop());
@@ -225,13 +231,19 @@ medusaIntegrationTestRunner({
     it('반품 준비가 실패해도 seed-shipping 은 끝까지 간다 — 휴면 기능 때문에 Medusa 기동을 막지 않는다', async () => {
       const container = getContainer();
       const errors: string[] = [];
-      const broken = {
-        resolve: (key: string) => {
-          if (key === Modules.ORDER) throw new Error('order module down');
-          if (key === ContainerRegistrationKeys.LOGGER) return { info: () => {}, warn: () => {}, error: (m: string) => errors.push(String(m)) };
-          return container.resolve(key);
+      // 실제 컨테이너를 감싸 ORDER 만 죽인다. 평범한 객체를 넘기면 워크플로가 컨테이너로 알아보지 못한다.
+      const broken = new Proxy(container, {
+        get(target, prop, receiver) {
+          if (prop !== 'resolve') return Reflect.get(target, prop, receiver);
+          return (key: string, options?: any) => {
+            if (key === Modules.ORDER) throw new Error('order module down');
+            if (key === ContainerRegistrationKeys.LOGGER) {
+              return { info: () => {}, warn: () => {}, error: (m: string) => errors.push(String(m)) };
+            }
+            return target.resolve(key, options);
+          };
         },
-      };
+      });
       await expect(seedShipping({ container: broken } as any)).resolves.toBeUndefined();
       expect(errors.join('\n')).toContain('반품 준비');
     });

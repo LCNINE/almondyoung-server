@@ -152,6 +152,10 @@ describeIfDb('일괄 세션 drafting 레인 (실 Postgres + 실 Nest DI)', () =>
     // FulfillmentWorkflowGate(ProductsModule → ProductSellableQuantityModule 경유)가 부팅 시
     // 이 값을 강제한다.
     process.env.FULFILLMENT_WORKFLOW_MODE = process.env.FULFILLMENT_WORKFLOW_MODE ?? 'maintenance';
+    process.env.TENANT_GATE_MODE = process.env.TENANT_GATE_MODE ?? 'warn';
+    process.env.TENANT_LIST =
+      process.env.TENANT_LIST ??
+      JSON.stringify([{ id: '1', slug: 'one', coreDb: 'core', publicBucket: 'b-one', privateBucket: 'b-one' }]);
 
     // 무거운 CatalogModule 을 정적 import 하면 DATABASE_URL 없이 스킵할 때도 모듈 로드
     // 시점에 곧장 끌려들어온다(그리고 위 env 세팅보다 먼저 평가된다 — import 는 호이스팅된다).
@@ -159,7 +163,10 @@ describeIfDb('일괄 세션 drafting 레인 (실 Postgres + 실 Nest DI)', () =>
     const { Test } = await import('@nestjs/testing');
     const { ConfigModule } = await import('@nestjs/config');
     const { DbModule, DbService } = await import('@app/db');
-    const { AuthorizationModule } = await import('@app/authorization');
+    const { AuthorizationModule, PermissionModule } = await import('@app/authorization');
+    const { EventsModule } = await import('@app/events');
+    const { INVENTORY_STREAM } = await import('@packages/event-contracts/streams');
+    const { TenancyModule } = await import('@app/tenancy');
     const { mergedSchema } = await import('../../../../../platform/database/merged-schema');
     const { CatalogModule } = await import('../../../catalog.module');
     const { ProductMastersService } = await import('../../../core/products/services/product-masters.service');
@@ -176,6 +183,7 @@ describeIfDb('일괄 세션 drafting 레인 (실 Postgres + 실 Nest DI)', () =>
       // AppModule(apps/core/src/app.module.ts) 과 같은 순서로 배선한다.
       imports: [
         ConfigModule.forRoot({ isGlobal: true }),
+        TenancyModule,
         DbModule.forRootAsync({
           useFactory: (configService) => ({
             connectionString: configService.get<string>('DATABASE_URL') ?? '',
@@ -183,6 +191,8 @@ describeIfDb('일괄 세션 drafting 레인 (실 Postgres + 실 Nest DI)', () =>
           schema: mergedSchema,
         }),
         AuthorizationModule.forAuthOnly(),
+        PermissionModule.forRoot({ service: 'core', tenancy: 'per-token' }),
+        EventsModule.forApp({ publishes: [INVENTORY_STREAM], serviceName: 'almondyoung', enableDLQ: true }),
         CatalogModule,
       ],
     }).compile();
@@ -526,6 +536,33 @@ describeIfDb('일괄 세션 drafting 레인 (실 Postgres + 실 Nest DI)', () =>
     expect(activeRules.basePriceRules[0].operationValue).toBe(10000);
   });
 
+  it('상품정보 열 하나만 고치면 남이 그사이 채운 다른 상품정보 칸이 살아있다', async () => {
+    const fx = await seedActiveProduct({ name: '네일스티커', brand: 'ACME', basePrice: 10000 });
+    const baseSnapshot = await renderSnapshot(fx.masterId);
+    expect(baseSnapshot.product.infoOrigin).toBe('');
+    const { sessionId, leaseToken } = await seedSession([
+      {
+        rowNumber: 1,
+        kind: 'update',
+        masterId: fx.masterId,
+        baseVersionId: fx.versionId,
+        baseSnapshot,
+        fields: { 'product.infoComposition': '1EA' },
+      },
+    ]);
+
+    const otherDraft = await versions.createDraftVersion(fx.versionId, randomUUID(), true);
+    await masters.updateVersion(otherDraft.id, { productInfo: { origin: '일본' } }, randomUUID());
+    await versions.publishVersion(otherDraft.id, randomUUID());
+
+    await jobManager.runDraftSlice({ sessionId, leaseToken, phase: 'drafting' });
+
+    const [item] = await readItems(sessionId);
+    expect(item.errorMessage).toBeNull();
+    const draft = await readVersion(item.draftVersionId as string);
+    expect(draft.productInfo).toEqual({ origin: '일본', composition: '1EA' });
+  });
+
   it('세션이 잠근 draft 는 개별 발행이 거부된다', async () => {
     const { draftVersionId } = await draftOneRow();
 
@@ -558,6 +595,105 @@ describeIfDb('일괄 세션 drafting 레인 (실 Postgres + 실 Nest DI)', () =>
     const draft = await readVersion(draftVersionId);
     expect(draft.bulkSessionId).toBeNull();
     expect(draft.status).toBe('draft');
+  });
+
+  it('판매가가 옵션에만 있는 상품도 고칠 수 있고, 판매가를 비운 옵션은 발행에서 막힌다', async () => {
+    const fx = await seedActiveProduct({ name: '옵션별 가격 픽스처', brand: 'ACME', basePrice: 1800 });
+    const priced = await versions.createDraftVersion(fx.versionId, randomUUID(), true);
+    await pricing.replaceVersionRules(priced.id, {
+      basePriceRules: [
+        {
+          layer: 'base_price',
+          order: 1,
+          scopeType: 'variants',
+          scopeTargetIds: [fx.variantId],
+          operationType: 'override',
+          operationValue: 1800,
+        },
+      ],
+      membershipPriceRules: [],
+    });
+    await versions.publishVersion(priced.id, randomUUID());
+    const baseSnapshot = await renderSnapshot(fx.masterId);
+    expect(baseSnapshot.product.basePrice).toBe('');
+
+    async function draftWith(basePrice: string) {
+      const { sessionId, leaseToken, uploaderId } = await seedSession([
+        {
+          rowNumber: 1,
+          kind: 'update',
+          masterId: fx.masterId,
+          baseVersionId: priced.id,
+          baseSnapshot,
+          fields: { 'variant:.basePrice': basePrice },
+        },
+      ]);
+      await jobManager.runDraftSlice({ sessionId, leaseToken, phase: 'drafting' });
+      const [item] = await readItems(sessionId);
+      expect(item.errorMessage).toBeNull();
+
+      if (!item.draftVersionId) {
+        throw new Error('draft 가 만들어지지 않았다');
+      }
+
+      await sessionManager.cancel(sessionId, uploaderId);
+
+      return item.draftVersionId;
+    }
+
+    const edited = await draftWith('2000');
+    const { basePriceRules } = await pricing.getVersionRules(edited);
+    expect(basePriceRules).toMatchObject([
+      { scopeType: 'variants', scopeTargetIds: [fx.variantId], operationValue: 2000 },
+    ]);
+
+    const cleared = await draftWith('');
+    await expect(versions.publishVersion(cleared, randomUUID())).rejects.toThrow('판매가가 없는 옵션이 1개 있습니다');
+    await expect(versions.publishVersion(edited, randomUUID())).resolves.toBeUndefined();
+  });
+
+  it('양식을 받은 뒤 옵션에 더하는 금액이 생긴 상품은 가격을 쓰지 않고 까닭을 남긴다', async () => {
+    const fx = await seedActiveProduct({ name: '가격이 바뀐 픽스처', brand: 'ACME', basePrice: 1800 });
+    const baseSnapshot = await renderSnapshot(fx.masterId);
+    const { sessionId, leaseToken } = await seedSession([
+      {
+        rowNumber: 1,
+        kind: 'update',
+        masterId: fx.masterId,
+        baseVersionId: fx.versionId,
+        baseSnapshot,
+        fields: { 'product.basePrice': '1900' },
+      },
+    ]);
+    const other = await versions.createDraftVersion(fx.versionId, randomUUID(), true);
+    await pricing.replaceVersionRules(other.id, {
+      basePriceRules: [
+        {
+          layer: 'base_price',
+          order: 1,
+          scopeType: 'all_variants',
+          operationType: 'override',
+          operationValue: 1800,
+        },
+        {
+          layer: 'base_price',
+          order: 2,
+          scopeType: 'variants',
+          scopeTargetIds: [fx.variantId],
+          operationType: 'offset',
+          operationValue: 200,
+        },
+      ],
+      membershipPriceRules: [],
+    });
+    await versions.publishVersion(other.id, randomUUID());
+
+    await jobManager.runDraftSlice({ sessionId, leaseToken, phase: 'drafting' });
+
+    const [item] = await readItems(sessionId);
+    expect(item.status).toBe('failed');
+    expect(item.errorMessage).toContain('양식을 받은 뒤 이 상품의 가격이 바뀌었습니다');
+    expect(item.draftVersionId).toBeNull();
   });
 
   it('수정 행의 variantCode 변경이 active variant 를 건드리지 않는다', async () => {

@@ -6,6 +6,7 @@ import { Header } from '@/components/admin-ui-experimental/common/header/header'
 import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
 import { usePermissionCheck } from '@/hooks/use-permission';
+import { UNKNOWN_RESULT_MESSAGE } from '@/lib/api/transport-message';
 import {
   usePaymentIntentDetail,
   useCaptureIntent,
@@ -24,6 +25,11 @@ import {
   PRINT_DEFECT_OVERRIDE_LABEL,
   PRINT_ORPHAN_PAYMENT_NOTE,
   partialCancelHref,
+  csCancelHref,
+  isFullRefund,
+  REFUND_SEND_LIMIT_MS,
+  useStartRefundWait,
+  useCheckRefundWait,
 } from '@/lib/services/wallet';
 import Link from 'next/link';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -33,6 +39,7 @@ import { toast } from 'sonner';
 import { refundFormError, REFUND_KINDS, refundKindLabel, type RefundKind } from '@/lib/api/domains/wallet/refund-kind';
 import { pendingRefundToast } from '@/lib/api/domains/wallet/refund-execution';
 import { recoverRefundedMedusaOrder } from '@/lib/services/wallet/refund-order-recovery';
+import { RefundWaitNotice } from './refund-wait-notice';
 import {
   Dialog,
   DialogContent,
@@ -99,6 +106,8 @@ function ActionButtonsContent({ intentId }: { intentId: string }) {
   const capture = useCaptureIntent(intentId);
   const cancel = useCancelIntent(intentId);
   const refund = useRefundIntent(intentId);
+  const startWait = useStartRefundWait(intentId);
+  const checkWait = useCheckRefundWait(intentId);
   const printStatus = usePrintStatusByIntent(intentId);
   const hasActivePrint = printStatus.data?.hasActivePrint;
   // 상품 하자 환불이면 와우프레스 주문은 그대로 두고 환불만 한다(인쇄 취소를 보내지 않는다)
@@ -139,7 +148,7 @@ function ActionButtonsContent({ intentId }: { intentId: string }) {
       setBusy(false);
     }
   };
-  const confirmGate = async (action: 'refund' | 'cancel'): Promise<boolean> => {
+  const confirmGate = async (action: 'refund' | 'cancel'): Promise<typeof data | null> => {
     const [intent, print] = await Promise.all([intentQuery.refetch(), printStatus.refetch()]);
     let gate =
       intent.isError || print.isError || !intent.data ? 'unknown' : gateFor(print.data, intent.data, action, undefined);
@@ -147,9 +156,9 @@ function ActionButtonsContent({ intentId }: { intentId: string }) {
       const order = await sessionOrder.refetch();
       gate = order.isError ? 'unknown' : gateFor(print.data, intent.data, action, order.data);
     }
-    if (gate === 'open') return true;
+    if (gate === 'open' && intent.data) return intent.data;
     toast.error(printRefundGateMessage(gate));
-    return false;
+    return null;
   };
   const { canRun } = usePermissionCheck();
 
@@ -242,7 +251,34 @@ function ActionButtonsContent({ intentId }: { intentId: string }) {
   const handleRecoverOrder = () => exclusive(recoverOrder);
   const refundNow = async () => {
     if (refundGate !== 'open' || !refundChargeId || !refundKind || refundFormError({ kind: refundKind, amount: refundAmount }) || !bankRefundReady) return;
-    if (!(await confirmGate('refund'))) return;
+    const latest = await confirmGate('refund');
+    if (!latest) return;
+    const linkedOrder = medusaOrder && canRun(useApproveRefundRequest);
+    // 전액이면 돈을 보내기 전에 출고부터 멈춘다. 멈추지 못했으면 환불도 보내지 않는다
+    let waiting = false;
+    if (linkedOrder && isFullRefund(latest, refundAmount as number)) {
+      const startedAt = Date.now();
+      try {
+        waiting = (await startWait.mutateAsync()) !== null;
+      } catch (e) {
+        const reason = errMessage(e, '');
+        toast.error(
+          reason === UNKNOWN_RESULT_MESSAGE
+            ? '출고를 멈췄는지 확인하지 못해 환불을 보내지 않았습니다. 다시 눌러 주세요.'
+            : `출고를 멈추지 못해 환불을 보내지 않았습니다. 다시 눌러 주세요. ${reason}`.trim()
+        );
+        return;
+      }
+      // 탭이 멈췄다가 늦게 이어지면 서버가 이미 보류를 풀었을 수 있다
+      if (Date.now() - startedAt > REFUND_SEND_LIMIT_MS) {
+        toast.error('출고를 멈춘 뒤 시간이 많이 지나 환불을 보내지 않았습니다. 다시 눌러 주세요.');
+        return;
+      }
+    }
+    // 여기서 못 이어도 서버가 1분마다 확인해 끝낸다
+    const settleWait = async () => {
+      if (waiting) await checkWait.mutateAsync().catch(() => undefined);
+    };
     try {
       const result = await refund.mutateAsync({
         chargeId: refundChargeId,
@@ -256,23 +292,31 @@ function ActionButtonsContent({ intentId }: { intentId: string }) {
       });
       if (result.status === 'FAILED') {
         toast.error(`환불 실패: ${result.reasonMessage ?? result.failureCode ?? 'PG 오류'}`);
+        await settleWait();
         return;
       }
       if (result.status === 'PENDING') {
-        toast.info(pendingRefundToast(isBankTransfer));
+        toast.info(
+          waiting
+            ? `${pendingRefundToast(isBankTransfer)} 환불이 끝나면 주문을 자동으로 취소합니다.`
+            : pendingRefundToast(isBankTransfer)
+        );
+        await settleWait();
         resetRefundForm();
         return;
       }
-      if (medusaOrder && canRun(useApproveRefundRequest)) {
+      if (linkedOrder) {
         await recoverOrder();
+        await settleWait();
       } else {
         toast.success('환불 처리 완료');
       }
       resetRefundForm();
     } catch (e) {
       // Wallet 응답이 유실됐어도 환불을 재요청하지 않고 장부를 읽어 주문 취소만 복구한다.
-      if (medusaOrder && canRun(useApproveRefundRequest)) {
+      if (linkedOrder) {
         await recoverOrder(true);
+        await settleWait();
       } else {
         toast.error(errMessage(e, '환불 결과를 확인하지 못했습니다. 결제 내역을 다시 확인하세요.'));
       }
@@ -455,6 +499,21 @@ function ActionButtonsContent({ intentId }: { intentId: string }) {
                 onChange={(e) => setRefundAmount(e.target.value ? Number(e.target.value) : '')}
                 placeholder="환불 금액"
               />
+              {medusaOrder && refundAmount !== '' && refundAmount > 0 && (
+                isFullRefund(data, refundAmount) ? (
+                  <p className="text-xs text-muted-foreground">
+                    전액 환불이라 출고를 먼저 멈추고, 환불이 끝나면 주문을 취소합니다.
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    일부 금액만 환불하면 주문과 상자는 그대로 나갑니다. 상품을 빼려면{' '}
+                    <Link className="underline" href={csCancelHref(printStatus.data?.salesOrderId)}>
+                      CS에서 상품을 취소
+                    </Link>
+                    해 주세요.
+                  </p>
+                )
+              )}
             </div>
             <div className="space-y-2">
               <Label>종류</Label>
@@ -575,6 +634,7 @@ export function PaymentDetailSidebar({ intentId }: { intentId: string }) {
     <div className="flex w-full flex-col gap-y-3">
       <UserInfo intentId={intentId} />
       <PaymentMethodInfo intentId={intentId} />
+      <RefundWaitNotice intentId={intentId} />
       <ActionButtons intentId={intentId} />
     </div>
   );

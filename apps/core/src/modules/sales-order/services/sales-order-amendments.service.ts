@@ -33,6 +33,8 @@ export interface AmendmentListItem {
   deltas: unknown[];
   occurredAt: Date;
   resyncRequestedAt: Date | null;
+  dismissedAt: Date | null;
+  dismissNote: string | null;
 }
 const HIDDEN_ORDER_STATUSES = ['cancelled', 'timeout'] as const;
 const FULFILLMENT_ONLY_FORBIDDEN_FIELDS: Array<keyof SalesOrderAmendmentDeltaDto> = [
@@ -395,6 +397,8 @@ export class SalesOrderAmendmentsService {
         deltas: table.deltas,
         occurredAt: table.occurredAt,
         resyncRequestedAt: table.resyncRequestedAt,
+        dismissedAt: table.dismissedAt,
+        dismissNote: table.dismissNote,
       })
       .from(table)
       .innerJoin(orders, eq(orders.id, table.salesOrderId))

@@ -83,7 +83,7 @@ async function main() {
   const location = new LocationService(dbService);
   const command = new InventoryCommandService(dbService, eventStore, outbox, location);
   const reader = new SkuCatalogReader(dbService);
-  const manager = new SkuCatalogManager(dbService, reader);
+  const manager = new SkuCatalogManager(dbService, reader, sellable);
   const skuCatalog = new SkuCatalogService(reader, manager);
   const idempotency = new InventoryIdempotencyService(dbService);
   const inbound = new InboundService(

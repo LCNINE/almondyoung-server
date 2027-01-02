@@ -1,5 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
-import { ApiError, ConflictError, NetworkError, createApiClient } from './httpClient';
+import {
+  ApiError,
+  ConflictError,
+  NetworkError,
+  createApiClient,
+} from './httpClient';
 import { currentServerReach } from './serverStatus';
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -95,14 +100,19 @@ it('preserves unknown or malformed errors as uncertain', () => {
 });
 
 it('작업자가 이미 다른 상자를 잡고 있다는 거절은 확정 거절이다 — 불확실로 두면 그 뒤 스캔이 전부 막힌다', () => {
-  expect(
-    new ConflictError('busy', 'WORKER_ACTIVE_CLAIM_EXISTS').outcome
-  ).toBe('rejected');
+  expect(new ConflictError('busy', 'WORKER_ACTIVE_CLAIM_EXISTS').outcome).toBe(
+    'rejected'
+  );
 });
 
 it('재고 배정 잠금 다툼·교착의 409 는 확정 거절이다 — 트랜잭션째 되돌아가 반영된 것이 없고, 다시 하면 된다', () => {
   for (const code of ['STOCK_ALLOCATION_BUSY', 'DEADLOCK_RETRY'])
     expect(new ConflictError('busy', code).outcome).toBe('rejected');
+});
+
+it('출고 작업에 잡힌 수와 기대 수량이 바뀐 조정 거절은 확정 거절이다', () => {
+  for (const code of ['BATCH_CONTROLLED_STOCK', 'STOCK_QUANTITY_CHANGED'])
+    expect(new ConflictError('refused', code).outcome).toBe('rejected');
 });
 
 it('classifies only the named inactive movement destination conflict as rejected', () => {
@@ -285,7 +295,10 @@ describe('409 errors body and rejected codes (#987)', () => {
   });
 
   it('등록 안 된 바구니 조회(404 RETURN_BIN_UNKNOWN)도 확정 거절 — 다시 보내도 같다', () => {
-    expect(new ApiError('GET /return-bins/RB-x → 404', 404, 'RETURN_BIN_UNKNOWN').outcome).toBe('rejected');
+    expect(
+      new ApiError('GET /return-bins/RB-x → 404', 404, 'RETURN_BIN_UNKNOWN')
+        .outcome
+    ).toBe('rejected');
   });
 });
 
@@ -294,7 +307,9 @@ describe('서버 도달 기록(상태바 «서버»)', () => {
     const doFetch = vi
       .fn()
       .mockRejectedValueOnce(new TypeError('network'))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'NOT_FOUND' }), { status: 404 }));
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: 'NOT_FOUND' }), { status: 404 })
+      );
     const api = createApiClient({
       baseUrl: 'https://core.test',
       getToken: async () => 't',
@@ -320,7 +335,9 @@ describe('서버 도달 기록(상태바 «서버»)', () => {
     });
 
     expect(currentServerReach()).toBe('up');
-    await expect(api.request({ path: '/x' })).rejects.toBeInstanceOf(NetworkError);
+    await expect(api.request({ path: '/x' })).rejects.toBeInstanceOf(
+      NetworkError
+    );
     expect(currentServerReach()).toBe('up');
   });
 });
@@ -397,6 +414,7 @@ describe('출고 저장 경로의 409', () => {
     'simple-outbound-forces',
     'location-outbound-scans',
     'location-outbound-forces',
+    'simple-outbound-resets',
   ])('%s: 목록에 없는 코드도 반영 안 된 거절이다', async (route) => {
     const error = await failure(`/shipments/s1/${route}`, {
       code: 'SOMETHING_NEW',

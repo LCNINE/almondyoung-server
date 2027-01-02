@@ -110,8 +110,10 @@ CSV 는 기존 `parse.ts`(`readRows`·`detectColumns`)로 읽는다. 스냅샷 �
 - 잠금은 sync-stock·handover 와 같은 advisory lock 키 `sellmate-stock-sync` 를 쓴다. 한 `apply` 는 한 트랜잭션이다.
 - **로케이션 (내 판단):**
   - ADJUST_DOWN 은 지금처럼 수량이 많은 로케이션부터 뺀다.
-  - ADJUST_UP 은 그 SKU 의 ON_HAND 가 입고기본존이 아닌 로케이션 **한 곳에만** 있으면 그곳에 넣는다. 아니면 입고기본존에 넣는다.
-  - 근거: #1236 뒤 반품을 입고기본존에 넣으면 피킹 안내가 실물과 갈린다.
+  - ADJUST_UP 은 그 SKU 의 ON_HAND 가 있는 일반 선반이 **한 곳**이면 그곳에 넣는다(입고기본존에 함께 있어도 그 선반이다).
+  - 재고가 있는 일반 선반이 없으면 평소 선반(`skus.primary_location_id`), 그것도 없으면 위치 글자(`sku_shelf_positions.position_code`)와 글자 그대로 같은 선반에 넣는다. 고쳐 읽지 않는다.
+  - 재고가 일반 선반 두 곳 이상에 있거나 선반을 못 찾으면 입고기본존에 넣는다.
+  - 근거: #1236 뒤 반품을 입고기본존에 넣으면 피킹 안내가 실물과 갈린다. 품절됐다 다시 들어온 품목도 같은 선반으로 돌아가야 한다.
   - `applyStockDelta` 에 증가 로케이션 인자를 더한다. 기본값은 지금과 같아서 sync·handover 동작은 그대로다.
 - 반영 뒤(커밋 후) 원장이 바뀐 SKU 의 sellable 을 다시 계산한다. `recalc-sellable.ts` 와 같은 서비스(`ProductSellableQuantityService`)를 쓴다. `recalc-sellable.ts` 의 reason 필터에도 `sellmate-reconcile` 을 더한다(실패 시 손으로 다시 돌리는 길).
 

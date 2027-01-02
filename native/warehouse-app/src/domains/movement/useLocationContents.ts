@@ -8,6 +8,9 @@ export function useLocationContents(locationId: string | undefined) {
   return useQuery({
     queryKey: ['location-contents', locationId],
     enabled: Boolean(locationId),
-    queryFn: () => api.request<LocationContents>({ path: `/inventory/stocks/location/${locationId}` }),
+    queryFn: () =>
+      api.request<LocationContents>({
+        path: `/inventory/stocks/location/${locationId}`,
+      }),
   });
 }

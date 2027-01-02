@@ -20,6 +20,7 @@ export type ProductInfo = {
   dimensions?: string
   origin?: string
   capacity?: string
+  composition?: string
   expirationDate?: string
   manufacturer?: string
   brand?: string
@@ -65,8 +66,10 @@ export async function ProductDetailInfoWrapper({
       productInfo={pricedProduct.metadata as ProductInfo}
       description={pimDetail.description ?? undefined}
       descriptionHtml={descriptionHtml}
+      descriptionLayout={pimDetail.descriptionLayout}
       detailImages={detailImageUrls}
       productName={pricedProduct.title}
+      primaryImage={pimDetail.thumbnail || pricedProduct.thumbnail}
       extra={extra}
       templateProduct={templateProduct}
     />

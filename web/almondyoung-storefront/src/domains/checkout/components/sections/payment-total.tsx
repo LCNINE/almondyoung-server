@@ -25,6 +25,8 @@ export const PaymentTotalSection = ({ totals }: PaymentTotalSectionProps) => {
     finalTotal,
   } = totals
 
+  const saving = membershipDiscount + quantityDiscount + totalDiscount
+
   const formatAmount = (amount: number) =>
     convertToLocale({ amount, currency_code, maximumFractionDigits: 0 })
 
@@ -140,7 +142,6 @@ export const PaymentTotalSection = ({ totals }: PaymentTotalSectionProps) => {
             size="lg"
             weight="bold"
             tone="discount"
-            className="text-[#f54527]"
             data-testid="cart-total"
             data-value={finalTotal}
           >
@@ -148,6 +149,17 @@ export const PaymentTotalSection = ({ totals }: PaymentTotalSectionProps) => {
           </PriceRow.Value>
         </PriceRow>
       </div>
+      {saving > 0 && (
+        <p
+          className="mt-2 text-right text-sm text-gray-900"
+          data-testid="checkout-total-saving"
+        >
+          {t.rich("orderSaved", {
+            amount: formatAmount(saving),
+            b: (chunks) => <strong className="font-bold">{chunks}</strong>,
+          })}
+        </p>
+      )}
     </section>
   )
 }

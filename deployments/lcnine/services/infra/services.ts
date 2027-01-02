@@ -94,6 +94,9 @@ export function setup(infra: SharedInfra) {
   const coupangAccessKey = new sst.Secret('CoupangAccessKey', '1');
   const coupangSecretKey = new sst.Secret('CoupangSecretKey', '1');
   const coupangVendorId = new sst.Secret('CoupangVendorId', '1');
+  // 네이버 커머스API «내 스토어 애플리케이션» 자격증명(#1244). user-service 의 네이버 로그인 키와 다르다. 자리표시 '1' 은 쿠팡과 같은 뜻이다.
+  const naverCommerceClientId = new sst.Secret('NaverCommerceClientId', '1');
+  const naverCommerceClientSecret = new sst.Secret('NaverCommerceClientSecret', '1');
 
   // Membership — 서버 간(internal) 라우트 인증 키 (channel-adapter/medusa → membership)
   const membershipInternalKey = new sst.Secret('MembershipInternalKey');
@@ -103,6 +106,14 @@ export function setup(infra: SharedInfra) {
   // 와우프레스 자동 발주(core print-order). 값은 `sst secret set` 으로 직접 넣는다. 발송인(dlvyfr)도 공개 저장소에 남기지 않으려 secret 으로 둔다.
   const wowpressAuthUid = new sst.Secret('WowpressAuthUid');
   const wowpressAuthPw = new sst.Secret('WowpressAuthPw');
+  // 고객 장부 질의 전용 읽기 계정(ledger_reader)의 비밀번호. 비어 있으면 계산기는 꺼진 채 뜬다.
+  // 계정은 scripts/ops/customer-ledger/create-reader-role.ts 로 만든다 — 같은 값을 써야 한다.
+  const ledgerReaderDbPassword = new sst.Secret('LedgerReaderDbPassword', '');
+  const ledgerReaderUrl = (password: string, host: string, port: number): string => {
+    if (!password) return '';
+    const account = ['ledger_reader', encodeURIComponent(password)].join(':');
+    return ['postgresql://', account, '@', host, ':', String(port), '/analytics?sslmode=require'].join('');
+  };
   const wowpressSenderName = new sst.Secret('WowpressSenderName', '');
   const wowpressSenderTel = new sst.Secret('WowpressSenderTel', '');
   const wowpressSenderZipcode = new sst.Secret('WowpressSenderZipcode', '');
@@ -194,6 +205,7 @@ export function setup(infra: SharedInfra) {
   const adminWebOidcClientSecret = new sst.Secret('AdminWebOidcClientSecret');
   // 출결 근무지의 주소 ↔ 좌표 변환(카카오 로컬 API). 카카오 앱에서 「카카오맵」 사용 설정을 켜야 403 이 안 난다.
   const kakaoRestApiKey = new sst.Secret('KakaoRestApiKey', '');
+  const kakaoMapJsKey = new sst.Secret('KakaoMapJsKey');
   // wallet-web RP 의 OIDC client_secret. user-service 시드 시 등록된 값과 동일해야 한다.
   const walletWebOidcClientSecret = new sst.Secret('WalletWebOidcClientSecret');
   // ai 앱의 상품 상세설명 초안 생성용 Anthropic API key.
@@ -397,6 +409,10 @@ export function setup(infra: SharedInfra) {
   // 앱별 env (프리픽스 부여). 태스크에는 담당 앱 것만 병합해 넘긴다.
   const analyticsEnv = withPrefix('ANALYTICS', {
     DATABASE_URL: dbUrl('analytics'),
+    // 고객 장부 질의는 앱 계정이 아니라 뷰 하나만 읽는 계정으로 따로 붙는다. 비밀번호가 비면 빈 값 → 기능이 꺼진다.
+    LEDGER_READER_DATABASE_URL: $output({ password: ledgerReaderDbPassword.value, host: db.host, port: db.port }).apply(
+      (reader) => ledgerReaderUrl(reader.password, reader.host, reader.port),
+    ),
     ...tenancyEnv,
     ...servedTenantEnv,
     ...kafkaEnv('analytics', 'analytics-group'),
@@ -433,14 +449,18 @@ export function setup(infra: SharedInfra) {
     // 역할별 권한 사본을 user-service 에서 받는다(@app/authorization PermissionModule).
     USER_SERVICE_INTERNAL_KEY: idpUserServiceInternalKey,
     PIM_API_URL: url('core'),
-    NAVER_API_ENDPOINT: 'https://dummy.com',
-    NAVER_CLIENT_ID: '1',
-    NAVER_CLIENT_SECRET: '1',
+    NAVER_API_ENDPOINT: 'https://api.commerce.naver.com/external/v1',
+    NAVER_CLIENT_ID: naverCommerceClientId.value,
+    NAVER_CLIENT_SECRET: naverCommerceClientSecret.value,
     COUPANG_ACCESS_KEY: coupangAccessKey.value,
     COUPANG_SECRET_KEY: coupangSecretKey.value,
     COUPANG_VENDOR_ID: coupangVendorId.value,
-    // 고객 취소요청 자동 승인을 켜는 채널(쉼표 목록). 네이버는 #1244 가 정한다.
+    // 고객 취소요청 자동 승인을 켜는 채널(쉼표 목록). 네이버는 실주문으로 확인한 뒤 켠다(#1244).
     CHANNEL_CANCEL_APPROVAL_ACT_CHANNELS: 'coupang',
+    // 마켓에 보낼 재고를 계산해 남기기만 하는 채널(쉼표 목록). 비면 꺼짐(#1246).
+    MARKET_STOCK_OBSERVE_CHANNELS: '',
+    // 마켓에 재고를 실제로 보내는 채널(쉼표 목록). 비면 보내지 않는다(#1246).
+    MARKET_STOCK_ACT_CHANNELS: '',
     SKIP_VARIANTS_WITHOUT_PRICE: 'true',
     INBOX_MAX_CONCURRENT_HANDLERS: '2',
     INBOX_HANDLER_START_INTERVAL_MS: '3000',
@@ -656,6 +676,8 @@ export function setup(infra: SharedInfra) {
       // 도구가 부르는 곳. 인증은 부른 사람의 것을 그대로 싣는다.
       CORE_API_URL: url('core'),
       FILE_SERVICE_URL: url('file'),
+      // 고객 장부 질문(ledger-ask)이 지시문 재료를 읽고 명세를 시험 실행·기록한다.
+      ANALYTICS_SERVICE_URL: url('analytics'),
       AI_INTERNAL_KEY: aiInternalKey.value,
       ANTHROPIC_API_KEY: anthropicApiKey.value,
       // 검색 임베딩용 OpenAiApiKey 와 다른 키다 — 용도가 갈리므로 secret 도 나눠 둔 것이다.
@@ -792,6 +814,7 @@ export function setup(infra: SharedInfra) {
       HYOSUNG_CMS_CUST_KEY: custKey.value,
       HYOSUNG_CMS_CUST_ID: custId.value,
       HYOSUNG_CMS_SW_KEY: swKey.value,
+      HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED: 'true',
       SERVICE_NAME: 'wallet',
       CORS_ORIGINS: `*.${baseDomain}`,
       WALLET_MEDUSA_WEBHOOK_URL: `${url('medusa')}/hooks/payment/pp_almond-payment_almond-payment`,
@@ -988,6 +1011,9 @@ export function setup(infra: SharedInfra) {
       // 닫기 판정이 «store 의» CPU·p95 라 구분이 필수다.
       OTEL_SERVICE_NAME: 'medusa-admin',
       MEDUSA_WORKER_MODE: 'shared',
+      // Node 기본 힙 상한은 약 2 GB 라 memory 만 올리면 나머지를 못 쓴다. 1 GB 는 버퍼 등 힙 밖 몫으로 남긴다.
+      // memory 를 되돌릴 때 함께 지운다.
+      NODE_OPTIONS: '--max-old-space-size=3072',
     },
   });
 
@@ -1174,11 +1200,17 @@ export function setup(infra: SharedInfra) {
     transform: {
       ...(storefrontCdnTransform ? { cdn: storefrontCdnTransform } : {}),
       // 서버가 Medusa·Core 조회 결과를 `_cache/__fetch/<빌드 ID>/` 에 쌓는데, 배포마다 빌드 ID 가 바뀌어 옛 폴더는
-      // 다시 읽히지 않은 채 남는다(2026-12 에 버킷의 거의 전부가 이것이었다). 조회 캐시의 수명은 길어야 1시간
-      // (products.ts 의 revalidate)이고 지워진 항목은 다음 요청이 다시 받아 쓰므로, 만든 지 7일이 지나면 지운다.
+      // 다시 읽히지 않은 채 남는다(2026-12 에 버킷의 거의 전부가 이것이었다). 지금 빌드의 항목이 지워져도 다음 요청이
+      // 다시 받아 쓰므로, 수명(revalidate)이 얼마든, 없든 만든 지 7일이 지나면 지운다.
       // 페이지 캐시(`_cache/<빌드 ID>/`)와 정적 자산(`_assets/`)은 이 규칙에 걸리지 않는다.
       assets: (bucketArgs) => {
         bucketArgs.lifecycle = [{ id: 'expire-fetch-cache', prefix: '_cache/__fetch/', expiresIn: '7 days' }];
+      },
+      // Lambda 환경변수 4KB 한도: 빌드 때 번들에 박히는 지도 키는 서버 함수에 넘기지 않는다.
+      server: (serverArgs) => {
+        serverArgs.environment = $output(serverArgs.environment).apply(
+          ({ NEXT_PUBLIC_KAKAO_MAP_JS_KEY: _, ...rest }) => rest,
+        );
       },
     },
     environment: {
@@ -1207,6 +1239,7 @@ export function setup(infra: SharedInfra) {
       NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: storefrontServerActionsKey.value,
       BEAUTYTOP_SIGNING_PRIVATE_KEY: beautytopSigningPrivateKey.value,
       BEAUTYTOP_API_ORIGIN: beautytopApiOrigin.value,
+      NEXT_PUBLIC_KAKAO_MAP_JS_KEY: kakaoMapJsKey.value,
       // 인증 일원화: auth-web origin + user-service 직접 호출(server-side).
       AUTH_WEB_ORIGIN: idpAuthWebUrl,
       USER_SERVICE_URL: idpUserServiceUrl,

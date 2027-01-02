@@ -12,6 +12,8 @@ export const FULFILLMENT_PERMISSION = {
   TRACKING_INGEST: 'fulfillment.tracking.ingest',
   SHIPMENT_SHORT_PICK: 'fulfillment.shipment.short_pick',
   DISPATCH_STATION_FORCE: 'fulfillment.dispatch.station_force',
+  DISPATCH_STATION_RECALL: 'fulfillment.dispatch.station_recall',
+  WAYBILL_STATION_VOID: 'fulfillment.waybill.station_void',
 } as const satisfies Record<string, Permission>;
 
 export type FulfillmentPermission = (typeof FULFILLMENT_PERMISSION)[keyof typeof FULFILLMENT_PERMISSION];

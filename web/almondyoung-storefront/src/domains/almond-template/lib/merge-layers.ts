@@ -1,5 +1,6 @@
 import { createElement } from "react"
 import { effectPadding } from "../components/graphic"
+import { ensureClipartFor } from "./clipart-store"
 import { isFilterWindow, LayerStack } from "../components/layer-stack"
 import { PRINT_SPECS, type PrintKind } from "./catalog"
 import { unionBounds } from "./canvas-math"
@@ -284,7 +285,10 @@ export async function rasterMergedLayer(
   upper: Layer
 ): Promise<Layer> {
   const box = mergeBounds([lower, upper])
-  const { renderToStaticMarkup } = await import("react-dom/server")
+  const [{ renderToStaticMarkup }] = await Promise.all([
+    import("react-dom/server"),
+    ensureClipartFor([lower, upper]),
+  ])
   // shortcut: 혼합·필터는 두 레이어 안에서만 합성한다. 배경까지 보존하려면 전체 합성이 필요하다.
   const markup = renderToStaticMarkup(
     createElement(

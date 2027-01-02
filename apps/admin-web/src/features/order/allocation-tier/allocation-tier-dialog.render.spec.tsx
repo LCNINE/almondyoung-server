@@ -28,7 +28,10 @@ jest.mock('@/lib/services/orders/queries', () => ({
   useAllocationTierPreview: (target: unknown) => mockPreview(target),
 }));
 jest.mock('@/lib/services/orders/mutations', () => ({
-  useChangeAllocationTier: () => ({ mutateAsync: mockChange, isPending: false }),
+  useChangeAllocationTier: () => ({
+    mutateAsync: mockChange,
+    isPending: false,
+  }),
 }));
 
 const refetch = jest.fn();
@@ -84,15 +87,18 @@ function rejection(status: number, code?: string) {
 function open({
   tier = 'priority',
   orderText = 'A-1023',
+  onUnsettledChange,
 }: {
   tier?: AllocationTier;
   orderText?: string | null;
+  onUnsettledChange?: (unsettled: boolean) => void;
 } = {}) {
   const onClose = jest.fn();
   const dialog = () => (
     <AllocationTierDialog
       target={{ fulfillmentOrderId: 'fo-1', orderText, tier }}
       onClose={onClose}
+      onUnsettledChange={onUnsettledChange}
     />
   );
   const { rerender } = render(dialog());
@@ -105,7 +111,9 @@ let reread = () => {};
 const apply = () =>
   fireEvent.click(screen.getByRole('button', { name: '우선으로 바꾸기' }));
 const chooseReason = () =>
-  fireEvent.click(screen.getByRole('radio', { name: '다음 입고 때 먼저 보내기로 함' }));
+  fireEvent.click(
+    screen.getByRole('radio', { name: '다음 입고 때 먼저 보내기로 함' })
+  );
 
 let keys = 0;
 Object.defineProperty(globalThis.crypto, 'randomUUID', {
@@ -124,6 +132,34 @@ it('target 이 없으면 아무것도 그리지 않는다', () => {
   expect(mockPreview).not.toHaveBeenCalledWith(expect.anything());
 });
 
+it('순위 요청이 전송 중인 동안 부모에게 끝나지 않았다고 알린다', async () => {
+  let finishChange:
+    | ((value: {
+        changeId: string;
+        changedItems: number;
+        gains: [];
+        losses: [];
+      }) => void)
+    | undefined;
+  mockChange.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishChange = resolve;
+    })
+  );
+  const onUnsettledChange = jest.fn();
+  const onClose = open({ onUnsettledChange });
+  chooseReason();
+  apply();
+
+  await waitFor(() => expect(onUnsettledChange).toHaveBeenLastCalledWith(true));
+
+  finishChange?.({ changeId: 'c', changedItems: 1, gains: [], losses: [] });
+  await waitFor(() => expect(onClose).toHaveBeenCalledWith('completed'));
+  await waitFor(() =>
+    expect(onUnsettledChange).toHaveBeenLastCalledWith(false)
+  );
+});
+
 it('열면 미리보기를 읽고 받는 줄·내주는 줄·영향 없는 줄을 보인다', () => {
   open();
 
@@ -138,9 +174,9 @@ it('열면 미리보기를 읽고 받는 줄·내주는 줄·영향 없는 줄�
   const losses = screen.getByRole('list', { name: '재고를 내줍니다' });
   expect(losses.textContent).toContain('주문 B-0991 · 블랙 네일팁 M');
   expect(losses.textContent).toContain('나갈 수 있음 → 못 나감');
-  expect(
-    screen.getByRole('list', { name: '영향 없음' }).textContent
-  ).toContain('주문 C-1002 — 영향 없음 (작업 중)');
+  expect(screen.getByRole('list', { name: '영향 없음' }).textContent).toContain(
+    '주문 C-1002 — 영향 없음 (작업 중)'
+  );
 });
 
 it('사유 없이 누르면 보내지 않는다', () => {
@@ -177,9 +213,7 @@ it('적용하면 미리보기의 토큰과 Idempotency-Key 를 싣는다', async
 });
 
 it('ALLOCATION_TIER_PREVIEW_STALE 이면 다시 읽고 안내를 띄운다', async () => {
-  mockChange.mockRejectedValue(
-    rejection(409, 'ALLOCATION_TIER_PREVIEW_STALE')
-  );
+  mockChange.mockRejectedValue(rejection(409, 'ALLOCATION_TIER_PREVIEW_STALE'));
   const onClose = open();
   chooseReason();
   apply();
@@ -216,14 +250,12 @@ it('STALE 뒤 새 미리보기로 다시 누르면 새 키로 보낸다', async 
 });
 
 it('응답이 없으면 같은 키로 다시 보낼 수 있다', async () => {
-  mockChange
-    .mockRejectedValueOnce(new Error('network'))
-    .mockResolvedValueOnce({
-      changeId: 'c',
-      changedItems: 1,
-      gains: [],
-      losses: [],
-    });
+  mockChange.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({
+    changeId: 'c',
+    changedItems: 1,
+    gains: [],
+    losses: [],
+  });
   const onClose = open();
   chooseReason();
   apply();
@@ -236,20 +268,49 @@ it('응답이 없으면 같은 키로 다시 보낼 수 있다', async () => {
 });
 
 it('5xx 뒤 «같은 요청 다시 보내기» 는 같은 키·같은 본문으로 보낸다', async () => {
-  mockChange
-    .mockRejectedValueOnce(rejection(503))
-    .mockResolvedValueOnce({ changeId: 'c', changedItems: 1, gains: [], losses: [] });
-  const onClose = open();
+  mockChange.mockRejectedValueOnce(rejection(503)).mockResolvedValueOnce({
+    changeId: 'c',
+    changedItems: 1,
+    gains: [],
+    losses: [],
+  });
+  const onUnsettledChange = jest.fn();
+  const onClose = open({ onUnsettledChange });
   chooseReason();
   apply();
 
+  await screen.findByRole('button', { name: '같은 요청 다시 보내기' });
+  expect(onUnsettledChange).toHaveBeenLastCalledWith(true);
+  reread();
   fireEvent.click(
-    await screen.findByRole('button', { name: '같은 요청 다시 보내기' })
+    screen.getByRole('button', { name: '같은 요청 다시 보내기' })
   );
   await waitFor(() => expect(onClose).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(onUnsettledChange).toHaveBeenLastCalledWith(false)
+  );
   const [first, second] = mockChange.mock.calls.map((call) => call[0]);
   expect(second.idempotencyKey).toBe(first.idempotencyKey);
   expect(second.data).toEqual(first.data);
+});
+
+it('완료 뒤 부모가 창을 남기면 적용 단추를 다시 열지 않고 닫기를 기다린다', async () => {
+  mockChange.mockResolvedValue({
+    changeId: 'c',
+    changedItems: 1,
+    gains: [],
+    losses: [],
+  });
+  const onClose = open({ onUnsettledChange: jest.fn() });
+  chooseReason();
+  apply();
+
+  await waitFor(() => expect(onClose).toHaveBeenCalledWith('completed'));
+  expect(screen.getByRole('status')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /적용/ })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+  expect(onClose).toHaveBeenLastCalledWith('dismissed');
 });
 
 it('5xx 도 같은 키로 다시 보내게 한다', async () => {
@@ -366,11 +427,11 @@ it('움직이는 재고가 없으면 한 줄 안내와 사유·적용 버튼을 
   preview({ gains: [], losses: [], unaffected: [] });
   open();
 
-  expect(
-    screen.getByText('다른 주문의 재고는 움직이지 않습니다')
-  ).toBeTruthy();
+  expect(screen.getByText('다른 주문의 재고는 움직이지 않습니다')).toBeTruthy();
   expect(screen.queryByRole('list', { name: '재고를 받습니다' })).toBeNull();
-  expect(screen.getByRole('radio', { name: '다음 입고 때 먼저 보내기로 함' })).toBeTruthy();
+  expect(
+    screen.getByRole('radio', { name: '다음 입고 때 먼저 보내기로 함' })
+  ).toBeTruthy();
   expect(screen.getByRole('button', { name: '우선으로 바꾸기' })).toBeTruthy();
 });
 
@@ -418,7 +479,9 @@ it('미리보기의 주문 번호가 오면 제목이 그것으로 바뀐다', (
   preview({ tier: 'hold', orderNos: ['A-1', 'A-2'] });
   open({ tier: 'hold', orderText: null });
 
-  expect(screen.getByRole('heading', { name: '주문 A-1, A-2 을 «보류»로' })).toBeTruthy();
+  expect(
+    screen.getByRole('heading', { name: '주문 A-1, A-2 을 «배정 보류»로' })
+  ).toBeTruthy();
 });
 
 it('주문 번호를 모르고 미리보기도 읽는 중이면 «이 주문» 으로 부른다', () => {
@@ -432,7 +495,9 @@ it('주문 번호를 모르고 미리보기도 읽는 중이면 «이 주문» �
   });
   open({ tier: 'low', orderText: null });
 
-  expect(screen.getByRole('heading', { name: '이 주문을 «후순위»로' })).toBeTruthy();
+  expect(
+    screen.getByRole('heading', { name: '이 주문을 «후순위»로' })
+  ).toBeTruthy();
 });
 
 it('BLOCKED 로 거절돼 다시 읽은 미리보기가 blocked 면 안내 문장이 한 번만 보인다', async () => {
@@ -452,9 +517,7 @@ it('BLOCKED 로 거절돼 다시 읽은 미리보기가 blocked 면 안내 문�
 });
 
 it('STALE 뒤 다시 읽기가 실패하면 옛 미리보기로 적용하게 두지 않고 다시 시도를 보인다', async () => {
-  mockChange.mockRejectedValue(
-    rejection(409, 'ALLOCATION_TIER_PREVIEW_STALE')
-  );
+  mockChange.mockRejectedValue(rejection(409, 'ALLOCATION_TIER_PREVIEW_STALE'));
   open();
   chooseReason();
   apply();
@@ -478,20 +541,25 @@ it('움직이는 재고가 없어도 왜 영향이 없는지 «영향 없음» �
   preview({ gains: [], losses: [] });
   open();
 
-  expect(
-    screen.getByText('다른 주문의 재고는 움직이지 않습니다')
-  ).toBeTruthy();
-  expect(
-    screen.getByRole('list', { name: '영향 없음' }).textContent
-  ).toContain('주문 C-1002 — 영향 없음 (작업 중)');
+  expect(screen.getByText('다른 주문의 재고는 움직이지 않습니다')).toBeTruthy();
+  expect(screen.getByRole('list', { name: '영향 없음' }).textContent).toContain(
+    '주문 C-1002 — 영향 없음 (작업 중)'
+  );
 });
 
-const radio = () => screen.getByRole('radio', { name: '다음 입고 때 먼저 보내기로 함' });
+const radio = () =>
+  screen.getByRole('radio', { name: '다음 입고 때 먼저 보내기로 함' });
 
 it('창을 닫았다 같은 대상으로 다시 열면 사유·오류가 비어 있다', async () => {
   mockChange.mockRejectedValue(rejection(409, 'STOCK_ALLOCATION_BUSY'));
-  const target = { fulfillmentOrderId: 'fo-1', orderText: 'A-1023', tier: 'priority' as const };
-  const { rerender } = render(<AllocationTierDialog target={target} onClose={jest.fn()} />);
+  const target = {
+    fulfillmentOrderId: 'fo-1',
+    orderText: 'A-1023',
+    tier: 'priority' as const,
+  };
+  const { rerender } = render(
+    <AllocationTierDialog target={target} onClose={jest.fn()} />
+  );
   chooseReason();
   expect(radio().getAttribute('aria-checked')).toBe('true');
   apply();

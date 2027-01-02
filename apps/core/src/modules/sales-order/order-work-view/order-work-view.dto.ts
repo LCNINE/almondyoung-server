@@ -76,6 +76,7 @@ export class OrderWorkViewBoxLineDto {
 export class OrderWorkViewBoxDto {
   @ApiProperty() shipmentId: string;
   @ApiProperty({ enum: shipmentStatusEnum.enumValues }) status: (typeof shipmentStatusEnum.enumValues)[number];
+  @ApiProperty({ type: String, nullable: true, description: '현재 상자의 발송 시각' }) shippedAt: string | null;
   @ApiProperty() supplierBox: boolean;
   @ApiProperty({ type: String, nullable: true, description: '입점사 상자면 그 입점사 이름' }) supplierName: string | null;
   @ApiProperty({ type: String, nullable: true, description: '발송 보류 중이면 풀리는 시각. 무기한은 9999-12-31' })

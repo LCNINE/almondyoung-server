@@ -35,9 +35,21 @@ same_value() {
   for f in "$@"; do
     [ -f "$f" ] || { missing=1; continue; }
     v=$(e2e_env_value "$f" "$key")
-    [ -z "$v" ] && { bad "$key 가 $f 에 없다 → docs/local-e2e-environment.md §4"; return; }
+    if [ -z "$v" ]; then
+      if [ "$key" = WALLET_API_KEY ] && [ "$f" = apps/core/.env ]; then
+        bad "$key 가 $f 에 없다 → grep '^WALLET_API_KEY=' apps/medusa/.env >> apps/core/.env; Core 재기동"
+      else
+        bad "$key 가 $f 에 없다 → docs/local-e2e-environment.md §4"
+      fi
+      return
+    fi
     if [ -z "$first" ]; then first="$v"; elif [ "$v" != "$first" ]; then
-      bad "$key 가 앱마다 다르다 ($f) — 조용히 401/400 이 된다"; return
+      if [ "$key" = WALLET_API_KEY ] && [ "$f" = apps/core/.env ]; then
+        bad "$key 가 앱마다 다르다 ($f) → apps/core/.env 의 WALLET_API_KEY 를 로컬 wallet 키와 맞춘 뒤 Core 재기동"
+      else
+        bad "$key 가 앱마다 다르다 ($f) — 조용히 401/400 이 된다"
+      fi
+      return
     fi
   done
   [ "$missing" = "1" ] && { warn "$key — 비교 대상 .env 일부가 없다"; return; }
@@ -181,7 +193,13 @@ fi
 echo "── 6. 앱 사이에서 «같아야» 하는 값 (어긋나면 조용히 401/400)"
 same_value OAUTH_INTERNAL_SECRET apps/user-service/.env web/auth-web/.env.local
 same_value OIDC_CLIENT_SECRET apps/medusa/.env web/almondyoung-storefront/.env.local apps/admin-web/.env.local apps/wallet-web/.env.local
-same_value WALLET_API_KEY apps/medusa/.env apps/wallet/.env apps/wallet-web/.env.local
+same_value WALLET_API_KEY apps/medusa/.env apps/wallet/.env apps/wallet-web/.env.local apps/core/.env
+core_wallet_url=$(e2e_env_value apps/core/.env WALLET_BASE_URL)
+case "$core_wallet_url" in
+  http://localhost:5001|http://127.0.0.1:5001) ok "core WALLET_BASE_URL → 로컬 wallet" ;;
+  "") bad "core WALLET_BASE_URL 이 없다 → printf 'WALLET_BASE_URL=http://localhost:5001\\n' >> apps/core/.env; Core 재기동" ;;
+  *) bad "core WALLET_BASE_URL 이 로컬 wallet(:5001)이 아니다 → apps/core/.env 의 WALLET_BASE_URL 을 http://localhost:5001 로 고치고 Core 재기동" ;;
+esac
 same_value CORE_INTERNAL_KEY apps/core/.env apps/channel-adapter/.env
 same_value MEDUSA_API_KEY apps/channel-adapter/.env apps/admin-web/.env.local
 # 역할별 권한 사본(@app/authorization PermissionModule) — 값이 다르면 사본을 못 받아 그림자 판정이 «판정 불가»만 센다.

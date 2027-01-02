@@ -5,7 +5,10 @@ export const SALES_ORDER_EXPORT_PAGE_SIZE = 500;
 export const SALES_ORDER_EXPORT_RETENTION_DAYS = 30;
 export const SALES_ORDER_EXPORT_LIST_LIMIT = 20;
 
-export type SalesOrderExportFilter = Omit<SalesOrderListFilter, 'keyword'>;
+export type SalesOrderExportFilter = Omit<
+  SalesOrderListFilter,
+  'keyword' | 'unshippedOnly' | 'missingWaybillOnly' | 'csExactOrderNoFirst'
+>;
 
 export type SalesOrderExportRequest =
   | { scope: 'selected'; salesOrderIds: string[]; salesOrderLineIds?: string[] }

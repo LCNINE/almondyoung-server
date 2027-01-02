@@ -8,8 +8,12 @@ const mockUseCustomerReturn = jest.fn();
 jest.mock('@/lib/services/customer-returns', () => ({
   useCustomerReturn: () => mockUseCustomerReturn(),
 }));
+jest.mock('@/components/auth/can', () => ({ Can: () => null }));
 jest.mock('../customer-return-action-dialog', () => ({
   CustomerReturnActionDialog: () => null,
+}));
+jest.mock('./return-destination', () => ({
+  ReturnDestination: () => null,
 }));
 jest.mock('@/components/ui/sheet', () => {
   const part = ({ children }: { children: ReactNode }) =>
@@ -37,6 +41,8 @@ const view: CustomerReturnView = {
   feeBearer: 'seller',
   requestedBy: 'customer',
   warehouseId: null,
+  destinationWarehouseId: null,
+  destinationAssignable: false,
   windowOverrideReason: null,
   requestedAt: '2026-10-01T00:00:00Z',
   cancelledAt: null,
@@ -100,6 +106,84 @@ describe('CustomerReturnSheet', () => {
     '배송비 환불이 %p이면 환불 줄이 없다',
     (shippingRefund) => {
       expect(render(null, shippingRefund)).not.toContain('배송비 환불');
+    }
+  );
+
+  it.each([
+    ['in_progress', true],
+    ['refused', false],
+    ['stalled', false],
+  ] as const)(
+    '환불 정산이 %s 이면 따로 송금하지 말라는 안내는 %p',
+    (state, retrying) => {
+      mockUseCustomerReturn.mockReturnValue({
+        data: {
+          ...view,
+          status: 'refund_pending',
+          settledAt: null,
+          settlement: {
+            state,
+            refundMode: 'auto',
+            startedAt: '2026-10-02T00:00:00Z',
+            lastIssuedAt: '2026-10-02T00:00:00Z',
+            attempts: 1,
+            lastFailure: null,
+          },
+        },
+      });
+      const html = renderToStaticMarkup(
+        createElement(CustomerReturnSheet, {
+          id: view.id,
+          customerName: null,
+          onClose: jest.fn(),
+        })
+      );
+
+      expect(html.includes('따로 송금하지 마세요')).toBe(retrying);
+      expect(html.includes('환불 다시 시도 중')).toBe(retrying);
+      expect(html.includes('환불 실패')).toBe(!retrying);
+    }
+  );
+
+  it.each([
+    ['auto', 'return', '따로 송금하지 마세요'],
+    ['manual', 'return', '이미 송금했다면 다시 보내지 마세요'],
+    ['auto', 'exchange', '교환 정산이 아직 끝나지 않아'],
+  ] as const)(
+    '자동으로 다시 시도하는 %s %s 의 안내는 «%s» 하나다',
+    (refundMode, kind, expected) => {
+      mockUseCustomerReturn.mockReturnValue({
+        data: {
+          ...view,
+          kind,
+          status: 'refund_pending',
+          settledAt: null,
+          settlement: {
+            state: 'in_progress',
+            refundMode,
+            startedAt: '2026-10-02T00:00:00Z',
+            lastIssuedAt: '2026-10-02T00:00:00Z',
+            attempts: 1,
+            lastFailure: null,
+          },
+        },
+      });
+      const html = renderToStaticMarkup(
+        createElement(CustomerReturnSheet, {
+          id: view.id,
+          customerName: null,
+          onClose: jest.fn(),
+        })
+      );
+      const notices = [
+        '따로 송금하지 마세요',
+        '이미 송금했다면 다시 보내지 마세요',
+        '교환 정산이 아직 끝나지 않아',
+      ];
+
+      expect(notices.filter((notice) => html.includes(notice))).toEqual([
+        expected,
+      ]);
     }
   );
 });

@@ -7,6 +7,7 @@ function warehouseRow(overrides: Partial<Warehouse> = {}): Warehouse {
     name: '부천 물류창고',
     type: 'domestic',
     isSellable: true,
+    acceptsReturns: false,
     location: '부천시',
     supportedPickingStrategies: ['discrete'],
     createdAt: new Date('2026-08-24T00:00:00.000Z'),
@@ -26,5 +27,10 @@ describe('WarehouseMapper', () => {
   // 보인다. 이번 변경에서 가장 비싼 실수라 명시적으로 고정한다.
   it('비판매 창고의 false 를 그대로 싣는다', () => {
     expect(WarehouseMapper.toDto(warehouseRow({ isSellable: false }))).toMatchObject({ isSellable: false });
+  });
+
+  it('반품 수취 설정을 그대로 싣는다', () => {
+    expect(WarehouseMapper.toDto(warehouseRow({ acceptsReturns: true }))).toMatchObject({ acceptsReturns: true });
+    expect(WarehouseMapper.toDto(warehouseRow({ acceptsReturns: false }))).toMatchObject({ acceptsReturns: false });
   });
 });

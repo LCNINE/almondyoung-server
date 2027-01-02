@@ -30,5 +30,12 @@
   "quantityDiscountBadge": "{count}+ {percent}% off",
   "quantityDiscountMemberBadge": "Members {count}+ {percent}% off",
   "quantityDiscountBadgeMax": "{count}+ up to {percent}% off",
-  "quantityDiscountMemberBadgeMax": "Members {count}+ up to {percent}% off"
+  "quantityDiscountMemberBadgeMax": "Members {count}+ up to {percent}% off",
+  "stock": {
+    "low": "Only {count} left",
+    "count": "{count} in stock",
+    "plenty": "Plenty in stock",
+    "soldOut": "Sold out",
+    "option": "{count} left"
+  }
 }

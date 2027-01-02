@@ -36,3 +36,12 @@ export const useDailyQuestionCounts = (from: string, to: string, options: { enab
     staleTime: 60 * 1000,
   });
 };
+
+export const useAnswerRevisions = (questionId: string, enabled: boolean) => {
+  return useQuery({
+    queryKey: qnaQueryKeys.revisions(questionId),
+    queryFn: () => qnaApi.getAnswerRevisions(questionId),
+    staleTime: 30 * 1000,
+    enabled,
+  });
+};

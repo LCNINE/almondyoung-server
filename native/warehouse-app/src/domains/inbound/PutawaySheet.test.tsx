@@ -52,6 +52,7 @@ interface ClientOpts {
   putawayResponse?: unknown;
   /** 입고 줄 상태를 늦게 돌려준다 — 다시 읽는 동안 상태가 비는 순간을 화면에 남긴다 */
   receiptDelayMs?: number;
+  beforeReceiptRead?: () => Promise<void> | void;
   /** GET /waiting-orders 응답 — 없으면 기다리는 주문 없음, 'error' 면 실패 */
   waiting?: Array<{ skuId: string; orders: number; qty: number }> | 'error';
   /** GET /ready-shipments 의 상자 줄 — 없으면 없음 */
@@ -233,24 +234,33 @@ function renderSheet(
   });
   const client = makeClient(calls, clientOpts);
   const target = props.target ?? TARGET;
+  const receiptResponse = () =>
+    new Promise((resolve) =>
+      setTimeout(
+        () =>
+          resolve(
+            receiptFixture({
+              ...target,
+              quantity: target.pendingQty,
+              warehouseId: props.warehouseId ?? 'w-1',
+              ...clientOpts.receipt,
+            })
+          ),
+        clientOpts.receiptDelayMs ?? 0
+      )
+    );
   const runtime = createTestWorkRuntime({
-    request: (r) =>
-      r.path.startsWith('/inbound/lines/')
-        ? (new Promise((resolve) =>
-            setTimeout(
-              () =>
-                resolve(
-                  receiptFixture({
-                    ...target,
-                    quantity: target.pendingQty,
-                    warehouseId: props.warehouseId ?? 'w-1',
-                    ...clientOpts.receipt,
-                  })
-                ),
-              clientOpts.receiptDelayMs ?? 0
+    request: (r) => {
+      if (!r.path.startsWith('/inbound/lines/')) return client.request(r);
+
+      return (
+        clientOpts.beforeReceiptRead
+          ? Promise.resolve(clientOpts.beforeReceiptRead()).then(
+              receiptResponse
             )
-          ) as never)
-        : client.request(r),
+          : receiptResponse()
+      ) as never;
+    },
   });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <SessionProvider session={session}>
@@ -273,7 +283,7 @@ function renderSheet(
     />,
     { wrapper }
   );
-  return { onDone, onCancel, rerender: view.rerender };
+  return { onDone, onCancel, rerender: view.rerender, unmount: view.unmount };
 }
 
 const READY_BOX = {
@@ -512,6 +522,49 @@ describe('PutawaySheet', () => {
 
     expect(second.idempotencyKey).toBe(first.idempotencyKey);
     expect(second.body).toMatchObject({ idempotencyKey: first.idempotencyKey });
+  });
+
+  it('적치 전 재조회가 언마운트 뒤 끝나도 상태 갱신이나 적치 명령을 실행하지 않는다', async () => {
+    const user = userEvent.setup();
+    const calls: Call[] = [];
+    let holdRead = false;
+    let releaseRead = () => {};
+    const readGate = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    const heldRead = vi.fn();
+    const { onDone, unmount } = renderSheet({ lastDest: LAST_DEST }, calls, {
+      beforeReceiptRead: () => {
+        if (!holdRead) return;
+        heldRead();
+        return readGate;
+      },
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: '직전 대상지 A-01-01 사용' })
+    );
+    const submit = screen.getByRole('button', { name: '적치' });
+    await waitFor(() => expect(submit).toBeEnabled());
+
+    holdRead = true;
+    await user.click(submit);
+    await waitFor(() => expect(heldRead).toHaveBeenCalledTimes(1));
+
+    unmount();
+    vi.stubGlobal('window', undefined);
+    try {
+      releaseRead();
+      await readGate;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(
+      calls.filter((call) => call.path === '/inbound/putaway')
+    ).toHaveLength(0);
+    expect(onDone).not.toHaveBeenCalled();
   });
 
   it('target 이 바뀌면(언마운트 없이) 이전 라인의 대상지가 새 라인에 남지 않는다', async () => {

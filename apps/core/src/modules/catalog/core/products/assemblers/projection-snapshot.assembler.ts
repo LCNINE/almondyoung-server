@@ -57,16 +57,16 @@ export class ProjectionSnapshotAssembler {
       model3dFileId,
       quantityDiscount,
     ] = await Promise.all([
-        this.versionReadLoader.getCategories(tx, masterId, versionId),
-        this.versionReadLoader.getVariants(tx, masterId, versionId),
-        this.versionReadLoader.getImages(tx, versionId),
-        this.tagReadLoader.getTags(tx, masterId, versionId),
-        this.versionReadLoader.getPurchaseConstraint(tx, masterId, versionId),
-        this.priceCacheService.getCachedPriceSetsByVersion(versionId, tx),
-        this.optionReadLoader.getOptionGroups(tx, masterId, versionId, locale),
-        this.model3dLoader.getFileId(tx, masterId, versionId),
-        this.quantityDiscountReader.findForVersion(masterId, versionId, tx),
-      ]);
+      this.versionReadLoader.getCategories(tx, masterId, versionId),
+      this.versionReadLoader.getVariants(tx, masterId, versionId),
+      this.versionReadLoader.getImages(tx, versionId),
+      this.tagReadLoader.getTags(tx, masterId, versionId),
+      this.versionReadLoader.getPurchaseConstraint(tx, masterId, versionId),
+      this.priceCacheService.getCachedPriceSetsByVersion(versionId, tx),
+      this.optionReadLoader.getOptionGroups(tx, masterId, versionId, locale),
+      this.model3dLoader.getFileId(tx, masterId, versionId),
+      this.quantityDiscountReader.findForVersion(masterId, versionId, tx),
+    ]);
 
     const primaryCategories = categories.filter((category) => category.isPrimary);
     if (primaryCategories.length > 1) {
@@ -258,7 +258,11 @@ export class ProjectionSnapshotAssembler {
                 );
               }
 
-              return { id: value.id, name: value.displayName };
+              return {
+                id: value.id,
+                name: value.displayName,
+                ...(value.imageUrl ? { imageUrl: value.imageUrl } : {}),
+              };
             }),
         };
       });
@@ -289,7 +293,9 @@ export class ProjectionSnapshotAssembler {
 // 기간은 KST 날짜다 — 시작일 00:00 부터 종료일이 끝날 때까지.
 const KST_OFFSET = '+09:00';
 
-function toQuantityDiscountSnapshot(discount: QuantityDiscountReadModel | null): ProductQuantityDiscountSnapshot | null {
+function toQuantityDiscountSnapshot(
+  discount: QuantityDiscountReadModel | null,
+): ProductQuantityDiscountSnapshot | null {
   if (!discount?.enabled) return null;
   return {
     startsAt: discount.startsOn ? new Date(`${discount.startsOn}T00:00:00.000${KST_OFFSET}`).toISOString() : null,

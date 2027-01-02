@@ -211,6 +211,7 @@ const OUTCOME_COMMAND_TYPES = new Set([
   'shipment.recipient_revision',
   'shipment.plan',
   'shipment.dispatch.recall',
+  'shipment.waybill.void',
 ]);
 
 @Controller('fulfillment-operations')

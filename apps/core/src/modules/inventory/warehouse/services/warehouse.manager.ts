@@ -39,6 +39,21 @@ export class WarehouseManager {
 
   async update(id: string, dto: UpdateWarehouseDto, tx?: DbTx): Promise<Warehouse> {
     const [updated] = await this.dbService.run(async (trx) => {
+      if (dto.type !== undefined || dto.acceptsReturns !== undefined) {
+        const [current] = await trx
+          .select({ type: wmsTables.warehouses.type, acceptsReturns: wmsTables.warehouses.acceptsReturns })
+          .from(wmsTables.warehouses)
+          .where(eq(wmsTables.warehouses.id, id))
+          .for('update');
+        if (!current) throw new NotFoundError(`창고를 찾을 수 없습니다: ${id}`);
+
+        const type = dto.type ?? current.type;
+        const acceptsReturns = dto.acceptsReturns ?? current.acceptsReturns;
+        if (acceptsReturns && type !== 'domestic' && type !== 'return') {
+          throw new ConflictError('국내 창고나 반품 창고만 고객 반품 수취를 켤 수 있습니다.');
+        }
+      }
+
       // 판매 창고를 "정확히 하나" 로 유지한다. 두 방향 모두 같은 카운트로 판정한다.
       //
       // 0 개가 되면 inSellableWarehouse() 가 공집합을 매칭해 전 SKU 판매가능수량이 0 이

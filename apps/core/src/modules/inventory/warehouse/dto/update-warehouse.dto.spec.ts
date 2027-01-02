@@ -106,3 +106,23 @@ describe('UpdateWarehouseDto.isSellable', () => {
     expect(transformed.isSellable).toBe(false);
   });
 });
+
+describe('UpdateWarehouseDto.acceptsReturns', () => {
+  it('끄기 값이 검증 파이프를 지나 창고 설정에 전달된다', async () => {
+    const pipe = createGlobalValidationPipe();
+    const transformed: unknown = await pipe.transform(
+      { acceptsReturns: false },
+      { type: 'body', metatype: UpdateWarehouseDto },
+    );
+
+    expect(transformed).toMatchObject({ acceptsReturns: false });
+  });
+
+  it('문자열을 거부한다', async () => {
+    const pipe = createGlobalValidationPipe();
+
+    await expect(
+      pipe.transform({ acceptsReturns: 'true' }, { type: 'body', metatype: UpdateWarehouseDto }),
+    ).rejects.toThrow();
+  });
+});

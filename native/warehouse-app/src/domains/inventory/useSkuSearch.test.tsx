@@ -31,12 +31,24 @@ function wrapperFor(client: ApiClient) {
 describe('useSkuSearch', () => {
   it('requests advanced search with pagination + sort params', async () => {
     // 선언된 파라미터로 mock.calls[0][0] 타입을 얻는다.
-    const request = vi.fn(async (_opts: { path: string }) => ({ items: [], total: 0 }));
+    const request = vi.fn(async (_opts: { path: string }) => ({
+      items: [],
+      total: 0,
+    }));
     // vi.fn 반환 타입은 ApiClient.request의 제네릭 <T>를 만족 못 하므로 캐스트(httpClient.test.ts의 `doFetch as never`와 같은 패턴).
-    const client: ApiClient = { request: request as unknown as ApiClient['request'] };
+    const client: ApiClient = {
+      request: request as unknown as ApiClient['request'],
+    };
 
     const { result } = renderHook(
-      () => useSkuSearch({ search: '코튼', limit: 20, offset: 20, sortBy: 'name', sortOrder: 'asc' }),
+      () =>
+        useSkuSearch({
+          search: '코튼',
+          limit: 20,
+          offset: 20,
+          sortBy: 'name',
+          sortOrder: 'asc',
+        }),
       { wrapper: wrapperFor(client) }
     );
 
@@ -51,8 +63,13 @@ describe('useSkuSearch', () => {
   });
 
   it('is disabled for an empty search term', () => {
-    const request = vi.fn(async (_opts: { path: string }) => ({ items: [], total: 0 }));
-    const client: ApiClient = { request: request as unknown as ApiClient['request'] };
+    const request = vi.fn(async (_opts: { path: string }) => ({
+      items: [],
+      total: 0,
+    }));
+    const client: ApiClient = {
+      request: request as unknown as ApiClient['request'],
+    };
 
     const { result } = renderHook(
       () => useSkuSearch({ search: '   ', limit: 20, offset: 0 }),

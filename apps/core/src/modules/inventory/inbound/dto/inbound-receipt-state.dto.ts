@@ -20,7 +20,7 @@ export class ReceiptReservationHolderDto {
 export class ReceiptCancelReservationsDto {
   @ApiProperty() orderCount: number;
   @ApiProperty() quantity: number;
-  @ApiProperty({ description: '0 보다 크면 지금은 취소할 수 없다 — heldBy 주문이 이미 출고 준비에 들어갔다' })
+  @ApiProperty({ description: '남은 수량을 모두 취소할 때 모자라는 수량. heldBy 주문이 이미 출고 준비에 들어갔다' })
   missingQty: number;
   @ApiProperty({ type: [ReceiptReservationHolderDto] }) heldBy: ReceiptReservationHolderDto[];
 }
@@ -50,11 +50,16 @@ export class ReceiptLineState {
   @ApiProperty() canCancel: boolean;
   @ApiProperty({ enum: RECEIPT_ACTION_BLOCK_REASONS, nullable: true })
   cancelBlockReason: ReceiptActionBlockReason | null;
+  @ApiProperty({ description: '지금 취소할 수 있는 수량. 작업 중인 주문이 잡은 수량을 뺀 값' })
+  cancelableQty: number;
+  @ApiProperty({ description: '지금 회송할 수 있는 수량. 작업 중인 주문이 잡은 수량을 뺀 값' })
+  returnableQty: number;
   @ApiProperty({
     required: false,
     nullable: true,
     type: () => ReceiptCancelReservationsDto,
-    description: '취소하면 다시 재고를 기다리게 되는 주문. 단건 상태 조회에만 있고, 취소할 수 없는 입고면 null',
+    description:
+      '남은 수량을 모두 취소하면 다시 재고를 기다리게 되는 주문. 단건 상태 조회에만 있고, 취소할 수 없는 입고면 null',
   })
   cancelReservations?: ReceiptCancelReservationsDto | null;
   // 단건 상태 조회에만 싣는다 — 적치 창이 대상지를 미리 채우고 평소 선반을 정할지 묻는 데 쓴다.

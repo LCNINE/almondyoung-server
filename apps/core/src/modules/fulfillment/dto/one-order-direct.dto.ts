@@ -143,6 +143,8 @@ export class DirectDeliveryBlockerDto {
       'active_work',
       'drop_shipped',
       'sellmate_handed_over',
+      'allocation_excluded',
+      'shipping_hold',
       'recipient_incomplete',
       'no_warehouse',
     ],
@@ -154,6 +156,9 @@ export class DirectDeliveryBlockerDto {
 
   @ApiPropertyOptional({ type: String, nullable: true })
   batchNo?: string | null;
+
+  @ApiPropertyOptional({ description: '상자에 다른 주문의 상품도 함께 담겼는가' })
+  otherOrdersInBox?: boolean;
 }
 
 export class DirectDeliveryPreviewDto {

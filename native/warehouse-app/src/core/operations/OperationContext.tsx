@@ -15,6 +15,8 @@ export interface WorkPermissions {
   shortPick?: boolean;
   /** 선적 상자 입고(확정·확정 취소·리스트에 없는 상자) — core `inventory.stock.operate` */
   inboundShipmentOperate?: boolean;
+  /** 선반 한 칸 만들기 — core `inventory.master.write` */
+  createShelf?: boolean;
 }
 export interface WorkRuntime {
   getPermissions?: () => Promise<WorkPermissions>;

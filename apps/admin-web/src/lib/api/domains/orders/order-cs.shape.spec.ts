@@ -2,11 +2,21 @@ import {
   contactPeople,
   followUpText,
   goodsText,
+  isMaskedFreeText,
+  isMaskedText,
   toCsBrief,
   toCsContext,
   toOrderContacts,
   type CsBrief,
 } from './order-cs.shape';
+
+it('자유글의 별표는 제목으로 남기고 전체 가림 표지만 숨긴다', () => {
+  expect(isMaskedFreeText('5*5 사이즈 문의')).toBe(false);
+  expect(isMaskedFreeText('*긴급')).toBe(false);
+  expect(isMaskedFreeText('[가림]')).toBe(true);
+  expect(isMaskedText('010-****-1234')).toBe(true);
+  expect(isMaskedText('[가림]')).toBe(true);
+});
 
 const brief = (patch: Partial<CsBrief> = {}): CsBrief => ({
   customerPhone: '010-1111-2222',
@@ -71,6 +81,11 @@ it('옛 응답의 줄은 null, 상세·연락 기록은 모양이 다르면 «�
   expect(toCsBrief(undefined)).toBeNull();
   expect(() => toCsContext({})).toThrow();
   expect(() => toOrderContacts({ success: true, data: null })).toThrow();
+  expect(() =>
+    toOrderContacts({
+      items: [{ id: 'broken', outcome: 'reached', createdAt: 't' }],
+    })
+  ).toThrow('연락 기록 응답을 읽지 못했습니다.');
   expect(
     toOrderContacts({
       success: true,

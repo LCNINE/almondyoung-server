@@ -1,4 +1,5 @@
 import { checkpointEvaluations, createCheckpointsForTesting, PermissionCheckpoints } from '@app/authorization';
+import { ForbiddenException } from '@nestjs/common';
 import { register } from 'prom-client';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
 import { RecallShipmentDispatchDto } from '../dto/shipment-recall.dto';
@@ -51,18 +52,36 @@ describe('ShipmentRecallService command validation', () => {
     expect(await checkpointEvaluations('fulfillment.dispatch_recall', 'deny')).toBe(1);
   });
 
-  it('denies the worker of the first-grant table, who does not hold the recall permission', async () => {
-    const { service, commands } = makeService();
-    await expect(
-      service.report(
+  it('스테이션 발송취소 권한만 있어도 회수 판정을 통과한다', async () => {
+    register.resetMetrics();
+    const { service } = makeService(
+      createCheckpointsForTesting({ logistics_worker: ['fulfillment.dispatch.station_recall'] }),
+    );
+    const error = await service
+      .report(
         '11111111-1111-4111-8111-111111111111',
         '22222222-2222-4222-8222-222222222222',
         dto,
         'recall-key',
         actor,
-      ),
-    ).rejects.toThrow('Missing required permission: fulfillment.dispatch.recall');
-    expect(commands.execute).not.toHaveBeenCalled();
+      )
+      .catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(ForbiddenException);
+    expect(await checkpointEvaluations('fulfillment.dispatch_recall', 'allow')).toBe(1);
+  });
+
+  it('lets the worker of the first-grant table pass through the station recall permission', async () => {
+    const { service } = makeService();
+    const error = await service
+      .report(
+        '11111111-1111-4111-8111-111111111111',
+        '22222222-2222-4222-8222-222222222222',
+        dto,
+        'recall-key',
+        actor,
+      )
+      .catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(ForbiddenException);
   });
 
   it('fails closed unless physical recovery is exact true and reason is approved', async () => {

@@ -10,9 +10,10 @@ import {
 } from '../fulfillment/services/shipment-aggregate';
 import type { EligibilityLine } from '../fulfillment/services/consolidation-eligibility';
 import { readLineQuantities } from '../sales-order/line-quantities/line-quantities.reader';
-import { cancellationLineQuantities } from '../sales-order/line-quantities/line-quantities.sql';
+import { cancellationLineQuantities, lineRemainingSql } from '../sales-order/line-quantities/line-quantities.sql';
 import { CHANNEL_CANCEL_REQUEST_REASON } from '../sales-order/channel-cancel-request/channel-cancel-request.types';
 import { coreAddedLineSql } from '../sales-order/lines/core-added-line';
+import { loadUploadedWaybills, type UploadedWaybill } from '../sales-order/sellmate-waybill/sellmate-shipped-lines';
 import type { OrderEditRefusal } from './order-edit.types';
 
 /** 상자 줄 하나 — 편집 처리기가 읽는 모양 */
@@ -92,6 +93,56 @@ export interface ResendSourceLine {
 /** 편집 대상이 그 주문 것인지와 지문 재료를 읽는다 — 편집 종류 공통. 관문의 트랜잭션 안에서만 부른다 */
 @Injectable()
 export class OrderEditTargetReader {
+  /** CS 단추를 열기 전 주문·줄·출고주문 존재를 한 번에 읽는다. 개인정보는 싣지 않는다. */
+  async actionReadinessBase(
+    tx: DbTx,
+    salesOrderId: string,
+  ): Promise<{
+    status: string;
+    hasLines: boolean;
+    lineIds: string[];
+    cancelLineIds: string[];
+    fulfillmentOrderId: string | null;
+    fulfillmentWarehouseId: string | null;
+    fulfillmentOrderCount: number;
+  } | null> {
+    const orders = wmsTables.salesOrders;
+    const lines = wmsTables.salesOrderLines;
+    const fulfillmentOrders = wmsTables.fulfillmentOrders;
+    const [row] = await tx
+      .select({
+        status: orders.status,
+        hasLines: sql<boolean>`exists (
+          select 1 from ${lines} where ${lines.salesOrderId} = ${orders.id}
+        )`,
+        lineIds: sql<string[]>`(
+          select coalesce(array_agg(${lines.id} order by ${lines.createdAt}, ${lines.id}), '{}'::uuid[])
+          from ${lines}
+          where ${lines.salesOrderId} = ${orders.id}
+            and ${lineRemainingSql(lines.quantity, lines.id)} > 0
+        )`,
+        cancelLineIds: sql<string[]>`(
+          select coalesce(array_agg(${lines.id}), '{}'::uuid[])
+          from ${lines}
+          where ${lines.salesOrderId} = ${orders.id}
+            and ${lines.exchangeReturnLineId} is null
+        )`,
+        fulfillmentOrderId: fulfillmentOrders.id,
+        fulfillmentWarehouseId: fulfillmentOrders.warehouseId,
+        fulfillmentOrderCount: sql<number>`(
+          select count(*)::int from ${fulfillmentOrders}
+          where ${fulfillmentOrders.salesOrderId} = ${orders.id}
+        )`,
+      })
+      .from(orders)
+      .leftJoin(fulfillmentOrders, eq(fulfillmentOrders.salesOrderId, orders.id))
+      .where(eq(orders.id, salesOrderId))
+      .orderBy(asc(fulfillmentOrders.id))
+      .limit(1);
+
+    return row ?? null;
+  }
+
   /** 주문 상태와 그 출고주문 id(주문당 0..1). 주문이 없으면 null */
   async orderState(
     tx: DbTx,
@@ -127,19 +178,16 @@ export class OrderEditTargetReader {
     return rows.length === ids.length;
   }
 
-  /** 주문 라인이 이 주문의 것인가 */
-  async lineInOrder(tx: DbTx, salesOrderId: string, salesOrderLineId: string): Promise<boolean> {
+  /** 상품 바꾸기 미리보기의 대상과 취소 뒤 남은 판매 수량을 한 번에 읽는다. */
+  async lineRemainingForComposition(tx: DbTx, salesOrderId: string, salesOrderLineId: string): Promise<number | null> {
+    const lines = wmsTables.salesOrderLines;
     const [row] = await tx
-      .select({ id: wmsTables.salesOrderLines.id })
-      .from(wmsTables.salesOrderLines)
-      .where(
-        and(
-          eq(wmsTables.salesOrderLines.id, salesOrderLineId),
-          eq(wmsTables.salesOrderLines.salesOrderId, salesOrderId),
-        ),
-      )
+      .select({ remaining: lineRemainingSql(lines.quantity, lines.id) })
+      .from(lines)
+      .where(and(eq(lines.id, salesOrderLineId), eq(lines.salesOrderId, salesOrderId)))
       .limit(1);
-    return Boolean(row);
+
+    return row?.remaining ?? null;
   }
 
   /** 상자가 이 주문의 것인가 — 줄이 이 주문의 출고주문 항목에 달렸거나, 이 주문의 출고주문을 위해 열린 상자 */
@@ -486,6 +534,11 @@ export class OrderEditTargetReader {
       cancelRequestIds: requests.map((row) => row.id),
       cancelledByLine,
     };
+  }
+
+  /** 임시: WMS 출고가 시작되면 지운다. 이 주문의 무효가 아닌 업로드 송장과 담긴 상품 — id 순. 읽기만 한다 */
+  uploadedWaybills(tx: DbTx, salesOrderId: string): Promise<UploadedWaybill[]> {
+    return loadUploadedWaybills(tx, salesOrderId);
   }
 
   /** 그 판매 줄들이 담긴, 아직 나가지 않은 상자(draft·planned·recovery_required) — id 순. 읽기만 한다 */

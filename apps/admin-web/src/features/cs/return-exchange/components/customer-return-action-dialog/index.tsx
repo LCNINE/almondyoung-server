@@ -19,13 +19,13 @@ import {
   useReturnSettlementPreview,
   useSettleHeldCustomerReturn,
 } from '@/lib/services/customer-returns';
-import type { CustomerReturnView, RestartCustomerReturnBody } from '@/lib/types/dto/customer-returns';
+import type { CustomerReturnView, RestartCustomerReturnBody, ReturnSettlementPreview } from '@/lib/types/dto/customer-returns';
 import {
   releaseExchangeLabel,
   releaseExchangeSuccessMessage,
   type CustomerReturnAction,
 } from '../../customer-return-actions';
-import { parseNonNegativeAmount, parsePrepayAmount, requiredMemo } from '../../customer-return-action-input';
+import { parseHoldDeduction, parseNonNegativeAmount, parsePrepayAmount, requiredMemo } from '../../customer-return-action-input';
 import { RETURN_ACTION_LABELS } from '../../customer-return-labels';
 import { formatWon } from '../format';
 
@@ -68,7 +68,7 @@ export function CustomerReturnActionDialog({ view, action, onClose }: Props) {
 
   const itemValue = preview.data?.itemValue;
   const prepayText = amountText ?? (preview.data ? String(preview.data.defaultPrepayAmount) : '');
-  const deduction = parseNonNegativeAmount(deductionText);
+  const deduction = parseHoldDeduction(deductionText, itemValue);
   const prepayAmount = parsePrepayAmount(prepayText, itemValue);
   const already = parseNonNegativeAmount(alreadyText);
   const memoValue = requiredMemo(memo);
@@ -148,22 +148,21 @@ export function CustomerReturnActionDialog({ view, action, onClose }: Props) {
 
           {(kind === 'settleHeld' || kind === 'prepay') && (
             <PreviewLine
-              loading={preview.isLoading}
-              error={preview.isError}
-              itemValue={preview.data?.itemValue}
-              fee={
-                preview.data
-                  ? preview.data.feeEstimate.returnShipping +
-                    preview.data.feeEstimate.freeShippingBreak +
-                    preview.data.feeEstimate.roundTrip
-                  : undefined
-              }
+              loading={preview.isFetching}
+              preview={preview.data}
+              onRetry={() => void preview.refetch()}
             />
           )}
 
           {kind === 'settleHeld' && (
-            <Field label="보류 차감액(원)">
-              <Input inputMode="numeric" value={deductionText} onChange={(e) => setDeductionText(e.target.value)} />
+            <Field label="보류 차감액(원)" htmlFor="hold-deduction">
+              <Input
+                id="hold-deduction"
+                inputMode="numeric"
+                value={deductionText}
+                onChange={(e) => setDeductionText(e.target.value)}
+              />
+              <HoldRefundNote view={view} preview={preview.data} amount={parseNonNegativeAmount(deductionText)} />
             </Field>
           )}
 
@@ -186,8 +185,8 @@ export function CustomerReturnActionDialog({ view, action, onClose }: Props) {
           )}
 
           {(kind === 'closeMissing' || kind === 'settleHeld' || kind === 'prepay') && (
-            <Field label="메모">
-              <Textarea value={memo} onChange={(e) => setMemo(e.target.value)} rows={3} />
+            <Field label="메모" htmlFor="return-action-memo">
+              <Textarea id="return-action-memo" value={memo} onChange={(e) => setMemo(e.target.value)} rows={3} />
             </Field>
           )}
 
@@ -242,22 +241,67 @@ function ReleaseExchangeNote({ view }: { view: CustomerReturnView }) {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
   return (
     <div className="space-y-1">
-      <Label>{label}</Label>
+      <Label htmlFor={htmlFor}>{label}</Label>
       {children}
     </div>
   );
 }
 
-function PreviewLine(props: { loading: boolean; error: boolean; itemValue?: number; fee?: number }) {
-  if (props.loading) return <p className="text-muted-foreground">금액을 불러오는 중</p>;
-  if (props.error || props.itemValue === undefined) return <p className="text-red-600">금액을 불러오지 못했습니다.</p>;
+const feeTotal = ({ feeEstimate: f }: ReturnSettlementPreview) => f.returnShipping + f.freeShippingBreak + f.roundTrip;
+
+function PreviewLine(props: { loading: boolean; preview?: ReturnSettlementPreview; onRetry: () => void }) {
+  const { preview } = props;
+  if (!preview) {
+    if (props.loading) return <p className="text-muted-foreground">금액을 불러오는 중</p>;
+    return (
+      <div className="flex items-center gap-2">
+        <p className="text-red-600">금액을 불러오지 못했습니다.</p>
+        <Button type="button" variant="outline" size="sm" onClick={props.onRetry}>
+          다시 불러오기
+        </Button>
+      </div>
+    );
+  }
   return (
     <p className="text-muted-foreground">
-      품목 값 {formatWon(props.itemValue)}
-      {props.fee !== undefined ? ` · 택배비 예상 ${formatWon(props.fee)}` : ''}
+      상품값 {formatWon(preview.itemValue)} · 택배비 예상 {formatWon(feeTotal(preview))}
+      {preview.prepaidAmount > 0 ? ` · 먼저 환불 ${formatWon(preview.prepaidAmount)}` : ''}
     </p>
+  );
+}
+
+/** 적은 차감액이면 고객이 얼마를 받는지 — 정산처럼 먼저 환불 → 택배비 → 차감 순으로 뺀다 */
+function HoldRefundNote(props: { view: CustomerReturnView; preview?: ReturnSettlementPreview; amount: number | null }) {
+  const { view, preview, amount } = props;
+  if (amount === null) return null;
+  if (!preview) {
+    return amount > 0 ? (
+      <p className="text-xs text-muted-foreground">금액을 불러와야 차감할 수 있습니다. 차감이 없으면 0을 적으세요.</p>
+    ) : null;
+  }
+  if (amount > preview.itemValue) {
+    return <p className="text-xs text-red-600">상품값 {formatWon(preview.itemValue)}보다 많이 뺄 수 없습니다.</p>;
+  }
+  const missing = view.lines.reduce((sum, line) => sum + line.missingQty, 0);
+  const refund = Math.max(0, preview.itemValue - preview.prepaidAmount - feeTotal(preview) - amount);
+  const target = view.feeBearer === 'seller' ? '상품값에서' : '고객에게';
+  const more = preview.prepaidAmount > 0 ? '더 ' : '';
+  return (
+    <div className="space-y-1 text-xs">
+      {refund > 0 ? (
+        <p className="font-medium">
+          {`${target} ${more}돌려줄 금액 ${missing > 0 ? '최대' : '약'} ${formatWon(refund)}`}
+        </p>
+      ) : (
+        <p className="font-medium text-red-600">{`${target} ${more}돌려줄 금액이 없습니다(0원).`}</p>
+      )}
+      {missing > 0 && <p className="text-muted-foreground">{`안 온 상품 ${missing}개 값은 여기서 더 빠집니다.`}</p>}
+      {view.feeBearer === 'seller' && (
+        <p className="text-muted-foreground">처음 낸 배송비를 돌려주는 반품이면 그만큼 더 나갑니다.</p>
+      )}
+    </div>
   );
 }

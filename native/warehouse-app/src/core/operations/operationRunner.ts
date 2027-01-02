@@ -3,10 +3,14 @@ import { forgetScanDraft } from './boxChecks';
 const SIMPLE_SCAN_PATH = /^\/shipments\/([^/]+)\/simple-outbound-scans$/;
 import { recordDiagnostic } from '../diagnostics/operationDiagnostics';
 import { ApiError, type ApiClient } from '../data/httpClient';
-import { type OperationStore, type StoredOperation } from './operationStore';
+import {
+  isTooOldToResend,
+  type OperationStore,
+  type StoredOperation,
+} from './operationStore';
 type Request = Parameters<ApiClient['request']>[0];
 const ledgerPath =
-  /^(\/inbound\/(simple|putaway|cancel)$|\/movement\/move$|\/inventory\/stocks\/adjust$|\/purchase-orders\/[^/]+\/receipts$|\/purchase-orders\/receipt-lines\/[^/]+\/cancel$|\/shipments\/[^/]+\/(simple-outbound-(scans|forces)|location-outbound-(starts|scans|forces))$|\/stocktaking\/(scan-product|scan-location|count-items)$|\/stocktaking\/lines\/[^/]+\/(count|reset-count)$|\/stocktaking\/sessions\/[^/]+\/complete$|\/inventory\/inbound-shipments\/[^/]+\/boxes(\/[^/]+\/receive(\/cancel)?)?$)/;
+  /^(\/inbound\/(simple|putaway|cancel|putaway\/(batch|cancel|undo))$|\/movement\/(move|usual-shelf)$|\/inventory\/stocks\/adjust$|\/inventory\/label-queue\/receive$|\/purchase-orders\/[^/]+\/(receipts|inspections)$|\/purchase-orders\/receipt-lines\/[^/]+\/cancel$|\/shipments\/[^/]+\/(simple-outbound-(scans|forces|resets)|location-outbound-(starts|scans|forces))$|\/stocktaking\/(scan-product|scan-location|count-items)$|\/stocktaking\/lines\/[^/]+\/(count|reset-count)$|\/stocktaking\/sessions\/[^/]+\/complete$|\/inventory\/inbound-shipments\/[^/]+\/boxes(\/[^/]+\/receive(\/cancel)?)?$)/;
 function resource(path: string, body: Record<string, unknown>) {
   const shipmentBox =
     /^\/inventory\/inbound-shipments\/([^/]+)\/boxes\/([^/]+)\//.exec(path);
@@ -21,7 +25,13 @@ function resource(path: string, body: Record<string, unknown>) {
     return `stocktaking:${body.sessionId ?? path.split('/')[3]}`;
   if (path.startsWith('/purchase-orders/'))
     return path.split('/').slice(0, 3).join('/');
+  // 되돌리기와 적치가 서로를 앞지르지 않게 같은 줄에 세운다.
+  if (path === '/inbound/putaway/batch' || path === '/inbound/putaway/undo')
+    return '/inbound/putaway/batch';
+  if (path === '/movement/usual-shelf')
+    return `usual-shelf:${body.warehouseId}:${body.skuId}`;
   if (body.lineId) return `receipt:${body.lineId}`;
+  if (body.workLogId) return `putaway-log:${body.workLogId}`;
   if (path.endsWith('/adjust'))
     return `adjust:${body.skuId}:${body.locationId}`;
   return `${path}:${body.warehouseId}`;
@@ -35,7 +45,7 @@ export function storedRejection(op: StoredOperation) {
     op.preparation,
     undefined,
     op.requiredPermissions,
-    undefined,
+    op.serverMessage,
     op.path,
     op.rejectionRecorded,
     op.scannedSkuName
@@ -87,7 +97,7 @@ export function createOperationRunner(deps: {
     const flight = (async () => {
       if (
         input.scope !== (await deps.getScope()) ||
-        Date.now() - input.createdAt >= 29 * 86400000
+        isTooOldToResend(input, Date.now())
       )
         return;
       for (let attempt = 0; attempt < 4; attempt++) {
@@ -188,15 +198,19 @@ export function createOperationRunner(deps: {
         // 관리자가 버린 키는 서버가 잠가 다시 반영되지 않는다 — 결과를 맞추는 요청(resolving)이어도 끝난 것이다
         const abandoned =
           failure instanceof ApiError && failure.code === 'OPERATION_ABANDONED';
+        // 앞서 보낸 사본이 늦게 닿아 반영될 수 있어, 서버가 거절로 기억하지 않는 실패는 결과 모름으로 둔다
+        const mayStillApply =
+          (claimed.attempts > 0 || claimed.status !== 'queued') &&
+          failure instanceof ApiError &&
+          (failure.status === 403 ||
+            failure.code === 'STOCK_ALLOCATION_BUSY' ||
+            failure.code === 'DEADLOCK_RETRY');
         const status = failure
           ? abandoned ||
             (!resolving &&
               failure instanceof ApiError &&
               failure.outcome === 'rejected' &&
-              !(
-                failure.status === 403 &&
-                (claimed.attempts > 0 || claimed.status !== 'queued')
-              ))
+              !mayStillApply)
             ? 'rejected'
             : 'uncertain'
           : forceRejected
@@ -216,7 +230,10 @@ export function createOperationRunner(deps: {
           failure instanceof ApiError ? failure.requiredPermissions : undefined,
           failure instanceof ApiError ? failure.status : undefined,
           failure instanceof ApiError && failure.rejectionRecorded,
-          failure instanceof ApiError ? failure.scannedSkuName : undefined
+          failure instanceof ApiError ? failure.scannedSkuName : undefined,
+          failure instanceof ApiError
+            ? (failure.serverMessage ?? failure.message)
+            : undefined
         );
         const saved = (await deps.store.get(input.id))!;
         recordDiagnostic(saved);

@@ -27,6 +27,9 @@ const DEFAULT_REGION = process.env.NEXT_PUBLIC_DEFAULT_REGION || "kr"
 // 공개: /(main)/*, /(auth)/*, /(policies)/*, /cart, /order/track 등 게스트 허용
 const PROTECTED_PATH_PREFIXES = ["/mypage", "/consents"]
 
+// 결제 화면만 막는다. 콜백·성공·실패 화면은 이미 출금된 뒤라 로그인으로 돌리지 않는다.
+const PROTECTED_EXACT_PATHS = ["/checkout"]
+
 // 크롤러에게 CDN 캐시를 허용할 공개 경로. 장바구니·마이페이지·결제처럼 사람마다
 // 다른 화면은 제외한다 (크롤러가 밟을 일은 없지만 캐시 대상 판정은 경로로 못박는다).
 const CACHEABLE_PATH_PREFIXES = [
@@ -50,7 +53,10 @@ function isProtectedPath(pathname: string): boolean {
   const segments = pathname.split("/").filter(Boolean)
   if (segments.length < 2) return false
   const afterCountry = "/" + segments.slice(1).join("/")
-  return PROTECTED_PATH_PREFIXES.some((p) => afterCountry.startsWith(p))
+  return (
+    PROTECTED_EXACT_PATHS.includes(afterCountry) ||
+    PROTECTED_PATH_PREFIXES.some((p) => afterCountry.startsWith(p))
+  )
 }
 
 // 방문 값은 서버만 안다 — 브라우저가 실어 보낸 헤더는 믿지 않고 지운다.

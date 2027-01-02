@@ -10,12 +10,14 @@ import type {
   ShipmentWaybillHistory,
 } from '@/lib/types/dto/fulfillment';
 import type { ShipmentAction } from './shipment-owner';
+import type { PendingRequestAction } from './shipment-action-pending';
 
-export const ACTION_TITLE: Record<ShipmentAction, string> = {
+export const ACTION_TITLE: Record<PendingRequestAction, string> = {
   split: '상자 분할',
   recipient: '수령인 변경',
   plan: '계획 확정',
   recall: '출고 되돌리기',
+  waybill_void: '송장 무효화',
 };
 
 export const SUBMIT_LABEL: Record<ShipmentAction, string> = {
@@ -177,7 +179,7 @@ function when(value: string | number): string {
 
 /** 새로고침 뒤에도 남은 «응답 대기» 요청의 결과 안내 */
 export function pendingOutcomeNotice(
-  action: ShipmentAction,
+  action: PendingRequestAction,
   sentAt: number,
   outcome: FulfillmentRequestOutcome,
   now = Date.now()

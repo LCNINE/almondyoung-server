@@ -1,14 +1,15 @@
-import { Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { OrderCollectionFailureService } from '../services/order-collection/order-collection-failure.service';
+import {
+  OrderCollectionFailureListFilter,
+  OrderCollectionFailureService,
+} from '../services/order-collection/order-collection-failure.service';
 import { OrderPollerOrchestrator } from '../services/order-collection/order-poller.orchestrator';
 import {
   CHANNEL_PRODUCT_IDENTIFICATION_FAILED,
   COLLECTED_ORDER_MODIFICATION_NOT_ACCEPTED,
   ORDER_COLLECTION_PROCESSING_FAILED,
-  OrderCollectionFailureReason,
 } from '../services/order-collection/channel-order-provider.interface';
-import { OrderCollectionFailureStatus } from '../types';
 import { RequirePermission, PiiResponse } from '@app/authorization';
 
 @ApiTags('adapter-order-collection-failures')
@@ -38,19 +39,19 @@ export class OrderCollectionFailuresController {
     required: false,
     enum: ['quarantined', 'replayed', 'closed_lifecycle', 'closed_already_collected', 'closed_obsolete'],
   })
+  @ApiQuery({ name: 'reasons', required: false, description: '쉼표로 구분한 사유 목록. 주면 reason 보다 우선한다' })
+  @ApiQuery({ name: 'createdFrom', required: false, description: '격리일 시작(KST, YYYY-MM-DD)' })
+  @ApiQuery({ name: 'createdTo', required: false, description: '격리일 끝(KST, YYYY-MM-DD, 그날 포함)' })
+  @ApiQuery({ name: 'externalOrderId', required: false, description: '채널 주문번호 정확 일치' })
   @ApiQuery({ name: 'limit', required: false })
   @ApiQuery({ name: 'offset', required: false })
   async list(
-    @Query('channel') channel?: string,
-    @Query('reason') reason?: OrderCollectionFailureReason,
-    @Query('status') status?: OrderCollectionFailureStatus,
+    @Query() query: Record<string, unknown>,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
     const data = await this.failures.list({
-      channel,
-      reason,
-      status,
+      ...parseListFilter(query),
       limit: parseOptionalInt(limit),
       offset: parseOptionalInt(offset),
     });
@@ -61,6 +62,14 @@ export class OrderCollectionFailuresController {
       data,
       timestamp: new Date().toISOString(),
     };
+  }
+
+  @RequirePermission('channel.account.read')
+  @Get('count')
+  @ApiOperation({ summary: '격리 목록과 같은 조건의 전체 건수' })
+  async count(@Query() query: Record<string, unknown>) {
+    const total = await this.failures.count(parseListFilter(query));
+    return { success: true, data: { total }, timestamp: new Date().toISOString() };
   }
 
   // `:id` 보다 먼저 선언해야 한다 — 뒤에 두면 'summary' 가 id 로 잡힌다.
@@ -106,6 +115,59 @@ export class OrderCollectionFailuresController {
       timestamp: new Date().toISOString(),
     };
   }
+}
+
+const LIST_REASONS: readonly string[] = [
+  CHANNEL_PRODUCT_IDENTIFICATION_FAILED,
+  COLLECTED_ORDER_MODIFICATION_NOT_ACCEPTED,
+  ORDER_COLLECTION_PROCESSING_FAILED,
+];
+
+function optionalString(query: Record<string, unknown>, name: string): string | undefined {
+  const value = query[name];
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') throw new BadRequestException(`${name} must be given once`);
+
+  return value.trim() || undefined;
+}
+
+function parseListFilter(query: Record<string, unknown>): OrderCollectionFailureListFilter {
+  const reasonsParam = optionalString(query, 'reasons');
+  const reasons =
+    query.reasons !== undefined
+      ? (reasonsParam ?? '')
+          .split(',')
+          .map((value) => value.trim())
+          .filter(Boolean)
+      : [optionalString(query, 'reason')].filter((value): value is string => !!value);
+
+  if (query.reasons !== undefined && reasons.length === 0) throw new BadRequestException('reasons is empty');
+  const unknown = reasons.find((value) => !LIST_REASONS.includes(value));
+  if (unknown) throw new BadRequestException(`unknown reason: ${unknown}`);
+
+  return {
+    channel: optionalString(query, 'channel'),
+    reasons: reasons.length ? reasons : undefined,
+    status: optionalString(query, 'status'),
+    createdFrom: parseOptionalDay(optionalString(query, 'createdFrom'), 'createdFrom'),
+    createdTo: parseOptionalDay(optionalString(query, 'createdTo'), 'createdTo'),
+    externalOrderId: optionalString(query, 'externalOrderId'),
+  };
+}
+
+function parseOptionalDay(value: string | undefined, name: string): string | undefined {
+  if (!value) return undefined;
+
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+    Number.isNaN(parsed.getTime()) ||
+    parsed.toISOString().slice(0, 10) !== value
+  ) {
+    throw new BadRequestException(`${name} must be YYYY-MM-DD`);
+  }
+
+  return value;
 }
 
 function parseOptionalInt(value?: string): number | undefined {

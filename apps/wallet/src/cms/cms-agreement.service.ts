@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { DbService } from '@app/db';
 import { InjectPublisher, PublisherFor } from '@app/events';
 import { PAYMENT_STREAM } from '@packages/event-contracts/streams';
@@ -27,8 +27,6 @@ export class CmsAgreementRetryableError extends Error {
 
 @Injectable()
 export class CmsAgreementService {
-  private readonly logger = new Logger(CmsAgreementService.name);
-
   constructor(
     private readonly dbService: DbService<WalletSchema>,
     private readonly cmsApi: CmsApiClient,
@@ -153,31 +151,5 @@ export class CmsAgreementService {
       })
       .returning();
     return rows[0];
-  }
-
-  /**
-   * 동의자료 상태를 효성 API로 확인하여 갱신.
-   */
-  async refreshStatus(agreementKey: string): Promise<CmsAgreementRecord | undefined> {
-    const existing = await this.getAgreement(agreementKey);
-    if (!existing) return undefined;
-
-    const result = await this.cmsApi.getAgreement(agreementKey);
-    if (!result.ok) {
-      this.logger.warn(`CMS agreement query failed for ${agreementKey}: ${result.error.code}`);
-      return existing;
-    }
-
-    const agreementFile = result.data.agreementFile;
-    const newStatus = agreementFile.registerStatus ?? existing.status;
-    const resultCode = agreementFile.result?.code ?? null;
-    const resultMessage = agreementFile.result?.message ?? null;
-
-    await this.dbService.db
-      .update(cmsAgreements)
-      .set({ status: newStatus, resultCode, resultMessage, updatedAt: new Date() })
-      .where(eq(cmsAgreements.agreementKey, agreementKey));
-
-    return { ...existing, status: newStatus, resultCode, resultMessage };
   }
 }

@@ -16,6 +16,13 @@ describe('labelPrintDocument', () => {
     expect(html.indexOf('base64,AAAA')).toBeLessThan(html.indexOf('base64,BBBB'));
   });
 
+  it('라벨마다 쪽을 넘기되 마지막 장 뒤에는 빈 쪽을 만들지 않고, 그림을 늘리지 않는다', () => {
+    const html = labelPrintDocument([image(2, 'AAAA', 50, 30)]);
+    expect(html).toContain('@page { size: 50mm 30mm; margin: 0; }');
+    expect(html).toContain('width: 50mm; height: 30mm; image-rendering: pixelated; break-after: page;');
+    expect(html).toContain('img:last-child { break-after: auto; }');
+  });
+
   it('크기가 섞이면 던진다', () => {
     expect(() => labelPrintDocument([image(1), image(1, 'AAAA', 50, 30)])).toThrow('같은 크기');
   });

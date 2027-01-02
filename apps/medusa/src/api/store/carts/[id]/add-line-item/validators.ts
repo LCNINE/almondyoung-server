@@ -4,7 +4,7 @@ import { z } from 'zod';
 export const StoreAddLineItem = z.object({
   variant_id: z.string(),
   quantity: z.number().gt(0),
-  metadata: z.record(z.unknown()).nullish(),
+  metadata: z.record(z.string(), z.unknown()).nullish(),
 });
 
 export type StoreAddLineItemBody = z.infer<typeof StoreAddLineItem>;

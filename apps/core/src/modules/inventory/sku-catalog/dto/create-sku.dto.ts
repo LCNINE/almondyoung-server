@@ -6,6 +6,7 @@ import {
   IsNumber,
   IsEnum,
   IsArray,
+  Matches,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -36,6 +37,7 @@ export class CreateSkuDto {
   @ApiProperty({ description: 'SKU 이름' })
   @IsString()
   @IsNotEmpty()
+  @Matches(/^[^]{0,255}$/u, { message: 'SKU 이름은 255자까지 쓸 수 있습니다.' })
   name: string;
 
   @ApiProperty({
@@ -243,4 +245,14 @@ export class CreateSkuDto {
   @IsString()
   @IsOptional()
   variantGroupCode?: string;
+}
+
+export class NewStockSkuDto extends CreateSkuDto {
+  @ApiProperty({
+    description: '화면이 미리 정한 재고 ID. 같은 ID 로 다시 보내면 새로 만들지 않고 이미 만든 재고를 돌려준다',
+    required: false,
+  })
+  @IsUUID()
+  @IsOptional()
+  id?: string;
 }

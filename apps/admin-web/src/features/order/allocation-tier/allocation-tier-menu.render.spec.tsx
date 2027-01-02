@@ -23,7 +23,7 @@ it('순위 넷을 보이고 지금 순위에 표시를 붙이며, 고르면 그 
     ['우선', 'false'],
     ['보통', 'false'],
     ['후순위', 'false'],
-    ['보류', 'true'],
+    ['배정 보류', 'true'],
   ]);
   await userEvent.click(screen.getByRole('menuitemradio', { name: '우선' }));
   expect(onPick).toHaveBeenCalledWith('priority');
@@ -51,7 +51,7 @@ it('배지: 보통·모르는 값은 그리지 않고, 보류·섞임은 그 이
   rerender(<AllocationTierBadge tier={null} />);
   expect(container.textContent).toBe('');
   rerender(<AllocationTierBadge tier="hold" />);
-  expect(container.textContent).toBe('보류');
+  expect(container.textContent).toBe('배정 보류');
   rerender(<AllocationTierBadge tier="mixed" />);
   expect(container.textContent).toBe('순위 섞임');
 });

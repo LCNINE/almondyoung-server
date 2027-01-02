@@ -1,8 +1,20 @@
-import { assertInboundWorkflowCapability } from '../../core/operations/useWorkCapabilities';
+import {
+  assertInboundWorkflowCapability,
+  useWorkPermissions,
+} from '../../core/operations/useWorkCapabilities';
 import { useSession } from '../../app/session-context';
 import { Link } from '@tanstack/react-router';
 import { useApiClient } from '../../core/data/ApiClientProvider';
-import { receiptHistoryPath, validateReceiptHistory } from './receiptHistory';
+import {
+  receiptHistoryPath,
+  validateReceiptHistory,
+  type ReceiptHistoryLine,
+} from './receiptHistory';
+import {
+  isReceiptMoved,
+  receiptLineStatePath,
+  validateReceiptLineState,
+} from './receiptState';
 import { useWorkRuntime } from '../../core/operations/OperationContext';
 import type { SimpleInboundResult } from './types';
 import {
@@ -14,7 +26,11 @@ import { CircleCheck, Trash2 } from 'lucide-react';
 import { useWorkDraft } from '../../core/operations/useWorkDraft';
 import { useWarehouse } from '../../app/warehouse-context';
 import { errorMessage } from '../../core/data/errorMessage';
-import { ApiError, NetworkError } from '../../core/data/httpClient';
+import {
+  ApiError,
+  NetworkError,
+  type ApiClient,
+} from '../../core/data/httpClient';
 import { Button } from '../../core/design/Button';
 import { parseQuantity } from '../../core/design/QuantityInput';
 import { SkuThumbnail } from '../inventory/SkuInfoSheet';
@@ -22,7 +38,8 @@ import type { SkuSearchItem } from '../inventory/types';
 import { QuickCatalog, A_SMALL_BUTTON } from './QuickCatalog';
 import { InboundTabs } from './InboundTabs';
 import { Kbd } from '../../station/Kbd';
-import { BarcodeInput } from '../../core/hardware/scan/BarcodeInput';
+import { TodayPutaways } from '../../station/inbound/TodayPutaways';
+import { ScanField } from '../../station/outbound/panels';
 import { useUnsavedWork } from '../../core/operations/useUnsavedWork';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
 import {
@@ -48,9 +65,13 @@ import {
   CancelReceiptDialog,
   type CancelReceiptTarget,
 } from './CancelReceiptDialog';
+import { receiptItemName } from './cancelReceipt';
 import { ReadyShipmentsSection } from './ReadyShipmentsSection';
 import { QuickQuantitySheet } from './QuickQuantitySheet';
-import { useStationActions } from '../../station/ActionRegistry';
+import {
+  useShowActions,
+  useStationActions,
+} from '../../station/ActionRegistry';
 import type { StationAction } from '../../station/actions';
 import { WaitingOrdersFailed, WaitingOrdersNote } from './WaitingOrdersNote';
 import type { FreshLine, PutawayTarget } from './types';
@@ -63,6 +84,28 @@ function failureText(error: unknown, fallback: string) {
   if (error instanceof ApiError || error instanceof NetworkError)
     return errorMessage(error, 'inbound');
   return fallback;
+}
+
+/** 저장된 회차에서 빠진 줄을 줄 번호로 읽는다. 다른 창고로 옮겨졌으면 null */
+async function readLeftLine(
+  api: ApiClient,
+  lineId: string,
+  warehouseId: string
+): Promise<ReceiptHistoryLine | null> {
+  try {
+    const state = await api.request<unknown>({
+      path: receiptLineStatePath(lineId, warehouseId),
+    });
+    validateReceiptLineState(state, lineId, warehouseId);
+
+    return { ...state, id: lineId, inboundShipmentBox: null };
+  } catch (error) {
+    if (isReceiptMoved(error)) {
+      return null;
+    }
+
+    throw error;
+  }
 }
 
 const NO_ACTIONS: readonly StationAction[] = [];
@@ -92,6 +135,9 @@ interface CartRow {
   quantity: number;
 }
 
+const QUICK_SHOWN = ['quick-inbound-register'];
+const NO_SHOWN: string[] = [];
+
 function QuickInboundScreenContent({ station }: { station: boolean }) {
   const { warehouseId, isSet } = useWarehouse();
   const lookup = useSkuByBarcode();
@@ -120,13 +166,16 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
     }));
   const runtime = useWorkRuntime();
   const session = useSession();
-  const [receivedAt, setReceivedAt] = useState<string | null>(null);
   const [rotating, setRotating] = useState(false);
-  const [currentLines, setCurrentLines] = useState<
-    import('./receiptHistory').ReceiptHistoryLine[]
-  >([]);
+  const canCancel = useWorkPermissions().data?.inboundShipmentOperate === true;
+  const [currentLines, setCurrentLines] = useState<ReceiptHistoryLine[]>([]);
+  const [movedIds, setMovedIds] = useState<string[]>([]);
   const [reconciled, setReconciled] = useState(!runtime);
   const [checkFailure, setCheckFailure] = useState<string | null>(null);
+  const [lastScan, setLastScan] = useState<{
+    skuId: string;
+    added: number;
+  } | null>(null);
   const reconcileRef = useRef<(() => Promise<void>) | null>(null);
   const reconciliation = useRef<Promise<void> | null>(null);
   // 저장된 스캔이 화면 준비보다 먼저 복원되면 확인이 시작될 때까지 기다린다.
@@ -198,8 +247,8 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
         (op?.status === 'confirmed'
           ? (op.result as SimpleInboundResult).id
           : undefined);
-      let historyLines: import('./receiptHistory').ReceiptHistoryLine[] = [];
-      let receivedAt: string | null = null;
+      let historyLines: ReceiptHistoryLine[] = [];
+      let movedAway: string[] = [];
       if (latest.staged.length) {
         if ((await runtime.store.pending(scope)).length)
           throw new CheckStop('처리 내역을 먼저 확인해 주세요.');
@@ -219,15 +268,20 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
         const receipt = history.items.find(
           (item) => item.id === receiptId && item.warehouseId === warehouseId
         );
-        if (
-          !receipt ||
-          latest.staged.some(
-            (line) => !receipt.lines.some((item) => item.id === line.lineId)
-          )
-        )
-          throw new CheckStop('입고내역을 확인해 주세요.');
-        historyLines = receipt.lines;
-        receivedAt = receipt.occurredAt;
+        if (!receipt) throw new CheckStop('입고내역을 확인해 주세요.');
+
+        const leftIds = latest.staged
+          .map((line) => line.lineId)
+          .filter((id) => !receipt.lines.some((item) => item.id === id));
+        const left = await Promise.all(
+          leftIds.map((id) => readLeftLine(api, id, warehouseId))
+        );
+
+        historyLines = [
+          ...receipt.lines,
+          ...left.filter((line) => line !== null),
+        ];
+        movedAway = leftIds.filter((_, index) => left[index] === null);
       }
       if (
         !live ||
@@ -240,7 +294,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
         throw new CheckStop('처리 내역을 먼저 확인해 주세요.');
       if (!live || thisGeneration !== generation) return;
       setCurrentLines(historyLines);
-      setReceivedAt(receivedAt);
+      setMovedIds(movedAway);
       if (live && thisGeneration === generation) setReconciled(true);
     };
     const runReconcile = () => {
@@ -257,6 +311,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
     const offSession = session.subscribe(() => {
       ++generation;
       setCurrentLines([]);
+      setMovedIds([]);
       setReconciled(false);
       void runReconcile().catch(() => {});
     });
@@ -307,7 +362,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
     }
     await reconcileRef.current?.();
   }
-  // 서버 연결이 끊기면 작업 영역 전체가 잠기고 그 안내의 「처리 내역 확인」이 연결을 다시 본다.
+  // 서버 연결이 끊기면 작업 영역 전체가 잠기고 그 안내의 「다시 연결」이 연결을 다시 본다.
   // 잠금이 풀리면 이 화면의 준비도 이어서 다시 한다 — 같은 확인을 두 번 누르게 하지 않는다.
   const areaBlocked = useWorkAreaBlocked('inbound');
   const wasBlocked = useRef(areaBlocked);
@@ -320,6 +375,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
   }, [areaBlocked]);
 
   const scanQueue = useWorkScanQueue<string>(async (code, eventId) => {
+    setLastScan(null);
     // Restored physical inputs must wait for the original receipt result too.
     if (runtime) {
       if (!reconciliation.current) await reconcileStarted.started;
@@ -360,6 +416,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
         key: crypto.randomUUID(),
       };
     });
+    setLastScan({ skuId: sku.id, added: step });
   }, `quick-inbound:${warehouseId}`);
   const enqueueScan = useRef(scanQueue.enqueue);
   enqueueScan.current = scanQueue.enqueue;
@@ -416,6 +473,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
       return;
     savingRef.current = true;
     setSaving(true);
+    setLastScan(null);
     try {
       const current = await draft.read();
       const row = current.cart.find((item) => item.skuId === sku.id);
@@ -553,6 +611,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
           },
         ]
   );
+  useShowActions(station ? QUICK_SHOWN : NO_SHOWN);
 
   const registerError = submit.isError ? (
     <p role="alert" className="text-[13px] text-[#aa4037]">
@@ -567,9 +626,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
       disabled={!canRegister}
       onClick={register}
     >
-      {cart.length > 0
-        ? `${cart.length}종 ${cartTotal}개 입고 등록`
-        : '입고 등록'}
+      {cart.length > 0 ? `${cartTotal}개 입고하기` : '입고하기'}
       {station ? (
         <span aria-hidden>
           <Kbd tone="outline">F10</Kbd>
@@ -582,7 +639,6 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
     <ScreenHeader
       title="입고"
       backTo={station ? undefined : '/inbound'}
-      description="상품을 확인하고 수량을 담아 한 번에 등록하세요."
       right={<InboundTabs active="quick" />}
     />
   );
@@ -592,14 +648,23 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
       <div className="space-y-[22px]">
         {header}
         <div className="space-y-3 rounded-xl border border-dashed border-[#e4e4e7] bg-white p-5">
-          <p className="text-[13px] text-[#71717a]">창고를 먼저 선택해 주세요.</p>
+          <p className="text-[13px] text-[#71717a]">
+            창고를 먼저 선택해 주세요.
+          </p>
           <WarehousePicker />
         </div>
       </div>
     );
   }
 
-  const stagedTotal = staged.reduce((sum, row) => sum + row.quantity, 0);
+  const stayed = staged.filter((row) => !movedIds.includes(row.lineId));
+  const stagedTotal = stayed.reduce((sum, row) => {
+    const current = currentLines.find((item) => item.id === row.lineId);
+
+    return (
+      sum + (current?.quantity ?? row.quantity) - (current?.canceledQty ?? 0)
+    );
+  }, 0);
 
   return (
     <div className="space-y-[22px]" aria-busy={!draft.ready || !reconciled}>
@@ -670,8 +735,8 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                   입고 등록이 완료됐어요
                 </p>
                 <p className="mt-[5px] text-[13px] text-[#71717a]">
-                  {staged.length}종 {stagedTotal}개 · 각 품목을 선반에
-                  꽂으면서 대상 로케이션을 찍어 주세요.
+                  {stayed.length}종 {stagedTotal}개 · 각 품목을 선반에 꽂으면서
+                  대상 로케이션을 찍어 주세요.
                 </p>
               </div>
             </div>
@@ -693,12 +758,21 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                   const current = currentLines.find(
                     (item) => item.id === saved.lineId
                   );
+                  const received = current?.quantity ?? saved.quantity;
+                  const canceledQty = current?.canceledQty ?? 0;
+                  const allCanceled =
+                    canceledQty > 0 && canceledQty >= received;
                   const line = {
                     ...saved,
+                    quantity: received - canceledQty,
                     putawayDoneQty: current?.putawayFromOriginQty ?? 0,
-                    canceledQty: current?.canceledQty ?? 0,
                     returnedQty: current?.returnedQty ?? 0,
                   };
+                  const pendingQty =
+                    current?.pendingQty ??
+                    line.quantity - line.putawayDoneQty - line.returnedQty;
+                  const moved = movedIds.includes(saved.lineId);
+                  const done = !allCanceled && pendingQty === 0;
                   const photo = cart.find(
                     (row) => row.skuId === line.skuId
                   )?.imageFileIds;
@@ -716,17 +790,14 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                         <span className="block font-mono text-[11px] text-[#71717a]">
                           {line.skuCode}
                         </span>
-                        {line.canceledQty > 0 ||
-                        line.putawayDoneQty >= line.quantity ? null : (
+                        {allCanceled || done || moved ? null : (
                           <WaitingOrdersNote waiting={waiting.of(line.skuId)} />
                         )}
                         {/* 예정 입고 화면 배너와 같은 문구 — 부분 적치가 손대지 않은 라인과
                           시각적으로 구분되지 않는 문제를 막는다. */}
-                        {line.putawayDoneQty > 0 &&
-                        line.putawayDoneQty < line.quantity ? (
+                        {line.putawayDoneQty > 0 && pendingQty > 0 ? (
                           <span className="block text-[11px] text-[#71717a]">
-                            잔여 {current?.pendingQty}개 · {line.putawayDoneQty}개
-                            적치됨
+                            잔여 {pendingQty}개 · {line.putawayDoneQty}개 적치됨
                           </span>
                         ) : null}
                         {current?.putawayBlockReason ===
@@ -736,6 +807,11 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                             실물을 확인해 주세요.
                           </span>
                         )}
+                        {canceledQty > 0 && !allCanceled && (
+                          <span className="block text-[11px] text-[#71717a]">
+                            {canceledQty}개 취소함
+                          </span>
+                        )}
                         {line.returnedQty > 0 && (
                           <span className="block text-[11px] text-[#71717a]">
                             {line.returnedQty}개 회송됨
@@ -743,14 +819,12 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                         )}
                       </span>
                       <span className="text-lg font-bold text-[#27272a] tabular-nums">
-                        {line.quantity}
+                        {allCanceled ? received : line.quantity}
                       </span>
-                      {current &&
-                      receivedAt &&
-                      line.canceledQty === 0 &&
-                      line.putawayDoneQty < line.quantity ? (
+                      {canCancel && current && !allCanceled && !done ? (
                         <button
                           type="button"
+                          aria-label={`${receiptItemName({ groupName: current.groupName, skuName: line.skuName })} 잘못 입고 · 취소`}
                           className="shrink-0 rounded-lg px-2 py-[7px] text-xs text-[#71717a] hover:bg-[#f4f4f5] disabled:opacity-50"
                           disabled={!reconciled || !!draft.error}
                           onClick={() =>
@@ -758,19 +832,22 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                               lineId: line.lineId,
                               source: current.source,
                               skuName: line.skuName,
-                              originLocationCode: current.originLocationCode,
-                              receivedAt,
+                              groupName: current.groupName,
                             })
                           }
                         >
                           잘못 입고 · 취소
                         </button>
                       ) : null}
-                      {(line.canceledQty ?? 0) > 0 ? (
+                      {moved ? (
+                        <span className={`${PILL} bg-[#eff1f2] text-[#68706d]`}>
+                          다른 창고로 옮겨졌어요
+                        </span>
+                      ) : allCanceled ? (
                         <span className={`${PILL} bg-[#eff1f2] text-[#68706d]`}>
                           취소됨
                         </span>
-                      ) : line.putawayDoneQty >= line.quantity ? (
+                      ) : done ? (
                         <span className={`${PILL} bg-[#eff6ff] text-[#2563eb]`}>
                           완료
                         </span>
@@ -830,8 +907,11 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                       seen: [],
                       key: crypto.randomUUID(),
                     }));
+                    setLastScan(null);
                   } catch {
-                    setNotice('새 입고를 시작하지 못했어요. 다시 시도해 주세요.');
+                    setNotice(
+                      '새 입고를 시작하지 못했어요. 다시 시도해 주세요.'
+                    );
                   } finally {
                     savingRef.current = false;
                     setSaving(false);
@@ -845,7 +925,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
           <div className="min-w-0">
             <ReadyShipmentsSection
               warehouseId={warehouseId}
-              receiptLineIds={staged.map((row) => row.lineId)}
+              receiptLineIds={stayed.map((row) => row.lineId)}
             />
           </div>
         </section>
@@ -858,6 +938,16 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
           }
         >
           <div className="min-w-0 space-y-[17px]">
+            <ScanField
+              placeholder="상품 바코드를 스캔해 주세요"
+              disabled={
+                !draft.ready ||
+                !reconciled ||
+                saving ||
+                !!editing ||
+                submit.isPending
+              }
+            />
             <QuickCatalog
               warehouseId={warehouseId}
               disabled={
@@ -870,22 +960,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
               }
               onSelect={(sku) => void chooseSku(sku)}
             />
-            <div className="rounded-[10px] border border-[#e4e4e7] bg-white px-[15px] py-3 text-[13px] text-[#71717a]">
-              <BarcodeInput
-                disabled={
-                  !draft.ready ||
-                  !reconciled ||
-                  saving ||
-                  !!editing ||
-                  submit.isPending
-                }
-                onSubmit={(code) => scanQueue.enqueue(code)}
-              />
-            </div>
             <WaitingOrdersFailed failed={waiting.failed} />
-            <p className="px-0.5 text-xs text-[#71717a]">
-              발주 상품은 예정 입고에서 등록해 주세요. 수량은 낱개 기준이에요.
-            </p>
           </div>
 
           <aside
@@ -904,7 +979,6 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                   {cart.length}
                 </span>
               </h2>
-              <small className="text-xs text-[#71717a]">아직 등록 전</small>
             </div>
             <div
               className={
@@ -924,7 +998,11 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                   {[...cart].reverse().map((row) => (
                     <li
                       key={row.skuId}
-                      className="flex items-center gap-2.5 border-b border-[#e4e4e7] py-[17px] last:border-b-0"
+                      className={
+                        row.skuId === lastScan?.skuId
+                          ? 'my-1 flex items-center gap-2.5 rounded-xl bg-[#f0fdf4] px-2.5 py-3.5 shadow-[inset_0_0_0_2px_#16a34a]'
+                          : 'flex items-center gap-2.5 border-b border-[#e4e4e7] py-[17px] last:border-b-0'
+                      }
                     >
                       <SkuThumbnail
                         fileIds={row.imageFileIds}
@@ -939,6 +1017,11 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                           <span className="font-mono">{row.skuCode}</span>
                         </small>
                         <WaitingOrdersNote waiting={waiting.of(row.skuId)} />
+                        {row.skuId === lastScan?.skuId ? (
+                          <span className="mt-1 block text-xs font-bold text-[#15803d]">
+                            방금 찍음 +{lastScan.added}
+                          </span>
+                        ) : null}
                       </span>
                       <button
                         type="button"
@@ -980,6 +1063,9 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                             await setCart((prev) =>
                               prev.filter((r) => r.skuId !== row.skuId)
                             );
+                            setLastScan((cur) =>
+                              cur?.skuId === row.skuId ? null : cur
+                            );
                             // 지운 줄을 고치던 중이었으면 수정도 닫는다 — 다른 줄의 수정은 그대로 둔다.
                             setEditing((cur) =>
                               cur === row.skuId ? null : cur
@@ -1014,9 +1100,6 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                   {registerError}
                   {registerButton}
                 </div>
-                <p className="mt-2.5 text-center text-[11px] text-[#71717a]">
-                  담은 상품과 등록 버튼은 항상 이 자리에 있어요.
-                </p>
               </div>
             ) : null}
           </aside>
@@ -1060,6 +1143,8 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
           onScanBlocked={() => setNotice('수량 창을 닫은 뒤 다시 찍어 주세요.')}
         />
       ) : null}
+
+      {warehouseId ? <TodayPutaways warehouseId={warehouseId} /> : null}
 
       {cancelFor && warehouseId ? (
         <CancelReceiptDialog

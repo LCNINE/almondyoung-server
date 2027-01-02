@@ -111,7 +111,4 @@ Swagger UI를 통해 API 문서를 제공합니다:
 ```bash
 # 단위 테스트
 npm run test
-
-# E2E 테스트
-npm run test:e2e
 ```

@@ -52,7 +52,11 @@ describe('refreshTokens', () => {
   it('exchanges a refresh token and maps the response', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       new Response(
-        JSON.stringify({ access_token: 'A2', refresh_token: 'R2', expires_in: 1800 }),
+        JSON.stringify({
+          access_token: 'A2',
+          refresh_token: 'R2',
+          expires_in: 1800,
+        }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       )
     );

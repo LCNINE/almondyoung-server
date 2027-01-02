@@ -1,6 +1,10 @@
 import { useId, useState } from 'react';
 import { Button } from '../../core/design/Button';
-import { remembered, useRememberedState, type Remembered } from '../../core/design/rememberedState';
+import {
+  remembered,
+  useRememberedState,
+  type Remembered,
+} from '../../core/design/rememberedState';
 import { SkuInfoSheet, SkuThumbnail } from './SkuInfoSheet';
 import { useSkuSearch } from './useSkuSearch';
 import type { SkuSearchItem } from './types';
@@ -16,7 +20,11 @@ export interface SkuPickerMemory {
 }
 
 export function skuPickerMemory(): SkuPickerMemory {
-  return { term: remembered(''), search: remembered(''), offset: remembered(0) };
+  return {
+    term: remembered(''),
+    search: remembered(''),
+    offset: remembered(0),
+  };
 }
 
 export function SkuPicker({
@@ -111,7 +119,10 @@ export function SkuPicker({
               aria-label={`${sku.name} 상품 정보`}
               className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-default"
             >
-              <SkuThumbnail fileIds={sku.imageFileIds} className="size-12 flex-none" />
+              <SkuThumbnail
+                fileIds={sku.imageFileIds}
+                className="size-12 flex-none"
+              />
               <span className="min-w-0">
                 {sku.name}
                 <span className="block text-xs text-[#71717a]">
@@ -120,7 +131,10 @@ export function SkuPicker({
                 </span>
               </span>
             </button>
-            <span className="flex-none" onClick={(event) => event.stopPropagation()}>
+            <span
+              className="flex-none"
+              onClick={(event) => event.stopPropagation()}
+            >
               <Button
                 type="button"
                 aria-label={`${sku.name} 선택`}

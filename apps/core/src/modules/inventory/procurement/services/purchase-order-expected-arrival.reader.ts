@@ -4,6 +4,9 @@ import { DbService, InjectTypedDb } from '@app/db';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
 import { inSellableWarehouse } from '../../shared/availability/sellable-warehouses';
 import { outstandingLineWhere, outstandingQtySql } from './purchase-order-outstanding.sql';
+import { readPrimaryBarcodes } from '../../sku-catalog/services/sku-primary-barcode';
+import { readSkuImageFileIds } from '../../sku-catalog/services/sku-image-files';
+import { resolveUsualShelves } from '../../core/services/usual-shelf';
 
 export interface ExpectedArrivalLineRow {
   skuId: string;
@@ -13,6 +16,9 @@ export interface ExpectedArrivalLineRow {
   receivedQty: number;
   outstandingQty: number;
   expectedArrival: string | null;
+  barcode: string | null;
+  imageFileIds: string[];
+  usualLocationCode: string | null;
 }
 
 export interface ExpectedArrivalRow {
@@ -58,6 +64,10 @@ export class PurchaseOrderExpectedArrivalReader {
         .leftJoin(supplier, eq(supplier.id, po.supplierId))
         .where(and(eq(po.sourceWarehouseId, warehouseId), outstandingLineWhere()))
         .orderBy(po.id, pol.skuId);
+      const skuIds = rows.map((row) => row.skuId);
+      const barcodeBySku = await readPrimaryBarcodes(trx, skuIds);
+      const imageFileIdsBySku = await readSkuImageFileIds(trx, skuIds);
+      const usualBySku = await resolveUsualShelves(trx, skuIds, warehouseId);
 
       const grouped = new Map<string, ExpectedArrivalRow>();
       for (const row of rows) {
@@ -78,6 +88,7 @@ export class PurchaseOrderExpectedArrivalReader {
           grouped.set(row.poId, current);
         }
         const outstandingQty = Number(row.outstandingQty);
+        const usual = usualBySku.get(row.skuId);
         current.totalOutstandingQuantity += outstandingQty;
         current.lines.push({
           skuId: row.skuId,
@@ -87,6 +98,9 @@ export class PurchaseOrderExpectedArrivalReader {
           receivedQty: row.receivedQty,
           outstandingQty,
           expectedArrival: row.expectedArrival,
+          barcode: barcodeBySku.get(row.skuId) ?? null,
+          imageFileIds: imageFileIdsBySku.get(row.skuId) ?? [],
+          usualLocationCode: usual?.id ? usual.code : null,
         });
         if (row.expectedArrival && (!current.expectedDate || row.expectedArrival < current.expectedDate)) {
           current.expectedDate = row.expectedArrival;

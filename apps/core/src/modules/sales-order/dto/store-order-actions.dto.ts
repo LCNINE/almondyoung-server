@@ -1,5 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 
 // 교환(`exchange`)은 K8 PR 10 에서 닫았다가 PR11b 가 다시 연다 — 인쇄 줄이 아닌 청구 가능한 소포가 있을 때만(N4).
 export type StoreOrderAction = 'cancel' | 'track' | 'return' | 'exchange' | 'receipt';
@@ -8,6 +17,7 @@ export type StoreFulfillmentStatus =
   | 'not_created' // FO 없음 = 결제완료·출고대기
   | 'preparing' // 상품 준비 중 (예약/피킹/패킹/복구 흡수)
   | 'shipping' // 배송 중 (하나 이상 상자 이동)
+  | 'partially_shipping' // 일부 상품 배송 중 — 업로드 송장에 담긴 상품이 주문보다 적다. 고객 응답에만 낸다
   | 'delivered' // 배송 완료 (모든 활성 상자 배송완료)
   | 'canceled' // 이행 취소 (모든 FO canceled)
   // 송장은 등록됐지만 배송 상태 확인 중 — 셀메이트 업로드 송장만 있고 택배사 사건이 없어 배송조회 전체가 unknown 인 주문.
@@ -33,11 +43,7 @@ export type StoreCancelUnavailableReason =
   // 다운로드(exercise)된 디지털 상품이 포함된 주문 — 회수가 불가하므로 셀프 취소 차단
   | 'digital_downloaded';
 
-export type StoreClaimStatus =
-  | 'none'
-  | 'return_requested'
-  | 'returning'
-  | 'completed';
+export type StoreClaimStatus = 'none' | 'return_requested' | 'returning' | 'completed';
 
 /** 분할/합배송 진행 요약 (활성 상자 수 기준). */
 export class ShipmentProgressDto {
@@ -80,6 +86,17 @@ export class RefundSummaryDto {
   lastUpdatedAt: string | null;
 }
 
+export class StoreShippedItemDto {
+  @ApiProperty({ description: '채널 주문 상품 ID(Medusa line item id)' })
+  channelOrderItemId: string;
+
+  @ApiProperty({ description: '취소를 뺀 주문 수량' })
+  orderedQuantity: number;
+
+  @ApiProperty({ description: '보낸 수량' })
+  shippedQuantity: number;
+}
+
 export class StoreOrderActionsResponseDto {
   @ApiProperty()
   orderId: string;
@@ -91,10 +108,13 @@ export class StoreOrderActionsResponseDto {
   orderStatus: string;
 
   @ApiProperty({
-    enum: ['not_created', 'preparing', 'shipping', 'delivered', 'canceled', 'unknown'],
+    enum: ['not_created', 'preparing', 'shipping', 'partially_shipping', 'delivered', 'canceled', 'unknown'],
     description: 'unknown = 송장은 등록됐지만 배송 상태 확인 중(배송조회 전체 상태와 같은 판정)',
   })
   fulfillmentStatus: StoreFulfillmentStatus;
+
+  @ApiPropertyOptional({ type: [StoreShippedItemDto], description: '일부 상품 배송 중일 때만 — 상품별 보낸 수량' })
+  shippedItems?: StoreShippedItemDto[];
 
   @ApiPropertyOptional({ description: '준비 단계에서 남은 상품이 모두 인쇄물이고 제작 중인지 여부' })
   printInProduction?: boolean;

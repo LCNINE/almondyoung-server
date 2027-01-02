@@ -26,10 +26,12 @@ import {
 import {
   ApiError,
   ConflictError,
+  NetworkError,
   type ApiClient,
 } from '../../core/data/httpClient';
 import { OPERATION_ABANDONED_MESSAGE } from '../../core/data/errorMessage';
 import type { Session } from '../../core/auth/session';
+import type { WorkPermissions } from '../../core/operations/OperationContext';
 import { QuickInboundScreen } from './QuickInboundScreen';
 import { scanHid } from '../../core/hardware/scan/__fixtures__/hid';
 import { playInboundSaved, playInboundSaveFailed } from './saveFeedback';
@@ -125,7 +127,9 @@ function ScanButton({ code }: { code: string }) {
 
 async function renderScreen(
   calls: Call[],
-  restored?: Partial<ReturnType<typeof receiptFixture>>,
+  restored?: Partial<ReturnType<typeof receiptFixture>> & {
+    groupName?: string;
+  },
   withNeighbor = false,
   hold?: {
     check?: Promise<void>;
@@ -137,6 +141,9 @@ async function renderScreen(
     savedScans?: string[];
     waiting?: Array<{ skuId: string; orders: number; qty: number }>;
     ready?: unknown[];
+    /** ln-1 이 저장된 회차에서 빠졌다. 줄 상태 조회의 답을 정한다 */
+    left?: () => unknown;
+    permissions?: WorkPermissions;
   }
 ) {
   const qc = new QueryClient({
@@ -160,7 +167,8 @@ async function renderScreen(
     request: (async (o: Call) => {
       calls.push(o);
       if (o.path.includes('/inbound/lines/valid-neighbor/')) return neighbor;
-      if (o.path.startsWith('/inbound/lines/')) return current;
+      if (o.path.startsWith('/inbound/lines/'))
+        return hold?.left ? hold.left() : current;
       if (o.path.startsWith('/inbound/receipts?'))
         return {
           serverTime: new Date().toISOString(),
@@ -174,7 +182,7 @@ async function renderScreen(
               status: current.receiptStatus,
               totalQuantity: current.quantity,
               lines: [
-                { ...current, id: current.lineId },
+                ...(hold?.left ? [] : [{ ...current, id: current.lineId }]),
                 ...(withNeighbor ? [{ ...neighbor, id: neighbor.lineId }] : []),
               ],
             },
@@ -240,7 +248,7 @@ async function renderScreen(
       throw new Error(`GET ${o.path} → 404`);
     }) as unknown as ApiClient['request'],
   };
-  const runtime = createTestWorkRuntime(client);
+  const runtime = createTestWorkRuntime(client, undefined, hold?.permissions);
   // 화면이 저장된 작업·이전 입고 결과를 읽는 동안을 붙잡는다 — 그 사이 받은 스캔을 본다.
   if (hold?.check) {
     const get = runtime.store.get.bind(runtime.store);
@@ -374,7 +382,7 @@ describe('QuickInboundScreen', () => {
 
     await user.click(screen.getByRole('button', { name: '스캔:8802' }));
     await screen.findByText('코튼셔츠');
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
 
     expect(await screen.findByText('입고 완료')).toBeInTheDocument();
     expect(playInboundSaved).toHaveBeenCalledTimes(1);
@@ -389,7 +397,7 @@ describe('QuickInboundScreen', () => {
 
     await user.click(screen.getByRole('button', { name: '스캔:8802' }));
     await screen.findByText('코튼셔츠');
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
     await screen.findByText('입고 완료');
 
     const sent = calls.find((c) => c.path === '/inbound/simple');
@@ -409,14 +417,14 @@ describe('QuickInboundScreen', () => {
 
     await user.click(screen.getByRole('button', { name: '스캔:8802' }));
     await screen.findByText('코튼셔츠');
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
     await screen.findByText(OPERATION_ABANDONED_MESSAGE);
 
     // 새 요청 키를 만드는 동안은 꺼져 있다가 다시 켜진다
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: /입고 등록$/ })).toBeEnabled()
+      expect(screen.getByRole('button', { name: /입고하기$/ })).toBeEnabled()
     );
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
     await screen.findByText('입고 완료');
     const keys = calls
       .filter((c) => c.path === '/inbound/simple')
@@ -432,7 +440,7 @@ describe('QuickInboundScreen', () => {
 
     await user.click(screen.getByRole('button', { name: '스캔:8802' }));
     await screen.findByText('코튼셔츠');
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
 
     await waitFor(() => expect(playInboundSaveFailed).toHaveBeenCalledTimes(1));
     expect(playInboundSaved).not.toHaveBeenCalled();
@@ -497,6 +505,32 @@ describe('QuickInboundScreen', () => {
     );
   });
 
+  it('방금 찍은 상품 줄에 더한 수량을 표시하고 총 수량으로 입고 버튼을 부른다', async () => {
+    const user = userEvent.setup();
+    await renderScreen([]);
+    await screen.findByText('간편입고');
+
+    await user.click(screen.getByRole('button', { name: '스캔:8801' }));
+    await screen.findByText('코튼셔츠');
+    await user.click(screen.getByRole('button', { name: '스캔:7701' }));
+
+    const cart = await screen.findByRole('complementary', {
+      name: '담은 상품',
+    });
+    await waitFor(() =>
+      expect(within(cart).getAllByRole('listitem')).toHaveLength(2)
+    );
+    await waitFor(() =>
+      expect(within(cart).getAllByRole('listitem')[0]).toHaveTextContent(
+        '방금 찍음 +1'
+      )
+    );
+    expect(within(cart).getAllByText(/방금 찍음/)).toHaveLength(1);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '2개 입고하기' })).toBeEnabled()
+    );
+  });
+
   it('등록하면 카트가 적치 대기 목록으로 바뀐다', async () => {
     const user = userEvent.setup();
     const calls: Call[] = [];
@@ -505,7 +539,7 @@ describe('QuickInboundScreen', () => {
 
     await user.click(screen.getByRole('button', { name: '스캔:8802' }));
     await screen.findByText('코튼셔츠');
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
 
     await waitFor(() => {
       const simple = calls.find((c) => c.path === '/inbound/simple');
@@ -526,7 +560,7 @@ describe('QuickInboundScreen', () => {
 
     await user.click(screen.getByRole('button', { name: '스캔:8802' }));
     await screen.findByText('코튼셔츠');
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
 
     await waitFor(() => {
       const simple = calls.find((c) => c.path === '/inbound/simple');
@@ -581,7 +615,7 @@ describe('QuickInboundScreen', () => {
 
     await user.click(screen.getByRole('button', { name: '스캔:8802' }));
     await screen.findByText('코튼셔츠');
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
     await screen.findByText('적치 대기');
 
     // 1차 부분 적치: 20개 중 12개.
@@ -781,7 +815,7 @@ describe('QuickInboundScreen', () => {
       await screen.findByText(/입고 상태를 확인하지 못했어요/)
     ).toBeInTheDocument();
     const recheck = await screen.findByRole('button', {
-      name: '처리 내역 확인',
+      name: '다시 연결',
     });
 
     down.now = false;
@@ -846,6 +880,7 @@ describe('QuickInboundScreen', () => {
       check: new Promise<void>((_, r) => (fail = r)),
     });
     await screen.findByText('적치 대기');
+    await screen.findByText(/입고 상태를 확인하고 있어요/);
     fail(new Error('조회 실패'));
 
     expect(
@@ -862,7 +897,7 @@ describe('QuickInboundScreen', () => {
   it('빈 카트로는 등록할 수 없다', async () => {
     await renderScreen([]);
     expect(
-      await screen.findByRole('button', { name: /입고 등록$/ })
+      await screen.findByRole('button', { name: /입고하기$/ })
     ).toBeDisabled();
   });
 });
@@ -888,7 +923,7 @@ it('상품 검색과 키보드 수량 입력만으로 간편입고하고 재선�
   await userEvent.click(screen.getByRole('button', { name: '코튼셔츠 선택' }));
   expect(await screen.findByLabelText(/입고 수량 직접 입력/)).toHaveValue('10');
   await userEvent.click(screen.getByRole('button', { name: '10개 담기' }));
-  await userEvent.click(screen.getByRole('button', { name: /입고 등록$/ }));
+  await userEvent.click(screen.getByRole('button', { name: /입고하기$/ }));
   await waitFor(() =>
     expect(calls.find((c) => c.path === '/inbound/simple')?.body).toMatchObject(
       { items: [{ skuId: 's1', quantity: 10 }] }
@@ -1019,6 +1054,181 @@ for (const returned of [3, 10]) {
   });
 }
 
+it('일부만 취소한 입고는 남은 수량으로 보이고 이어서 적치하거나 취소한다', async () => {
+  await renderScreen([], { quantity: 10, canceledQty: 3, pendingQty: 7 });
+
+  expect(await screen.findByText('3개 취소함')).toBeInTheDocument();
+  expect(screen.getByText(/1종 7개/)).toBeInTheDocument();
+  expect(screen.getByText('7')).toBeInTheDocument();
+  expect(screen.queryByText('취소됨')).toBeNull();
+  expect(screen.getByRole('button', { name: '적치' })).toBeEnabled();
+  expect(
+    screen.getByRole('button', { name: '코튼셔츠 잘못 입고 · 취소' })
+  ).toBeEnabled();
+});
+
+it('일부 취소하고 나머지를 모두 적치한 입고는 완료다', async () => {
+  await renderScreen([], {
+    quantity: 10,
+    canceledQty: 3,
+    putawayFromOriginQty: 7,
+    pendingQty: 0,
+    canPutaway: false,
+    putawayBlockReason: 'NOTHING_PENDING',
+    canCancel: false,
+    cancelBlockReason: 'ALREADY_PUTAWAY',
+  });
+
+  expect(await screen.findByText('완료')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /잘못 입고 · 취소/ })).toBeNull();
+});
+
+it('취소하고 회송하고 적치해 남은 수량이 없으면 완료다', async () => {
+  await renderScreen([], {
+    quantity: 10,
+    canceledQty: 3,
+    returnedQty: 2,
+    putawayFromOriginQty: 5,
+    pendingQty: 0,
+    canPutaway: false,
+    putawayBlockReason: 'NOTHING_PENDING',
+    canCancel: false,
+    cancelBlockReason: 'ALREADY_PUTAWAY',
+  });
+
+  expect(await screen.findByText('완료')).toBeInTheDocument();
+  expect(screen.queryByText(/잔여/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /잘못 입고 · 취소/ })).toBeNull();
+});
+
+it('다른 창고로 옮겨진 줄은 끝난 것으로 보고 남은 줄은 이어서 한다', async () => {
+  const calls: Call[] = [];
+  await renderScreen(calls, { quantity: 10, pendingQty: 10 }, true, {
+    left: () => {
+      throw new ApiError('x', 403, 'RECEIPT_LINE_WAREHOUSE_MISMATCH');
+    },
+  });
+
+  expect(await screen.findByText('다른 창고로 옮겨졌어요')).toBeInTheDocument();
+  expect(screen.getByText(/1종 4개/)).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: '적치' })).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: /잘못 입고/ })).toHaveLength(1);
+  expect(screen.queryByText(/입고 상태를 확인하지 못했어요/)).toBeNull();
+  await waitFor(() =>
+    expect(calls.map((call) => call.path)).toContain(
+      '/ready-shipments?warehouseId=w-1&receiptLineIds=valid-neighbor'
+    )
+  );
+
+  await userEvent.click(screen.getByRole('button', { name: '적치' }));
+  expect(await screen.findByRole('dialog', { name: '적치' })).toHaveTextContent(
+    '정상 이웃 상품'
+  );
+  expect(calls.every((call) => !call.method || call.method === 'GET')).toBe(
+    true
+  );
+});
+
+it('모두 옮겨진 입고면 새 입고를 시작할 수 있다', async () => {
+  const calls: Call[] = [];
+  await renderScreen(calls, { quantity: 10, pendingQty: 10 }, false, {
+    left: () => {
+      throw new ApiError('x', 403, 'RECEIPT_LINE_WAREHOUSE_MISMATCH');
+    },
+  });
+
+  await screen.findByText('다른 창고로 옮겨졌어요');
+  await userEvent.click(screen.getByRole('button', { name: '새 입고 시작' }));
+
+  expect(await screen.findByText('담은 상품')).toBeInTheDocument();
+  expect(calls.some((call) => call.path === '/inbound/simple')).toBe(false);
+});
+
+it('옮겼다가 이 창고로 되돌아온 줄은 이어서 적치한다', async () => {
+  await renderScreen([], { quantity: 10, pendingQty: 10 }, false, {
+    left: () =>
+      receiptFixture({ receiptId: 'r-2', canceledQty: 3, pendingQty: 7 }),
+  });
+
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '적치' })).toBeEnabled()
+  );
+  expect(screen.getByText('3개 취소함')).toBeInTheDocument();
+  expect(screen.queryByText('다른 창고로 옮겨졌어요')).toBeNull();
+});
+
+it.each([
+  ['연결이 끊김', new NetworkError('offline')],
+  [
+    '조회 권한이 없음',
+    new ApiError('x', 403, 'FORBIDDEN', undefined, undefined, [
+      'inventory.stock.read',
+    ]),
+  ],
+  ['까닭을 모르는 403', new ApiError('x', 403, 'FORBIDDEN')],
+  ['코드 없는 403', new ApiError('x', 403)],
+  ['줄을 찾지 못함', new ApiError('x', 404, 'NOT_FOUND')],
+])('줄을 읽지 못하면 옮겨졌다고 하지 않는다. %s', async (_name, error) => {
+  await renderScreen([], { quantity: 10, pendingQty: 10 }, true, {
+    left: () => {
+      throw error;
+    },
+  });
+
+  expect(
+    await screen.findByText(/입고 상태를 확인하지 못했어요/)
+  ).toBeInTheDocument();
+  expect(screen.queryByText('다른 창고로 옮겨졌어요')).toBeNull();
+  expect(screen.getByRole('button', { name: '새 입고 시작' })).toBeDisabled();
+});
+
+it('조회 권한만 있으면 잘못 입고 · 취소가 보이지 않는다', async () => {
+  await renderScreen([], {}, false, {
+    permissions: { inboundShipmentOperate: false },
+  });
+
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '적치' })).toBeEnabled()
+  );
+  expect(screen.queryByRole('button', { name: /잘못 입고/ })).toBeNull();
+});
+
+it('취소 버튼 이름은 상품명과 옵션명을 함께 읽는다', async () => {
+  await renderScreen([], {
+    groupName: '여름 셔츠',
+    quantity: 10,
+    canceledQty: 0,
+    returnedQty: 0,
+    putawayFromOriginQty: 0,
+    pendingQty: 10,
+    canPutaway: true,
+    putawayBlockReason: null,
+    canCancel: true,
+    cancelBlockReason: null,
+  });
+
+  expect(
+    await screen.findByRole('button', {
+      name: '여름 셔츠 코튼셔츠 잘못 입고 · 취소',
+    })
+  ).toBeInTheDocument();
+});
+
+it('모두 취소한 입고는 취소됨이다', async () => {
+  await renderScreen([], {
+    quantity: 10,
+    canceledQty: 10,
+    pendingQty: 0,
+    canPutaway: false,
+    putawayBlockReason: 'CANCELED',
+    canCancel: false,
+    cancelBlockReason: 'CANCELED',
+  });
+
+  expect(await screen.findByText('취소됨')).toBeInTheDocument();
+  expect(screen.queryByText('10개 취소함')).toBeNull();
+});
+
 it('restores a malformed receipt as visible blocked guidance without a mutation', async () => {
   const calls: Call[] = [];
   await renderScreen(calls, {
@@ -1083,7 +1293,7 @@ it('담은 목록과 적치 대기에 기다리는 주문을 보이고, 다 적�
   expect(
     await screen.findByText('기다리는 주문 2건 · 5개')
   ).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+  await user.click(screen.getByRole('button', { name: /입고하기$/ }));
   await screen.findByText('적치 대기');
   expect(screen.getByText('기다리는 주문 2건 · 5개')).toBeInTheDocument();
 
@@ -1142,9 +1352,7 @@ it('담은 상품은 방금 담은 것이 맨 위에 오고, 등록 버튼에 �
   expect(rows[1]).toHaveTextContent('코튼셔츠');
   // 담은 상품을 기기에 저장한 뒤에 등록 버튼이 켜진다
   await waitFor(() =>
-    expect(
-      screen.getByRole('button', { name: '2종 3개 입고 등록' })
-    ).toBeEnabled()
+    expect(screen.getByRole('button', { name: '3개 입고하기' })).toBeEnabled()
   );
   expect(screen.getByText('담은 상품 2종 · 3개')).toBeInTheDocument();
 });
@@ -1170,4 +1378,27 @@ it('검색한 상품은 카드로 보이고 카드에 미발송 주문 수와 �
     screen.getByRole('button', { name: '코튼셔츠 상품 정보' })
   ).toBeInTheDocument();
   expect(screen.getByText('1개 상품')).toBeInTheDocument();
+});
+
+it('찍은 줄을 지우고 검색으로 다시 담으면 예전 스캔 표시가 남지 않는다', async () => {
+  await renderScreen([]);
+  await screen.findByText('간편입고');
+  await userEvent.click(screen.getByRole('button', { name: '스캔:8802' }));
+  await screen.findByText('방금 찍음 +20');
+  await userEvent.click(screen.getByRole('button', { name: '코튼셔츠 삭제' }));
+  await waitFor(() =>
+    expect(screen.queryByLabelText('코튼셔츠 수량')).not.toBeInTheDocument()
+  );
+  await userEvent.type(
+    await screen.findByLabelText('상품명·코드 검색'),
+    '셔츠{Enter}'
+  );
+  await userEvent.click(
+    await screen.findByRole('button', { name: '코튼셔츠 선택' })
+  );
+  await userEvent.keyboard('{Enter}');
+  await waitFor(() =>
+    expect(screen.getByLabelText('코튼셔츠 수량')).toBeInTheDocument()
+  );
+  expect(screen.queryByText(/방금 찍음/)).not.toBeInTheDocument();
 });

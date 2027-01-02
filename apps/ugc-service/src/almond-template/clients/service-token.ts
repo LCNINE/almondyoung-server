@@ -8,9 +8,13 @@ export const ALMOND_PRINT_SERVICE_SUBJECT = '00000000-0000-4000-8000-000000a1d00
  * `tenant` 는 ugc 가 섬기는 테넌트(`OutboundTenant.tenantId()`) — file-service 가 그 테넌트 버킷에 쓴다. 없으면 싣지 않는다.
  */
 // ponytail: 5분 상한 — 렌더+대기열이 5분을 넘으면 실패한다. 늘려야 하면 file-service 요청마다 발급할 것.
-export function mintServiceToken(secret: string, tenant: string | undefined): string {
+export function mintServiceToken(
+  secret: string,
+  tenant: string | undefined,
+  subject: string = ALMOND_PRINT_SERVICE_SUBJECT,
+): string {
   return sign(
-    { sub: ALMOND_PRINT_SERVICE_SUBJECT, client_id: 'ugc-service', aud: 'file-service', ...(tenant ? { tenant } : {}) },
+    { sub: subject, client_id: 'ugc-service', aud: 'file-service', ...(tenant ? { tenant } : {}) },
     secret,
     { algorithm: 'HS256', expiresIn: '5m' },
   );

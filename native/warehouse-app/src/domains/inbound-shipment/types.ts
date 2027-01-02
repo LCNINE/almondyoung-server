@@ -1,10 +1,6 @@
 /** core `inbound-shipment/dto/receive.dto.ts`·`inbound-shipment-view.dto.ts` 를 그대로 옮긴 것. 날짜는 HTTP 로 ISO 문자열이다. */
 export type ShipmentStatus =
-  | 'draft'
-  | 'expected'
-  | 'receiving'
-  | 'closed'
-  | 'canceled';
+  'draft' | 'expected' | 'receiving' | 'closed' | 'canceled';
 
 export interface BoxCandidate {
   shipmentId: string;

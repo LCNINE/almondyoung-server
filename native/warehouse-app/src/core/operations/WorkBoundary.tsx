@@ -8,13 +8,19 @@ import {
 } from 'react';
 import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { activeTabOf } from '../../station/tabs';
+import { isStationDevice } from '../../app/station';
 import type { PendingWorkPath } from './pendingWork';
 import { useIsAuthenticated, useSession } from '../../app/session-context';
 import { useWorkRuntime } from './OperationContext';
 import { workStatus } from './workStatus';
 import { Button } from '../design/Button';
 import { useWorkReadiness } from './useWorkReadiness';
-import { AreaContext, type WorkNavigator } from './workArea';
+import {
+  AreaContext,
+  isApartFromBox,
+  isShelfChange,
+  type WorkNavigator,
+} from './workArea';
 import { isBoxCheck, shipmentOf, useBoxChecksHosted } from './boxChecks';
 import { BoxChecks } from './BoxCheckList';
 import { useDeviceWorkReport } from './deviceWorkReport';
@@ -41,10 +47,13 @@ export function useWorkAreaBlocked(
   const state = useContext(AreaContext);
   if (state.problem || state.restoring) return true;
   const box = shipmentId ?? (scanAllowance && shipmentOf(scanAllowance.path));
-  const operations = state.operations.filter((op) =>
-    box
-      ? shipmentOf(op.path) === box || (!boxOnly && !shipmentOf(op.path))
-      : !isBoxCheck(op)
+  const operations = state.operations.filter(
+    (op) =>
+      !isShelfChange(op) &&
+      (box
+        ? shipmentOf(op.path) === box ||
+          (!boxOnly && !shipmentOf(op.path) && !isApartFromBox(op))
+        : !isBoxCheck(op))
   );
   if (scanAllowance && operations.length) {
     return !operations.every((op) => {
@@ -80,6 +89,12 @@ export function useWorkAreaBlocked(
           : path.startsWith(`/${kind}/`)
   );
 }
+/** 작업 영역이 기기 기록을 아직 읽는 중이다(오류 아님) — 막힘과 달리 끝나기를 기다려도 된다 */
+export function useWorkAreaRestoring() {
+  const state = useContext(AreaContext);
+  return !state.problem && !!state.restoring;
+}
+
 export function WorkArea({
   kind,
   scanAllowance,
@@ -147,13 +162,27 @@ function ActiveBoundary({
   );
   const [now, setNow] = useState(Date.now());
   const [checking, setChecking] = useState(false);
+  const [retried, setRetried] = useState(false);
   const [navigator, setNavigator] = useState<WorkNavigator | null>(null);
   // 이동을 막은 화면 — 그 화면을 떠나거나 남은 작업이 바뀌면 지운다
   const [goBlockedAt, setGoBlockedAt] = useState<string | null>(null);
+
+  const [holds, setHolds] = useState(0);
+  const holdScreen = useCallback(() => {
+    setHolds((n) => n + 1);
+
+    return () => setHolds((n) => n - 1);
+  }, []);
+
   const { state: readiness, recheck } = useWorkReadiness(runtime, authed);
   const ready = readiness.status === 'ready';
   const scope = ready ? readiness.scope : null;
   const problem = authed && readiness.status === 'failed';
+
+  useEffect(() => {
+    if (!problem && !checking) setRetried(false);
+  }, [problem, checking]);
+
   const denied = readiness.status === 'failed' && readiness.denied;
   const restoring = authed && !ready && !problem;
   const workerName = useCallback(
@@ -190,7 +219,9 @@ function ActiveBoundary({
   const hosted = useBoxChecksHosted();
   const screen = !problem && state.screen;
   const go =
-    screen && navigator && !within(navigator.pathname, screen) ? screen : null;
+    screen && navigator && holds === 0 && !within(navigator.pathname, screen)
+      ? screen
+      : null;
   const goBlocked =
     go !== null && goBlockedAt === `${navigator?.pathname} ${go}`;
   return (
@@ -202,11 +233,14 @@ function ActiveBoundary({
         restoring: authed && restoring,
         recheck,
         registerNavigator: setNavigator,
+        holdScreen,
       }}
     >
       {children}
       {authed && ready && !hosted && (
-        <div className="fixed bottom-4 right-4 z-[80]">
+        <div
+          className={`fixed right-4 z-[80] ${isStationDevice() ? 'bottom-4' : 'bottom-24'}`}
+        >
           <BoxChecks />
         </div>
       )}
@@ -229,6 +263,11 @@ function ActiveBoundary({
                     ? '작업 저장소나 서버 연결을 확인하지 못했어요. 연결을 확인해 주세요.'
                     : state.message}
               </p>
+              {problem && !denied && retried && (
+                <p className="mt-1 text-sm text-red-700">
+                  아직 연결이 안 돼요. 잠시 뒤 다시 눌러 주세요.
+                </p>
+              )}
               {goBlocked && (
                 <p className="mt-1 text-sm text-red-700">
                   {
@@ -265,11 +304,12 @@ function ActiveBoundary({
                       try {
                         await recheck();
                       } finally {
+                        setRetried(true);
                         setChecking(false);
                       }
                     }}
                   >
-                    처리 내역 확인
+                    {problem && !denied ? '다시 연결' : '처리 내역 확인'}
                   </Button>
                   <Button
                     className="ml-2 mt-2"

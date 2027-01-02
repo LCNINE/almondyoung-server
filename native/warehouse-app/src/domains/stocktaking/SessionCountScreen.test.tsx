@@ -13,6 +13,7 @@ import {
   screen,
   waitFor,
   fireEvent,
+  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -186,6 +187,88 @@ describe('SessionCountScreen', () => {
     expect(await screen.findByTestId('progress')).toHaveTextContent('1 / 3');
   });
 
+  it('단계 머리가 선반 찍기에서 상품 세기로 넘어간다', async () => {
+    renderScreen([]);
+    const steps = await screen.findByRole('list', { name: '실사 단계' });
+    expect(
+      within(steps).getByRole('listitem', { current: 'step' })
+    ).toHaveAccessibleName(/선반 찍기/);
+    expect(
+      screen.getByRole('heading', {
+        name: '세기 시작할 선반 바코드를 찍으세요',
+      })
+    ).toBeInTheDocument();
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔:A-01-02' })
+    );
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'A-01-02 선반의 상품을 하나씩 찍으세요',
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(steps).getByRole('listitem', { current: 'step' })
+    ).toHaveAccessibleName(/상품 세기/);
+  });
+
+  it('선반 스캔이 거절되면 선반 찍기 단계에 머물고 다음 선반은 받는다', async () => {
+    const calls: Call[] = [];
+    let first = true;
+    mountScreen((async (opts: Call) => {
+      calls.push(opts);
+      if (opts.path === '/stocktaking/sessions/s-1') return DETAIL;
+      if (opts.path === '/stocktaking/scan-location') {
+        if (first) {
+          first = false;
+          throw new ConflictError('not in session', 'NOT_FOUND');
+        }
+        return SCAN_LOCATION;
+      }
+      return { items: [], total: 0 };
+    }) as ApiClient['request']);
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔:A-01-02' })
+    );
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.path === '/stocktaking/scan-location')
+      ).toHaveLength(1)
+    );
+    const steps = screen.getByRole('list', { name: '실사 단계' });
+    await waitFor(() =>
+      expect(
+        within(steps).getByRole('listitem', { current: 'step' })
+      ).toHaveAccessibleName(/선반 찍기/)
+    );
+    expect(screen.queryByText('코튼셔츠')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '스캔:A-01-02' }));
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'A-01-02 선반의 상품을 하나씩 찍으세요',
+      })
+    ).toBeInTheDocument();
+    expect(
+      calls.filter((c) => c.path === '/stocktaking/scan-location')
+    ).toHaveLength(2);
+  });
+
+  it('세션을 못 불러오면 선반을 찍으라는 안내를 보이지 않는다', async () => {
+    mountScreen((async () => {
+      throw new Error('boom');
+    }) as ApiClient['request']);
+    await screen.findByRole('alert');
+    expect(
+      screen.queryByRole('list', { name: '실사 단계' })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('세기 시작할 선반 바코드를 찍으세요')
+    ).not.toBeInTheDocument();
+  });
+
   it('로케이션 스캔이 그 위치의 라인을 띄운다', async () => {
     const calls: Call[] = [];
     renderScreen(calls);
@@ -209,7 +292,9 @@ describe('SessionCountScreen', () => {
       await screen.findByRole('button', { name: '스캔:A-01-02' })
     );
     expect(await screen.findByTestId('count-line-2')).toHaveTextContent('2');
-    expect(screen.getByTestId('count-line-1')).toHaveTextContent('아직 세지 않음');
+    expect(screen.getByTestId('count-line-1')).toHaveTextContent(
+      '아직 세지 않음'
+    );
   });
 
   it('상품 스캔은 응답의 절대 카운트로 라인을 덮어쓴다', async () => {
@@ -872,7 +957,9 @@ describe('SessionCountScreen 차이 확인 버튼 배치', () => {
 
   it('핸드헬드에서는 폭을 꽉 채운다', async () => {
     renderScreen([]);
-    expect(await screen.findByRole('button', { name: /차이 확인/ })).toHaveClass('w-full');
+    expect(
+      await screen.findByRole('button', { name: /차이 확인/ })
+    ).toHaveClass('w-full');
   });
 
   it('스테이션에서는 오른쪽 정렬한 보통 크기다', async () => {

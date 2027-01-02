@@ -6,11 +6,28 @@ export interface ContactDraft {
   outcome: ContactOutcome | null;
   body: string;
   followUpOn: string;
+  outcomeUnknown?: boolean;
+  sent?: {
+    outcome: ContactOutcome;
+    body: string;
+    followUpOn: string | null;
+  };
+  keepRequestId?: boolean;
+}
+export function contactAttemptKey(draft: ContactDraft): string {
+  return JSON.stringify([
+    draft.requestId,
+    draft.outcome,
+    draft.body,
+    draft.followUpOn,
+  ]);
 }
 /** base 는 고치기 시작할 때 본 메모 */
 export interface MemoDraft {
   text: string;
   base: string;
+  outcomeUnknown?: boolean;
+  sent?: string;
 }
 export interface CsDraft {
   contact: ContactDraft;
@@ -33,3 +50,39 @@ export const emptyCsDraft = (): CsDraft => ({
   contact: emptyContactDraft(),
   memo: null,
 });
+
+/** 보낼 때 본 글이 그대로일 때만 바꾼다. 그 사이 새로 썼으면 `current` 를 그대로 돌려준다. */
+export function withContact(
+  current: CsDraft,
+  contact: ContactDraft,
+  expectedRequestId?: string,
+  expectedAttempt?: string
+): CsDraft {
+  if (expectedRequestId && current.contact.requestId !== expectedRequestId) {
+    return current;
+  }
+  if (
+    expectedAttempt &&
+    contactAttemptKey(current.contact) !== expectedAttempt
+  ) {
+    return current;
+  }
+
+  return { ...current, contact };
+}
+
+export function withMemo(
+  current: CsDraft,
+  memo: MemoDraft | null,
+  expected?: MemoDraft
+): CsDraft {
+  if (
+    expected &&
+    (current.memo?.text !== expected.text ||
+      current.memo.base !== expected.base)
+  ) {
+    return current;
+  }
+
+  return { ...current, memo };
+}

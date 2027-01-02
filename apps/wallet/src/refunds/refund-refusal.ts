@@ -25,6 +25,11 @@ const REFUSALS = {
   PAYMENT_METHOD_NOT_FOUND: { retryable: false, message: '결제수단 정보를 찾을 수 없습니다.' },
   INTENT_NOT_FOUND: { retryable: false, message: '결제 정보를 찾을 수 없습니다.' },
   REFUNDABLE_CHARGE_NOT_FOUND: { retryable: false, message: '환불할 수 있는 결제 내역이 없습니다.' },
+  // 송금액을 결제분마다 나눌 근거가 없다 — 효성 CMS 단독 결제만 송금 환불로 기록한다
+  MANUAL_TRANSFER_COMPOSITE_NOT_SUPPORTED: {
+    retryable: false,
+    message: '여러 결제수단으로 나눠 낸 결제는 송금 환불로 기록할 수 없습니다. 결제관리에서 결제분별로 처리해 주세요.',
+  },
   // 결제사 응답이 끊긴 이전 환불(PROVIDER_EXCEPTION)을 같은 키로 다시 보내 확인했다. 이번 요청은 그 결과를 모른 채 계산됐으니
   // 장부를 다시 맞춘 다음 시도에 맡긴다(#1016 36번 마무리 ①)
   AMBIGUOUS_REFUND_RESOLVED: {

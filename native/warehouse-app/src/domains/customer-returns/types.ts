@@ -15,6 +15,8 @@ export interface ReturnItem {
   barcodes: string[];
   /** 대표 선반(sku_shelf_positions). 정해지지 않았으면 null */
   shelfCode: string | null;
+  /** 옛 core 는 싣지 않는다 */
+  imageFileIds?: string[];
 }
 
 export interface ReturnLine {

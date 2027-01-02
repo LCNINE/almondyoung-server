@@ -9,6 +9,7 @@ const base: CancelPreviewFacts = {
   coreEstimate: null,
   livePrints: 0,
   boxesInWork: 0,
+  uploadedWaybills: null,
 };
 
 describe('cancelEffects', () => {
@@ -83,6 +84,25 @@ describe('cancelEffects', () => {
     expect(effects.some((effect) => effect.text.includes('환불'))).toBe(false);
   });
 
+  it('says so when a sellmate waybill does not tell its contents', () => {
+    const effects = cancelEffects({
+      ...base,
+      uploadedWaybills: { shippedLines: [], unsentLines: [], unknownCount: 2 },
+    });
+    expect(effects[0]).toEqual({
+      text: '셀메이트 송장 2건은 담긴 상품을 알 수 없습니다. 고른 상품이 이미 나갔는지 확인하세요',
+      tone: 'loss',
+    });
+  });
+
+  it('says the selected lines are not on the sellmate waybills', () => {
+    const effects = cancelEffects({
+      ...base,
+      uploadedWaybills: { shippedLines: [], unsentLines: [], unknownCount: 0 },
+    });
+    expect(effects[0]).toEqual({ text: '고른 상품은 셀메이트 송장에 담겨 있지 않습니다', tone: 'neutral' });
+  });
+
   it('orders effects as listed', () => {
     const effects = cancelEffects({
       route: 'command',
@@ -96,12 +116,14 @@ describe('cancelEffects', () => {
       coreEstimate: null,
       livePrints: 3,
       boxesInWork: 2,
+      uploadedWaybills: { shippedLines: [], unsentLines: [], unknownCount: 1 },
     });
     expect(effects.map((e) => e.text)).toEqual([
       '주문 전체를 취소합니다',
       '이미 나간 상품이 있어 남은 것만 취소합니다',
       '아몬드 2개를 취소합니다',
       '호두 1개를 취소합니다',
+      '셀메이트 송장 1건은 담긴 상품을 알 수 없습니다. 고른 상품이 이미 나갔는지 확인하세요',
       '결제한 수단으로 자동 환불됩니다. 따로 계좌이체하지 마세요',
       '이미 돌려준 1,000원은 자동 환불에서 뺍니다',
       '인쇄물 3건을 업체에서 먼저 취소합니다 — 제작에 들어갔으면 취소가 거절됩니다',

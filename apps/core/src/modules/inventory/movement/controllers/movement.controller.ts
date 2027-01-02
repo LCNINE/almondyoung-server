@@ -1,9 +1,15 @@
-import { WarehouseActor, warehouseOperationContext } from '../../core/services/warehouse-operation-contract';
+import {
+  authenticatedWarehouseActor,
+  WarehouseActor,
+  warehouseOperationContext,
+} from '../../core/services/warehouse-operation-contract';
 import { Controller, Post, Body, Get, Param, Query, Headers } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
 import { User, RequirePermission } from '@app/authorization';
 import { MovementService } from '../services/movement.service';
 import { MoveBatchDto } from '../dto/move-batch.dto';
+import { ShelfHistoryQueryDto, ShelfHistoryResponseDto } from '../dto/shelf-history.dto';
+import { ChangeUsualShelfDto, ChangeUsualShelfResponseDto } from '../dto/usual-shelf.dto';
 import {
   MovementJobWithLinesDto,
   MovementHistoryResponseDto,
@@ -37,6 +43,31 @@ export class MovementController {
       ...MovementJobMapper.toWithLinesDto(result.job, result.lines),
       usualShelfSkuIds: result.usualShelfSkuIds ?? [],
     };
+  }
+
+  @RequirePermission('inventory.stock.operate')
+  @Post('usual-shelf')
+  @ApiOperation({ summary: '정해진 선반 변경 — 고른 재고를 새 선반으로 함께 옮긴다' })
+  @ApiResponse({ status: 201, type: ChangeUsualShelfResponseDto })
+  @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
+  @ApiResponse({ status: 409, description: '이미 정해진 선반이거나 다른 창고에 정해진 선반이 있습니다.' })
+  async changeUsualShelf(
+    @Body() dto: ChangeUsualShelfDto,
+    @User() user?: WarehouseActor,
+    @Headers('idempotency-key') headerKey?: string,
+  ): Promise<ChangeUsualShelfResponseDto> {
+    warehouseOperationContext(dto, user, headerKey);
+
+    return this.movementService.changeUsualShelf(dto, authenticatedWarehouseActor(user));
+  }
+
+  @RequirePermission('inventory.stock.read')
+  @Get('shelf-history')
+  @ApiOperation({ summary: '선반 내역 — 정해진 선반 변경과 물건 옮김을 최근 것부터' })
+  @ApiResponse({ status: 200, type: ShelfHistoryResponseDto })
+  @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
+  async shelfHistory(@Query() query: ShelfHistoryQueryDto): Promise<ShelfHistoryResponseDto> {
+    return this.movementService.getShelfHistory(query);
   }
 
   @RequirePermission('inventory.stock.read')

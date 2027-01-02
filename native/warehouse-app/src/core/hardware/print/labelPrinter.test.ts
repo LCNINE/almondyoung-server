@@ -86,7 +86,9 @@ describe('출력 결과 기록(상태바 «프린터»)', () => {
 
   it('보내지 못하면 실패로, 보내면 성공으로 남는다', async () => {
     invokeMock.mockRejectedValueOnce('spooler offline');
-    await expect(printRaw('spooler://P', '^XA^XZ')).rejects.toBeInstanceOf(PrinterError);
+    await expect(printRaw('spooler://P', '^XA^XZ')).rejects.toBeInstanceOf(
+      PrinterError
+    );
     expect(lastPrintFailed()).toBe(true);
     invokeMock.mockResolvedValueOnce(undefined);
     await printRaw('spooler://P', '^XA^XZ');
@@ -95,7 +97,9 @@ describe('출력 결과 기록(상태바 «프린터»)', () => {
 
   it('프린터 설정을 바꾸면 옛 프린터의 실패는 지운다', async () => {
     invokeMock.mockRejectedValueOnce('spooler offline');
-    await expect(printRaw('spooler://P', '^XA^XZ')).rejects.toBeInstanceOf(PrinterError);
+    await expect(printRaw('spooler://P', '^XA^XZ')).rejects.toBeInstanceOf(
+      PrinterError
+    );
     writeLabelPrinter(createMemoryPrefs(), 'XP-DT108B');
     expect(lastPrintFailed()).toBe(false);
   });
@@ -114,7 +118,9 @@ describe('프린터 칸 둘', () => {
 
   it('라벨 칸 실패는 송장 칸 상태를 바꾸지 않는다', async () => {
     invokeMock.mockRejectedValueOnce('offline');
-    await expect(printRawLabel('spooler://L', '^XA^XZ')).rejects.toBeInstanceOf(PrinterError);
+    await expect(printRawLabel('spooler://L', '^XA^XZ')).rejects.toBeInstanceOf(
+      PrinterError
+    );
     expect(lastPrintFailed('label')).toBe(true);
     expect(lastPrintFailed('waybill')).toBe(false);
   });
@@ -168,7 +174,9 @@ describe('인쇄 방식', () => {
 
   it('드라이버 실패도 PrinterError 와 상태바 실패로 남는다', async () => {
     invokeMock.mockRejectedValueOnce('StartPage failed: x');
-    await expect(printRaw('driver://XP', btoa('BM'))).rejects.toBeInstanceOf(PrinterError);
+    await expect(printRaw('driver://XP', btoa('BM'))).rejects.toBeInstanceOf(
+      PrinterError
+    );
     expect(lastPrintFailed()).toBe(true);
   });
 
@@ -176,16 +184,23 @@ describe('인쇄 방식', () => {
     'printer resolution mismatch: printer 300dpi, label 203dpi',
     'printer paper too small: 800x400, label 800x984',
     'bad label image: too short',
-  ])('찍기 전 거절(%s)은 상태바의 프린터 실패로 남기지 않는다', async (detail) => {
-    invokeMock.mockResolvedValueOnce(undefined);
-    await printRaw('driver://XP', btoa('BM'));
-    invokeMock.mockRejectedValueOnce(detail);
-    await expect(printRaw('driver://XP', btoa('BM'))).rejects.toBeInstanceOf(PrinterError);
-    expect(lastPrintFailed()).toBe(false);
-  });
+  ])(
+    '찍기 전 거절(%s)은 상태바의 프린터 실패로 남기지 않는다',
+    async (detail) => {
+      invokeMock.mockResolvedValueOnce(undefined);
+      await printRaw('driver://XP', btoa('BM'));
+      invokeMock.mockRejectedValueOnce(detail);
+      await expect(printRaw('driver://XP', btoa('BM'))).rejects.toBeInstanceOf(
+        PrinterError
+      );
+      expect(lastPrintFailed()).toBe(false);
+    }
+  );
 
   it('그림이 아닌 데이터는 프린터 명령을 부르지 않고 PrinterError', async () => {
-    await expect(printRaw('driver://XP', '^XA^XZ')).rejects.toBeInstanceOf(PrinterError);
+    await expect(printRaw('driver://XP', '^XA^XZ')).rejects.toBeInstanceOf(
+      PrinterError
+    );
     expect(invokeMock).not.toHaveBeenCalled();
   });
 });

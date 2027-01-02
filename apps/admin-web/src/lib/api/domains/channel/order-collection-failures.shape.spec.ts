@@ -1,4 +1,5 @@
 import {
+  toFailureCount,
   QUARANTINE_LIST_LIMIT,
   toFailureDetail,
   toFailureListResult,
@@ -111,5 +112,13 @@ describe('toReplayResult', () => {
   it('모양이 어긋나면 null 을 준다', () => {
     expect(toReplayResult(null)).toBeNull();
     expect(toReplayResult({ success: true })).toBeNull();
+  });
+});
+
+describe('toFailureCount', () => {
+  it('인터셉터가 벗긴 모양과 안 벗긴 모양을 모두 받는다', () => {
+    expect(toFailureCount({ total: 7 })).toBe(7);
+    expect(toFailureCount({ success: true, data: { total: 3 } })).toBe(3);
+    expect(toFailureCount(null)).toBe(0);
   });
 });

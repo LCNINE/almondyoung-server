@@ -183,6 +183,8 @@ export function getServerDenyMessage(
     return batchBlockedToastMessage(parsed);
   }
 
+  if (parsed.code === 'STOCK_HOLD_BLOCKED') return parsed.message;
+
   const known = parsed.code ? CONFLICT_MESSAGES[parsed.code] : undefined;
 
   if (known) return known;

@@ -168,6 +168,10 @@ describeIfDb('SalesOrderAmendmentsService 채널 기록·목록 (DB integration,
       expect(dismissed.items.map((item) => item.id)).toContain(dismissedId);
       expect(pending.items.map((item) => item.id)).not.toContain(dismissedId);
       expect(pending.items.find((item) => item.id === pendingId)?.resyncRequestedAt).toEqual(requestedAt);
+      expect(dismissed.items.find((item) => item.id === dismissedId)).toMatchObject({
+        dismissedAt: expect.any(Date),
+        dismissNote: '채널 쪽 오류',
+      });
     });
   });
 });

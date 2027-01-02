@@ -7,6 +7,10 @@ import {
 import { refetchCart } from '../../helpers';
 import { defaultStoreCartFields } from '../../query-config';
 import { enforcePromotionCap } from '../../../../../workflows/hooks/cart/enforce-promotion-cap';
+import {
+  hasStackedShippingCoupons,
+  shippingCouponStackedError,
+} from '../../../../../workflows/hooks/cart/shipping-discount-stacking';
 
 /**
  * 코어 `POST|DELETE /store/carts/:id/promotions` 자리에 우리 핸들러를 둔다 (#488 A4 / P10-B).
@@ -38,6 +42,21 @@ async function applyPromotions(
       force_refresh_payment_collection: false,
     },
   });
+
+  // 배송비 쿠폰은 한 장만 (#1215). 방금 더한 코드를 도로 떼고 거절한다 — 그대로 두면 결제 뒤 주문 완료가 실패한다.
+  if (action === PromotionActions.ADD && (await hasStackedShippingCoupons(req.scope, cartId))) {
+    await updateCartPromotionsWorkflow(req.scope).run({
+      input: {
+        cart_id: cartId,
+        promo_codes: payload.promo_codes,
+        action: PromotionActions.REMOVE,
+        force_refresh_payment_collection: false,
+      },
+    });
+    await enforcePromotionCap(req.scope, cartId);
+    await refreshPaymentCollectionForCartWorkflow(req.scope).run({ input: { cart_id: cartId } });
+    throw shippingCouponStackedError();
+  }
 
   await enforcePromotionCap(req.scope, cartId);
 

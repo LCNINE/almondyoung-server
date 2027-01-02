@@ -27,4 +27,20 @@ describe('GracefulShutdownService', () => {
 
     expect(disconnect).toHaveBeenCalledTimes(1);
   });
+
+  it('Kafka 를 끊고 나면 종료 대기 타이머를 남기지 않는다', async () => {
+    jest.useFakeTimers();
+
+    try {
+      const kafkaClient = { close: jest.fn(() => Promise.resolve()) };
+      const service = new GracefulShutdownService(kafkaClient as never);
+
+      await service.onApplicationShutdown('SIGTERM');
+
+      expect(kafkaClient.close).toHaveBeenCalledTimes(1);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

@@ -70,7 +70,10 @@ describeIfDb('warehouse demo native runner → Core HTTP → PostgreSQL', () => 
     outbound = assembleOutboundWithDb(dbServiceFor(db));
     const { dbService, command, location, eventStore, idempotency, guard, reservations } = wiring;
     const catalogReader = new SkuCatalogReader(dbService);
-    const catalog = new SkuCatalogService(catalogReader, new SkuCatalogManager(dbService, catalogReader));
+    const catalog = new SkuCatalogService(
+      catalogReader,
+      new SkuCatalogManager(dbService, catalogReader, { recalculateAndPublishForSku: jest.fn() } as never),
+    );
     // 강제출고 권한을 도중에 거둘 수 있게 getter 로 둔다
     const byRole = {
       get worker(): readonly string[] {
@@ -394,13 +397,11 @@ describeIfDb('warehouse demo native runner → Core HTTP → PostgreSQL', () => 
       const saved = await resumed.store.get(key);
       expect(saved).toMatchObject({
         status: outcome === 'success' ? 'confirmed' : 'rejected',
-        attempts: 2,
+        attempts: uncertain.attempts + 1,
         bodyJson: uncertain.bodyJson,
       });
-      expect(sent).toEqual([
-        { key, body: uncertain.bodyJson },
-        { key, body: uncertain.bodyJson },
-      ]);
+      // 앱이 몇 번을 다시 보내든 처음과 같은 키·본문이다
+      expect(sent).toEqual(Array.from({ length: uncertain.attempts + 1 }, () => ({ key, body: uncertain.bodyJson })));
       if (outcome === 'success') {
         expect(await settled).toMatchObject({ value: { status: 'shipped' } });
         await reconcile(resumed, f);

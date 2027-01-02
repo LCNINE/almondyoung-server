@@ -5,10 +5,8 @@ import { sql, type SQL } from 'drizzle-orm';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { salesOrderContacts, type OrderContactOutcome } from '../../customer-service/schema/customer-service.schema';
 import { kstDateOf } from '../../inventory/replenishment/demand/calendar';
-import {
-  orderFulfillmentPhaseSql,
-  type OrderShipmentPhase,
-} from '../../sales-order/line-quantities/order-fulfillment-phase.sql';
+import { type OrderShipmentPhase } from '../../sales-order/line-quantities/order-fulfillment-phase.sql';
+import { relatedOrdersSql, type RelatedOrderRow } from '../../sales-order/related-orders/related-orders.sql';
 
 export type OrderLastContact = {
   outcome: OrderContactOutcome;
@@ -60,13 +58,6 @@ export type OrderCsContext = { boxes: OrderCsBox[]; otherOrders: OrderCsOtherOrd
 const OTHER_ORDERS = 10;
 
 const isoSql = (expr: SQL) => sql`to_char((${expr}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
-
-/** 같은 고객의 근거로 쓸 번호 — 마켓 안심번호(050…)는 다른 사람에게 다시 쓰이고, 010-0000-0000 처럼 채워 넣은 번호는 남과 겹친다 */
-const ownPhoneSql = (expr: SQL) => sql`(
-  CASE WHEN length(regexp_replace(coalesce(${expr}, ''), '\\D', '', 'g')) >= 9
-        AND regexp_replace(${expr}, '\\D', '', 'g') NOT LIKE '050%'
-        AND regexp_replace(${expr}, '\\D', '', 'g') !~ '(\\d)\\1{7}$'
-       THEN regexp_replace(${expr}, '\\D', '', 'g') END)`;
 
 /** 가장 최근 연락 기록에 적힌 «다시 연락할 날»이 오늘(한국)이거나 지났다 */
 export const followUpDueSql = (salesOrderId: SQL, now: Date) => sql`(
@@ -159,28 +150,9 @@ export class OrderCsReader {
       `)) as unknown as { id: string }[];
       if (!order) throw new NotFoundError(`Sales order not found: ${salesOrderId}`);
 
-      const otherRows = (await trx.execute(sql`
-        WITH me AS (
-          SELECT so.id, so.customer_id, so.shipping_address_hash, ${ownPhoneSql(sql`so.customer_phone`)} AS phone
-            FROM ${wmsTables.salesOrders} so WHERE so.id = ${salesOrderId}::uuid
-        ),
-        hit AS (
-          SELECT o.id, o.display_order_no, o.channel_order_id, o.sales_channel, o.order_date, o.total_amount,
-                 coalesce(o.shipping_address_hash = me.shipping_address_hash, false) AS same_address,
-                 coalesce(o.customer_id = me.customer_id, false) AS same_customer
-            FROM ${wmsTables.salesOrders} o CROSS JOIN me
-           WHERE o.id <> me.id
-             AND (o.customer_id = me.customer_id OR ${ownPhoneSql(sql`o.customer_phone`)} = me.phone)
-           ORDER BY o.order_date DESC, o.id DESC
-           LIMIT ${OTHER_ORDERS + 1}
-        )
-        SELECT hit.id, hit.display_order_no, hit.channel_order_id, hit.sales_channel::text AS sales_channel,
-               ${isoSql(sql`hit.order_date`)} AS ordered_at, hit.total_amount, hit.same_address, hit.same_customer,
-               phase.admin_phase
-          FROM hit
-          JOIN (${orderFulfillmentPhaseSql(sql`SELECT id FROM hit`)}) phase ON phase.sales_order_id = hit.id
-         ORDER BY hit.order_date DESC, hit.id DESC
-      `)) as unknown as OtherRow[];
+      const otherRows = (await trx.execute(
+        relatedOrdersSql(salesOrderId, OTHER_ORDERS + 1),
+      )) as unknown as RelatedOrderRow[];
 
       return {
         boxes: boxRows.map((r) => ({
@@ -197,7 +169,7 @@ export class OrderCsReader {
           displayOrderNo: r.display_order_no ?? null,
           channelOrderId: r.channel_order_id,
           salesChannel: r.sales_channel,
-          orderedAt: r.ordered_at,
+          orderedAt: new Date(r.ordered_at).toISOString(),
           totalAmount: r.total_amount,
           phase: r.admin_phase,
           sameAddress: r.same_address,
@@ -231,15 +203,4 @@ type BoxRow = {
   carrier: string | null;
   tracking_no: string | null;
   shipped_at: string | null;
-};
-type OtherRow = {
-  id: string;
-  display_order_no: string | null;
-  channel_order_id: string;
-  sales_channel: string;
-  ordered_at: string;
-  total_amount: number | null;
-  same_address: boolean;
-  same_customer: boolean;
-  admin_phase: OrderShipmentPhase;
 };

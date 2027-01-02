@@ -33,13 +33,22 @@ export type WalletRefundOutcome =
   | { kind: 'no_intent_id' }
   | { kind: 'wallet_unavailable'; errorMessage: string };
 
+export type FulfillmentRefundState = 'not_fully_refunded' | 'pending_refund' | 'fully_refunded' | 'unknown';
+
 /** `GET /v1/payment-intents/:id/refunds`(PR 1) 의 원소 중 core 가 읽는 칸 */
 export interface WalletRefundListItem {
   id: string;
   status: WalletRefundStatus;
   execution: 'AUTO' | 'MANUAL';
   amount: number;
+  createdAt?: string;
 }
+
+/** 전액 환불을 기다리는 쪽이 보는 상태. `not_sent` 는 기다리기 시작한 뒤로 Wallet 에 새 환불이 없다는 뜻이다 */
+export type RefundWaitState = 'completed' | 'pending' | 'failed' | 'not_sent' | 'unknown';
+
+/** 두 서버의 시계 차이. 이만큼은 «뒤에 생긴 환불»로 본다 */
+const CLOCK_SKEW_MS = 60_000;
 
 /** 고객 주문 목록이 wallet 을 기다리며 멈추지 않게 — 넘으면 «모름»(수동 송금은 «아직»으로 보인다) */
 const LIST_TIMEOUT_MS = 2_000;
@@ -61,7 +70,13 @@ function toListItem(value: unknown): WalletRefundListItem | null {
   ) {
     return null;
   }
-  return { id: r.id, status: r.status, execution: r.execution, amount: r.amount };
+  return {
+    id: r.id,
+    status: r.status,
+    execution: r.execution,
+    amount: r.amount,
+    ...(typeof r.createdAt === 'string' ? { createdAt: r.createdAt } : {}),
+  };
 }
 
 /**
@@ -94,16 +109,82 @@ export class WalletRefundClient {
         return null;
       }
       const body: unknown = await response.json();
-      if (!Array.isArray(body)) return null;
+      if (!Array.isArray(body)) {
+        this.logger.warn(`[WalletRefundClient] list refunds ${intentId} returned an invalid body`);
+        return null;
+      }
       // 읽지 못한 원소가 하나라도 있으면 «모름» — 조용히 버리면 PENDING 수동 송금이 사라져 «완료»로 읽힌다
       const items = body.map(toListItem);
-      return items.every((i): i is WalletRefundListItem => i !== null) ? items : null;
+      if (!items.every((i): i is WalletRefundListItem => i !== null)) {
+        this.logger.warn(`[WalletRefundClient] list refunds ${intentId} contains an invalid item`);
+        return null;
+      }
+      return items;
     } catch (err) {
       this.logger.warn(
         `[WalletRefundClient] list refunds ${intentId} failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       return null;
     }
+  }
+
+  /** FO 생성 직전 Wallet 정본 확인. 읽기 실패·모호한 응답은 출고 허용으로 해석하지 않는다. */
+  async fulfillmentRefundState(intentId: string): Promise<FulfillmentRefundState> {
+    const refunds = await this.listRefundsByIntent(intentId);
+    if (!refunds) return 'unknown';
+    if (refunds.length === 0) return 'not_fully_refunded';
+    if (refunds.some((refund) => !Number.isSafeInteger(refund.amount) || refund.amount <= 0)) return 'unknown';
+    if (refunds.some((refund) => refund.status === 'PENDING')) return 'pending_refund';
+    if (refunds.every((refund) => refund.status === 'FAILED')) return 'not_fully_refunded';
+
+    if (!this.baseUrl || !this.apiKey) return 'unknown';
+    try {
+      const response = await fetch(`${this.baseUrl}/v1/payment-intents/${encodeURIComponent(intentId)}`, {
+        headers: { Authorization: `Bearer ${this.apiKey}` },
+        signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
+      });
+      if (!response.ok) {
+        this.logger.warn(`[WalletRefundClient] fulfillment intent read ${intentId} → ${response.status}`);
+        return 'unknown';
+      }
+
+      const body: unknown = await response.json();
+      if (typeof body !== 'object' || body === null) {
+        this.logger.warn(`[WalletRefundClient] fulfillment intent read ${intentId} returned an invalid body`);
+        return 'unknown';
+      }
+      const payableAmount: unknown = Reflect.get(body, 'payableAmount');
+      if (typeof payableAmount !== 'number' || !Number.isSafeInteger(payableAmount) || payableAmount <= 0) {
+        this.logger.warn(`[WalletRefundClient] fulfillment intent read ${intentId} has no valid payableAmount`);
+        return 'unknown';
+      }
+
+      const succeededAmount = refunds
+        .filter((refund) => refund.status === 'SUCCEEDED')
+        .reduce((total, refund) => total + refund.amount, 0);
+      if (!Number.isSafeInteger(succeededAmount)) return 'unknown';
+      return succeededAmount >= payableAmount ? 'fully_refunded' : 'not_fully_refunded';
+    } catch (error) {
+      this.logger.warn(
+        `[WalletRefundClient] fulfillment refund read failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 'unknown';
+    }
+  }
+
+  /** `since` 뒤에 보낸 전액 환불이 어디까지 갔는가. 만든 시각을 모르는 환불은 뒤에 생긴 것으로 본다 */
+  async refundWaitState(intentId: string, since: Date): Promise<RefundWaitState> {
+    const state = await this.fulfillmentRefundState(intentId);
+    if (state === 'fully_refunded') return 'completed';
+    if (state === 'pending_refund') return 'pending';
+    if (state === 'unknown') return 'unknown';
+
+    const refunds = await this.listRefundsByIntent(intentId);
+    if (!refunds) return 'unknown';
+    if (refunds.some((refund) => refund.status === 'PENDING')) return 'pending';
+    const from = since.getTime() - CLOCK_SKEW_MS;
+    const sent = refunds.some((refund) => !refund.createdAt || !(Date.parse(refund.createdAt) < from));
+    return sent ? 'failed' : 'not_sent';
   }
 
   async refundByIntent(

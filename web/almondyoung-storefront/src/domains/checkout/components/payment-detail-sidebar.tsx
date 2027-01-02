@@ -21,9 +21,11 @@ export const PaymentDetailSidebar = ({
     original_item_subtotal,
     shipping,
     membershipDiscount,
+    quantityDiscount,
     totalDiscount,
     finalTotal,
   } = totals
+  const saving = membershipDiscount + quantityDiscount + totalDiscount
 
   const formatAmount = (amount: number) =>
     convertToLocale({
@@ -88,6 +90,17 @@ export const PaymentDetailSidebar = ({
               </PriceRow>
             )}
 
+            {quantityDiscount > 0 && (
+              <PriceRow className="mb-4">
+                <PriceRow.Label size="base" tone="muted">
+                  {t("quantityDiscount")}
+                </PriceRow.Label>
+                <PriceRow.Value size="base" weight="semibold">
+                  {`-${formatAmount(quantityDiscount)}`}
+                </PriceRow.Value>
+              </PriceRow>
+            )}
+
             {totalDiscount > 0 && (
               <PriceRow className="mb-4">
                 <PriceRow.Label size="base" tone="muted">
@@ -107,6 +120,14 @@ export const PaymentDetailSidebar = ({
                 {formatAmount(finalTotal)}
               </PriceRow.Value>
             </PriceRow>
+            {saving > 0 && (
+              <p className="mt-2 text-right text-sm text-gray-900">
+                {t.rich("orderSaved", {
+                  amount: formatAmount(saving),
+                  b: (chunks) => <strong className="font-bold">{chunks}</strong>,
+                })}
+              </p>
+            )}
           </div>
         </div>
       )}

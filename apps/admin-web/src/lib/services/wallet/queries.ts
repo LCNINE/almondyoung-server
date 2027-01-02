@@ -1,6 +1,7 @@
 'use client';
 
 import { walletApi } from '@/lib/api/domains/wallet';
+import { analyticsApi } from '@/lib/api/domains/analytics';
 import { salesOrders } from '@/lib/api/domains/orders';
 import { medusaOrderApi } from '@/lib/api/domains/medusa';
 import type {
@@ -12,6 +13,7 @@ import {
   useQuery,
   useSuspenseQuery,
 } from '@tanstack/react-query';
+import { subtractReflectedRefunds } from './order-refunds';
 import { walletQueryKeys } from './query-keys';
 
 // ── Payment Intents ────────────────────────────────────────────────────────
@@ -81,6 +83,26 @@ export const useRefundRequests = (page?: number, limit?: number, options: { enab
     queryFn: () => walletApi.listRefundRequests(page, limit),
     staleTime: 30 * 1000,
     placeholderData: keepPreviousData,
+  });
+};
+
+// ── 효성 현금영수증 확인 필요 ────────────────────────────────────────────────
+
+export const useCashReceiptAttention = (options: { enabled?: boolean } = {}) => {
+  return useQuery({
+    enabled: options.enabled ?? true,
+    queryKey: walletQueryKeys.cashReceiptAttentionList(),
+    queryFn: () => walletApi.listCashReceiptAttention(),
+    staleTime: 30 * 1000,
+  });
+};
+
+export const useCashReceiptAttentionCount = (options: { enabled?: boolean } = {}) => {
+  return useQuery({
+    enabled: options.enabled ?? true,
+    queryKey: walletQueryKeys.cashReceiptAttentionCount(),
+    queryFn: () => walletApi.countCashReceiptAttention(),
+    staleTime: 30 * 1000,
   });
 };
 
@@ -211,12 +233,22 @@ export const useDailyPayments = (from: string, to: string) => {
   });
 };
 
-/** 상품 주문 환불 — 성장 화면의 목표 달성액 차감용. 실패해도 화면은 «환불 미반영»으로 계속 그린다. */
+/**
+ * 상품 주문 환불 중 순매출에서 아직 빠지지 않은 몫 — 목표 달성액·회사 매출 차감용.
+ * 주문 취소·환불로 이미 빠진 몫은 덜어 낸다. 실패해도 화면은 «환불 미반영»으로 계속 그린다.
+ */
 export const useOrderRefunds = (from: string, to: string, enabled = true) => {
   return useQuery({
     queryKey: walletQueryKeys.orderRefunds(from, to),
-    queryFn: () => walletApi.getOrderRefunds(from, to),
-    staleTime: 5 * 60 * 1000,
+    queryFn: async () => {
+      const [refunds, reflected] = await Promise.all([
+        walletApi.getOrderRefunds(from, to),
+        analyticsApi.getReflectedOrderRefunds(from, to),
+      ]);
+
+      return subtractReflectedRefunds(refunds, reflected.series);
+    },
+    staleTime: 60 * 1000,
     enabled,
     retry: 1,
   });
@@ -246,6 +278,17 @@ export const usePrintStatusByIntent = (intentId: string) => {
     queryKey: [...walletQueryKeys.intentDetail(intentId), 'print-status'],
     queryFn: () => salesOrders.printStatusByIntent(intentId),
     staleTime: 30 * 1000,
+  });
+};
+
+// 전액 환불을 기다리는 주문. 기다리는 동안만 1분마다 다시 읽는다
+export const useRefundWait = (intentId: string) => {
+  return useQuery({
+    queryKey: walletQueryKeys.refundWait(intentId),
+    queryFn: () => salesOrders.refundWait(intentId),
+    staleTime: 30 * 1000,
+    refetchInterval: (query) =>
+      query.state.data && query.state.data.outcome === null ? 60_000 : false,
   });
 };
 

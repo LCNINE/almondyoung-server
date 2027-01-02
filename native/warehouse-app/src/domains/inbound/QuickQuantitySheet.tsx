@@ -1,13 +1,10 @@
 import { useEffect, useId, useRef } from 'react';
 import { Button } from '../../core/design/Button';
 import { NumberPad } from '../../core/design/NumberPad';
+import { useScanBurst } from '../../core/hardware/scan/useScanBurst';
 import { parseQuantity } from '../../core/design/QuantityInput';
 import type { WaitingOrders } from './waitingOrders';
 import { WaitingOrdersNote } from './WaitingOrdersNote';
-
-// 스캐너는 글자를 수 ms 간격으로 몰아 보낸다 — ScanProvider 의 판정 간격과 같다.
-const SCAN_GAP_MS = 50;
-const SCAN_MIN_LENGTH = 3;
 
 /**
  * 간편입고에서 상품을 고르면 뜨는 수량 창. 열리자마자 수량칸에 포커스가 있어 숫자를 치고
@@ -39,7 +36,7 @@ export function QuickQuantitySheet({
 }) {
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const burst = useRef({ at: -Infinity, length: 0, before: value });
+  const beforeScan = useScanBurst(value);
   const quantity = parseQuantity(value, 1);
 
   useEffect(() => {
@@ -58,14 +55,7 @@ export function QuickQuantitySheet({
       aria-label={`${skuName} 입고 수량`}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
-        const at = event.timeStamp;
-        if (event.key.length === 1) {
-          if (at - burst.current.at > SCAN_GAP_MS)
-            burst.current = { at, length: 0, before: value };
-          burst.current.length += 1;
-          burst.current.at = at;
-          return;
-        }
+        const before = beforeScan(event);
 
         if (event.key === 'Escape') {
           event.preventDefault();
@@ -75,12 +65,7 @@ export function QuickQuantitySheet({
 
         if (event.key !== 'Enter') return;
         event.preventDefault();
-        const scanned =
-          burst.current.length >= SCAN_MIN_LENGTH &&
-          at - burst.current.at <= SCAN_GAP_MS;
-        const before = burst.current.before;
-        burst.current = { at: -Infinity, length: 0, before: value };
-        if (scanned) {
+        if (before !== null) {
           onChange(before);
           onScanBlocked();
           return;
@@ -122,7 +107,9 @@ export function QuickQuantitySheet({
             onChange={(e) => onChange(e.target.value)}
           />
           {quantity === null ? (
-            <p className="text-[13px] text-[#9a681c]">1 이상의 정수를 입력해 주세요.</p>
+            <p className="text-[13px] text-[#9a681c]">
+              1 이상의 정수를 입력해 주세요.
+            </p>
           ) : null}
         </div>
 

@@ -9,11 +9,13 @@ import ProductActions from "../../../components/product-actions"
 export default async function ProductActionsWrapper({
   handle,
   region,
+  countryCode,
   customer,
   templates,
 }: {
   handle: string
   region: HttpTypes.StoreRegion
+  countryCode: string
   customer: Customer | null
   templates: AlmondTemplateSummary[] | null
 }) {
@@ -44,7 +46,8 @@ export default async function ProductActionsWrapper({
   const addonChoices = resolveAddonChoices(
     links,
     addonProducts,
-    isMembershipGroup(customer?.groups)
+    isMembershipGroup(customer?.groups),
+    countryCode
   )
 
   return (

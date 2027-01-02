@@ -42,6 +42,8 @@ export interface WorkBoxLine {
 export interface WorkBox {
   shipmentId: string;
   status: string;
+  /** 오래된 Core 응답에는 없다. */
+  shippedAt?: string | null;
   supplierBox: boolean;
   /** 입점사 상자면 그 입점사 이름 */
   supplierName: string | null;

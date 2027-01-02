@@ -12,12 +12,17 @@ import { ApiError } from '../../core/data/httpClient';
 import { errorMessage } from '../../core/data/errorMessage';
 import { Button } from '../../core/design/Button';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
+import { WorkSteps } from '../../station/ui/WorkSteps';
+import { isStationDevice } from '../../app/station';
 import { QuantityInput, parseQuantity } from '../../core/design/QuantityInput';
 import { NumberPad } from '../../core/design/NumberPad';
 import { ConfirmDialog } from '../../core/design/ConfirmDialog';
 import { cn } from '../../core/design/cn';
 import { useScanner } from '../../core/hardware/scan/useScanner';
-import { useLocationSearch } from '../warehouse/useLocationSearch';
+import {
+  hasAllMatches,
+  useLocationSearch,
+} from '../warehouse/useLocationSearch';
 import { WarehousePicker } from '../warehouse/WarehousePicker';
 import { useLocationContents } from './useLocationContents';
 import { useMoveStock, MOVE_REASONS } from './useMoveStock';
@@ -303,7 +308,7 @@ function MovementScreenContent() {
       return;
     }
 
-    if (!destSearch.isFetching) {
+    if (!destSearch.isFetching && hasAllMatches(destSearch.data)) {
       setDestNotice('등록된 도착 로케이션을 선택하세요.');
     }
   }
@@ -342,9 +347,28 @@ function MovementScreenContent() {
     );
   }
 
+  const step = !source ? 0 : !activeItem ? 1 : 2;
+
   return (
     <div className="space-y-[22px] max-[700px]:space-y-[18px]">
       <ScreenHeader title="재고 이동" backTo="/" description={DESCRIPTION} />
+      <WorkSteps
+        label="재고 이동 단계"
+        compact={!isStationDevice()}
+        steps={[
+          { title: '꺼낼 선반', value: source?.code },
+          { title: '옮길 상품', value: activeItem?.skuName },
+          { title: '수량과 받을 선반', value: dest?.code },
+        ]}
+        current={step}
+        instruction={
+          [
+            '꺼낼 선반 바코드를 찍으세요',
+            '옮길 상품을 고르세요',
+            '수량을 맞추고 옮겨 놓은 선반의 바코드를 찍으세요',
+          ][step]
+        }
+      />
       {!supported && (
         <p role="alert" className="text-[13px] text-[#aa4037]">
           앱과 서버 업데이트를 확인한 뒤 다시 시도해 주세요.

@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, lt, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import { channelAdapterSchema, orderCollectionFailures } from '../../schema';
 import { NewOrderCollectionFailure, OrderCollectionFailure, OrderCollectionFailureStatus } from '../../types';
@@ -207,34 +207,28 @@ export class OrderCollectionFailureService {
     return rows[0] ?? null;
   }
 
-  async list(options: {
-    channel?: string;
-    reason?: OrderCollectionFailureReason;
-    status?: OrderCollectionFailureStatus;
-    limit?: number;
-    offset?: number;
-  }): Promise<OrderCollectionFailure[]> {
-    const conditions: SQL[] = [];
-    if (options.channel) {
-      conditions.push(eq(orderCollectionFailures.channel, options.channel));
-    }
-    if (options.reason) {
-      conditions.push(eq(orderCollectionFailures.reason, options.reason));
-    }
-    if (options.status) {
-      conditions.push(eq(orderCollectionFailures.status, options.status));
-    }
-
+  async list(
+    options: OrderCollectionFailureListFilter & { limit?: number; offset?: number },
+  ): Promise<OrderCollectionFailure[]> {
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     const offset = Math.max(options.offset ?? 0, 0);
 
     return await this.db.db
       .select()
       .from(orderCollectionFailures)
-      .where(conditions.length > 0 ? and(...conditions) : sql`true`)
-      .orderBy(desc(orderCollectionFailures.createdAt))
+      .where(listConditions(options))
+      .orderBy(desc(orderCollectionFailures.createdAt), desc(orderCollectionFailures.id))
       .limit(limit)
       .offset(offset);
+  }
+
+  async count(filter: OrderCollectionFailureListFilter): Promise<number> {
+    const [row] = await this.db.db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(orderCollectionFailures)
+      .where(listConditions(filter));
+
+    return row?.total ?? 0;
   }
 
   /**
@@ -345,4 +339,34 @@ export class OrderCollectionFailureService {
 function parseTimestamp(value: string): Date {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+}
+
+export type OrderCollectionFailureListFilter = {
+  channel?: string;
+  reasons?: string[];
+  status?: string;
+  /** KST 달력일 YYYY-MM-DD, 그날 포함 */
+  createdFrom?: string;
+  createdTo?: string;
+  externalOrderId?: string;
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function kstDayStart(day: string): Date {
+  return new Date(`${day}T00:00:00.000+09:00`);
+}
+
+function listConditions(filter: OrderCollectionFailureListFilter): SQL {
+  const conditions: SQL[] = [];
+  if (filter.channel) conditions.push(eq(orderCollectionFailures.channel, filter.channel));
+  if (filter.reasons?.length) conditions.push(inArray(orderCollectionFailures.reason, filter.reasons));
+  if (filter.status) conditions.push(eq(orderCollectionFailures.status, filter.status));
+  if (filter.externalOrderId) conditions.push(eq(orderCollectionFailures.externalOrderId, filter.externalOrderId));
+  if (filter.createdFrom) conditions.push(gte(orderCollectionFailures.createdAt, kstDayStart(filter.createdFrom)));
+  if (filter.createdTo) {
+    conditions.push(lt(orderCollectionFailures.createdAt, new Date(kstDayStart(filter.createdTo).getTime() + DAY_MS)));
+  }
+
+  return conditions.length > 0 ? (and(...conditions) ?? sql`true`) : sql`true`;
 }

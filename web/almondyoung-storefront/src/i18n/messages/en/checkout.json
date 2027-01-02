@@ -196,9 +196,11 @@
     "optionLine": "{value} | {quantity} pcs",
     "shippingFee": "Shipping {amount} KRW",
     "shippingFeeLine": "{name} {amount} KRW",
+    "separateFree": "{group} items ship free.\nThey don’t count toward free shipping on other items.",
     "amountWon": "{amount} KRW",
     "timeSaleBadge": "Time sale",
-    "timeSaleMembershipBadge": "Time sale member deal"
+    "timeSaleMembershipBadge": "Time sale member deal",
+    "quantitySaved": "You saved <b>{amount} KRW</b> with quantity discount"
   },
   "discount": {
     "title": "Discounts / Additional payments",
@@ -207,14 +209,10 @@
     "amountMinusWon": "-{amount} KRW",
     "couponLabel": "Coupon",
     "notApplicable": "Conditions not met",
-    "available": "Available",
-    "availableCount": "Available ({count})",
     "percentDiscount": "{value}% off",
     "amountDiscount": "{amount} KRW off",
     "applying": "Applying coupon...",
     "noCoupons": "No coupons available",
-    "selectPlaceholder": "Select a coupon ({count})",
-    "removeAria": "Remove coupon",
     "membershipDiscount": "Membership discount",
     "couponDiscount": "Coupon discount",
     "directInput": {
@@ -249,10 +247,17 @@
       "couponNotAssigned": "This coupon is only available for customers it was issued to.",
       "couponExpired": "This coupon has expired.",
       "couponNotStarted": "This coupon is not available yet.",
+      "shippingCouponStacked": "Only one shipping discount coupon can be used.",
       "couponRemoveFailed": "Failed to remove the coupon. Please try again later.",
       "claimAndApplyFailed": "Failed to claim the coupon. Please try again later.",
       "claimSuccessApplyFailed": "Coupon claimed, but it could not be applied to the current cart. Check your coupons page to use it."
     },
+    "minOrder": "orders of {amount} KRW or more",
+    "minOrderRemaining": "{amount} KRW to go to reach {minimum} KRW",
+    "noCondition": "No minimum order",
+    "usableCount": "{count} usable",
+    "showAll": "View all coupons ({count})",
+    "selectTitle": "Select a coupon",
     "maxCap": "up to {amount} KRW",
     "quantityDiscount": "Quantity discount"
   },
@@ -265,7 +270,8 @@
     "discount": "Discount",
     "couponEtc": "(Coupons / etc.)",
     "totalAmount": "Order total",
-    "quantityDiscount": "Quantity discount"
+    "quantityDiscount": "Quantity discount",
+    "orderSaved": "You saved <b>{amount}</b> on this order"
   },
   "mobileSummary": {
     "title": "Order summary",
@@ -283,7 +289,9 @@
     "free": "Free",
     "membershipDiscount": "Membership discount",
     "discount": "Discount",
-    "total": "Total payment"
+    "total": "Total payment",
+    "quantityDiscount": "Quantity discount",
+    "orderSaved": "You saved <b>{amount}</b> on this order"
   },
   "process": {
     "shippingFallback": "Shipping",
@@ -297,7 +305,8 @@
       "selectMemo": "Please select a delivery memo.",
       "enterEntrancePw": "Please enter the building entrance code.",
       "noItems": "There are no items to pay for. Go back to the cart and select items.",
-      "paymentInitFailed": "Failed to initialize the payment session.",
+      "paymentInitFailed": "We couldn't start your payment. Please try again in a moment.",
+      "alreadyOrdered": "This order has already been placed. Check your order history for the deposit account and order status.",
       "unknownError": "An unknown error occurred",
       "enterCustomMemo": "Please enter your delivery instructions."
     },
@@ -383,6 +392,9 @@
     "shippingMethodNone": "No shipping method was set. Please return to your cart and try again.",
     "insufficientInventory": "The item ran out of stock during payment, so the payment did not go through.",
     "variantUnavailable": "An item in your cart is no longer sold, so the payment did not go through.",
+    "couponExpired": "The coupon you applied has expired, so the order could not be completed. Please remove it and try again.",
+    "couponInactive": "The coupon you applied is not available right now, so the order could not be completed. Please remove it and try again.",
+    "shippingCouponStacked": "Only one shipping discount coupon can be used. Please keep just one and try again.",
     "stock": {
       "notCharged": "You were not charged and no order was created.",
       "goToCart": "Go to cart",

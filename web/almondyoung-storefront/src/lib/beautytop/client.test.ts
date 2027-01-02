@@ -141,15 +141,13 @@ describe("BeautyTop browser client", () => {
     expect(fetch).toHaveBeenCalledTimes(2)
   })
   it("does not send a proof to an HTTP endpoint", async () => {
-    const fetch = vi
-      .fn()
-      .mockResolvedValueOnce(
-        Response.json({
-          access_token: "synthetic-proof",
-          api_base_url: "http://api.example.test",
-          expires_in: 120,
-        })
-      )
+    const fetch = vi.fn().mockResolvedValueOnce(
+      Response.json({
+        access_token: "synthetic-proof",
+        api_base_url: "http://api.example.test",
+        expires_in: 120,
+      })
+    )
     vi.stubGlobal("fetch", fetch)
     await expect(queryBeautyTop({ resource: "shops" })).rejects.toMatchObject({
       code: "FAILED",
@@ -194,6 +192,34 @@ describe("BeautyTop client", () => {
     expect(request.searchParams.has("sido")).toBe(false)
     expect(request.searchParams.has("gugun")).toBe(false)
     expect(request.searchParams.get("category")).toBe("네일")
+  })
+
+  it("gives up on a request the API never answers", async () => {
+    const timeout = new AbortController()
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal)
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          access_token: "synthetic-proof",
+          api_base_url: "https://api.example.test",
+          expires_in: 120,
+        })
+      )
+      .mockImplementationOnce(
+        (_url: string, init: RequestInit) =>
+          new Promise((_, reject) =>
+            init.signal?.addEventListener("abort", () =>
+              reject(init.signal?.reason)
+            )
+          )
+      )
+    vi.stubGlobal("fetch", fetch)
+    const pending = queryBeautyTop({ resource: "shop", id: 1, kind: "SHOP" })
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    timeout.abort(new DOMException("timed out", "TimeoutError"))
+    await expect(pending).rejects.toThrow("timed out")
+    vi.restoreAllMocks()
   })
 
   it("reuses one token across queries until shortly before it expires", async () => {
@@ -247,5 +273,55 @@ describe("BeautyTop client", () => {
       "/api/beautytop/token",
       "/api/beautytop/token?acknowledged=1",
     ])
+  })
+
+  it("carries Retry-After seconds on 429", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(json(200, proof))
+        .mockResolvedValueOnce(
+          new Response("{}", { status: 429, headers: { "Retry-After": "12" } })
+        )
+    )
+    await expect(queryBeautyTop({ resource: "market" })).rejects.toMatchObject({
+      code: "RATE_LIMITED",
+      retryAfterSeconds: 12,
+    })
+  })
+
+  it("reads an HTTP-date Retry-After rounded up to seconds", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-17T00:00:00.500Z") })
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValueOnce(
+          new Response("{}", {
+            status: 429,
+            headers: { "Retry-After": "Thu, 17 Dec 2026 00:00:07 GMT" },
+          })
+        )
+      )
+      await expect(
+        queryBeautyTop({ resource: "market" })
+      ).rejects.toMatchObject({ code: "RATE_LIMITED", retryAfterSeconds: 7 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("falls back to 5 seconds when 503 has no Retry-After", async () => {
+    vi.useFakeTimers()
+    try {
+      server([], [503, 503, 503, 503])
+      const pending = expect(
+        queryBeautyTop({ resource: "market" })
+      ).rejects.toMatchObject({ code: "UNAVAILABLE", retryAfterSeconds: 5 })
+      await vi.runAllTimersAsync()
+      await pending
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

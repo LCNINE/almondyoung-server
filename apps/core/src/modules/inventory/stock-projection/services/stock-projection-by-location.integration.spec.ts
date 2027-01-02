@@ -2,7 +2,7 @@ import { outboxPublisherFor } from '../../../fulfillment/outbox/__support__/outb
 import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
 import * as postgres from 'postgres';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { sql as dsql } from 'drizzle-orm';
+import { eq, sql as dsql } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
 import { NotFoundError } from '@app/shared';
 import { DbService } from '@app/db';
@@ -104,6 +104,37 @@ describeIfDb('stock projection by-location (DB integration, rollback-only)', () 
     });
   });
 
+  it('재고 기록이 없는 상품도 정해진 선반을 싣고, 이 창고 선반이 아니면 가져온 글자를 싣는다', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku, locA } = await seedEntities(tx);
+      const other = await seedEntities(tx);
+      const read = () => reader.getBySkuAndWarehouse(sku.id, warehouse.id, tx);
+      const setUsual = (primaryLocationId: string) =>
+        tx.update(wmsTables.skus).set({ primaryLocationId }).where(eq(wmsTables.skus.id, sku.id));
+
+      expect(await read()).toEqual({
+        summary: expect.objectContaining({ currentQuantity: 0, availableQuantity: 0 }),
+        details: [],
+        usualShelfId: null,
+        usualShelfCode: null,
+        canRememberUsual: true,
+      });
+
+      await tx.insert(wmsTables.skuShelfPositions).values({ skuId: sku.id, positionCode: 'OLD-1' });
+      expect(await read()).toMatchObject({ usualShelfId: null, usualShelfCode: 'OLD-1', canRememberUsual: true });
+
+      await setUsual(locA.id);
+      expect(await read()).toMatchObject({
+        usualShelfId: locA.id,
+        usualShelfCode: locA.code,
+        canRememberUsual: false,
+      });
+
+      await setUsual(other.locA.id);
+      expect(await read()).toMatchObject({ usualShelfId: null, usualShelfCode: 'OLD-1', canRememberUsual: false });
+    });
+  });
+
   // stock_ledgers.location_id 는 NOT NULL 이자 복합 PK 구성 컬럼이다
   // (apps/core/drizzle/20260518141559_baseline.sql:1205,1209) — locationId: null 행은
   // 애초에 삽입 불가능해 "NULLS LAST" 경로 자체는 실사용 데이터로 재현할 수 없다.
@@ -200,6 +231,39 @@ describeIfDb('getLocationContents (DB integration, rollback-only)', () => {
     });
   });
 
+  it('줄마다 대표 사진부터 사진 id 와 대표 바코드를 싣는다', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku, locA } = await seedEntities(tx);
+      const [bare] = await tx
+        .insert(wmsTables.skus)
+        .values({ name: 'bare', code: `IT-${randomUUID()}`, holderId: sku.holderId })
+        .returning();
+      const primary = randomUUID();
+      const other = randomUUID();
+      const barcode = `88${randomUUID().replace(/\D/g, '').slice(0, 11)}`;
+      await tx.insert(wmsTables.skuImages).values([
+        { skuId: sku.id, uploadId: other, isPrimary: false, sortOrder: 0 },
+        { skuId: sku.id, uploadId: primary, isPrimary: true, sortOrder: 1 },
+      ]);
+      await tx.insert(wmsTables.skuBarcodes).values([
+        { skuId: sku.id, barcode: `${barcode}9`, isPrimary: false },
+        { skuId: sku.id, barcode, isPrimary: true },
+      ]);
+      await tx.insert(wmsTables.stockLedgers).values([
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'ON_HAND', qty: 5 },
+        { skuId: bare.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'ON_HAND', qty: 2 },
+      ]);
+
+      const result = await reader.getLocationContents(locA.id, tx);
+
+      expect(result.items.find((i) => i.skuId === sku.id)).toMatchObject({
+        imageFileIds: [primary, other],
+        barcode,
+      });
+      expect(result.items.find((i) => i.skuId === bare.id)).toMatchObject({ imageFileIds: [], barcode: null });
+    });
+  });
+
   it('ON_HAND 가 아닌 상태(DEFECTIVE)도 필터 없이 함께 반환한다', async () => {
     await inRollbackTx(async (tx) => {
       const { warehouse, sku, locA } = await seedEntities(tx);
@@ -279,6 +343,47 @@ describeIfDb('getReturnZoneGoods (DB integration, rollback-only)', () => {
     });
   });
 
+  it('가져온 상품위치도 등록된 선반이면 평소 선반이고, 등록되지 않은 글자면 비워 두고 기억할 수 있다', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, locA, zone } = await seedReturnZone(tx);
+      const registered = await sku(tx, null);
+      const unknown = await sku(tx, null);
+      await tx.update(wmsTables.locations).set({ code: 'A-01-02' }).where(eq(wmsTables.locations.id, locA.id));
+      await tx.insert(wmsTables.skuShelfPositions).values([
+        { skuId: registered.id, positionCode: 'A-1-2' },
+        { skuId: unknown.id, positionCode: '옛 창고' },
+      ]);
+      await tx.insert(wmsTables.stockLedgers).values(
+        [registered, unknown].map((row) => ({
+          skuId: row.id,
+          warehouseId: warehouse.id,
+          locationId: zone.id,
+          stockState: 'ON_HAND' as const,
+          qty: 1,
+        })),
+      );
+
+      const { items } = await reader.getReturnZoneGoods(warehouse.id, tx);
+
+      expect(items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            skuId: registered.id,
+            usualLocationId: locA.id,
+            usualLocationCode: 'A-01-02',
+            canRememberUsual: false,
+          }),
+          expect.objectContaining({
+            skuId: unknown.id,
+            usualLocationId: null,
+            usualLocationCode: null,
+            canRememberUsual: true,
+          }),
+        ]),
+      );
+    });
+  });
+
   it('다 옮겨 판매 가능 재고가 0 이면 비어 있다', async () => {
     await inRollbackTx(async (tx) => {
       const { warehouse, sku: plain, zone } = await seedReturnZone(tx);
@@ -336,6 +441,181 @@ describeIfDb('getReturnZoneGoods (DB integration, rollback-only)', () => {
     await inRollbackTx(async (tx) => {
       const { warehouse } = await seedEntities(tx);
       await expect(reader.getReturnZoneGoods(warehouse.id, tx)).rejects.toBeInstanceOf(NotFoundError);
+    });
+  });
+});
+
+describeIfDb('getWarehouseShelves (DB integration, rollback-only)', () => {
+  it('창고의 시스템 아닌 선반마다 물리 재고(판매 불가 포함)의 종류 수·합계·상품 이름을 코드 순으로 주고, 빈 선반도 0 으로 준다', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku, locA, locB } = await seedEntities(tx);
+      const [other] = await tx
+        .insert(wmsTables.skus)
+        .values({ name: 'aa-other', code: `IT-${randomUUID()}`, holderId: sku.holderId })
+        .returning();
+      const [system] = await tx
+        .insert(wmsTables.locations)
+        .values({
+          warehouseId: warehouse.id,
+          code: `IT-SYS-${randomUUID().slice(0, 8)}`,
+          locationType: 'zone',
+          isSystem: true,
+          systemRole: 'inbound_default',
+        })
+        .returning();
+      const [defectOnly] = await tx
+        .insert(wmsTables.locations)
+        .values({ warehouseId: warehouse.id, code: `IT-LOC-C-${randomUUID().slice(0, 8)}`, locationType: 'zone' })
+        .returning();
+      const [retiredFull] = await tx
+        .insert(wmsTables.locations)
+        .values({
+          warehouseId: warehouse.id,
+          code: `IT-LOC-D-${randomUUID().slice(0, 8)}`,
+          locationType: 'zone',
+          isActive: false,
+        })
+        .returning();
+      await tx
+        .insert(wmsTables.locations)
+        .values({
+          warehouseId: warehouse.id,
+          code: `IT-LOC-E-${randomUUID().slice(0, 8)}`,
+          locationType: 'zone',
+          isActive: false,
+        })
+        .returning();
+      await tx.insert(wmsTables.stockLedgers).values([
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'ON_HAND', qty: 5 },
+        { skuId: other.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'ON_HAND', qty: 2 },
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'DEFECTIVE', qty: 7 },
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: locB.id, stockState: 'ON_HAND', qty: 0 },
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: system.id, stockState: 'ON_HAND', qty: 9 },
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: defectOnly.id, stockState: 'DEFECTIVE', qty: 3 },
+        { skuId: other.id, warehouseId: warehouse.id, locationId: retiredFull.id, stockState: 'ON_HAND', qty: 4 },
+      ]);
+
+      const result = await reader.getWarehouseShelves(warehouse.id, tx);
+
+      expect(result.warehouseId).toBe(warehouse.id);
+      expect(result.items).toEqual([
+        {
+          locationId: locA.id,
+          locationCode: locA.code,
+          locationName: '입고기본존',
+          isActive: true,
+          skuCount: 2,
+          quantity: 14,
+          skuNames: ['aa-other', 'it-sku'],
+        },
+        {
+          locationId: locB.id,
+          locationCode: locB.code,
+          locationName: null,
+          isActive: true,
+          skuCount: 0,
+          quantity: 0,
+          skuNames: [],
+        },
+        {
+          locationId: defectOnly.id,
+          locationCode: defectOnly.code,
+          locationName: null,
+          isActive: true,
+          skuCount: 1,
+          quantity: 3,
+          skuNames: ['it-sku'],
+        },
+        {
+          locationId: retiredFull.id,
+          locationCode: retiredFull.code,
+          locationName: null,
+          isActive: false,
+          skuCount: 1,
+          quantity: 4,
+          skuNames: ['aa-other'],
+        },
+      ]);
+    });
+  });
+});
+
+describeIfDb('getLocationHistory (DB integration, rollback-only)', () => {
+  it('그 선반에 들어오고 나간 확정 변동을 최근 것부터, 들어옴은 +·나감은 - 로 주고 되돌린 변동은 표시와 함께 남긴다', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku, locA, locB } = await seedEntities(tx);
+      const at = (m: number) => new Date(Date.UTC(2026, 11, 14, 0, m));
+      const [putaway] = await tx
+        .insert(wmsTables.stockEvents)
+        .values({
+          skuId: sku.id,
+          toWarehouseId: warehouse.id,
+          toLocationId: locA.id,
+          toState: 'ON_HAND',
+          transitionType: 'RECEIVE',
+          quantity: 5,
+          occurredAt: at(1),
+        })
+        .returning();
+      await tx.insert(wmsTables.stockEvents).values([
+        {
+          skuId: sku.id,
+          fromWarehouseId: warehouse.id,
+          fromLocationId: locA.id,
+          fromState: 'ON_HAND',
+          toWarehouseId: warehouse.id,
+          toLocationId: locB.id,
+          toState: 'ON_HAND',
+          transitionType: 'MOVE',
+          quantity: 2,
+          occurredAt: at(2),
+        },
+        {
+          skuId: sku.id,
+          fromWarehouseId: warehouse.id,
+          fromLocationId: locB.id,
+          fromState: 'ON_HAND',
+          transitionType: 'SHIP',
+          quantity: 1,
+          occurredAt: at(3),
+        },
+        {
+          skuId: sku.id,
+          fromWarehouseId: warehouse.id,
+          fromLocationId: locA.id,
+          fromState: 'ON_HAND',
+          transitionType: 'ADJUST_DOWN',
+          quantity: 5,
+          occurredAt: at(4),
+          reversalOfEventId: putaway.id,
+        },
+        {
+          skuId: sku.id,
+          toWarehouseId: warehouse.id,
+          toLocationId: locA.id,
+          toState: 'ON_HAND',
+          transitionType: 'RECEIVE',
+          quantity: 9,
+          occurredAt: at(5),
+          eventStatus: 'VOIDED',
+        },
+      ]);
+
+      const result = await reader.getLocationHistory(locA.id, 20, tx);
+
+      expect(result.locationId).toBe(locA.id);
+      expect(result.items.map((i) => [i.transitionType, i.quantity, i.reversal, i.skuName])).toEqual([
+        ['ADJUST_DOWN', -5, true, 'it-sku'],
+        ['MOVE', -2, false, 'it-sku'],
+        ['RECEIVE', 5, false, 'it-sku'],
+      ]);
+      expect(result.items[2].occurredAt.toISOString()).toBe(at(1).toISOString());
+    });
+  });
+
+  it('없는 선반은 NotFoundError 를 던진다', async () => {
+    await inRollbackTx(async (tx) => {
+      await expect(reader.getLocationHistory(randomUUID(), 20, tx)).rejects.toThrow(NotFoundError);
     });
   });
 });

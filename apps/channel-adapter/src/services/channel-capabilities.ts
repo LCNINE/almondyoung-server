@@ -99,9 +99,7 @@ export const CHANNEL_CAPABILITIES: Record<SalesChannel, ChannelCapabilities> = {
     integration: 'api',
     productOwnership: 'theirs',
     productProjection: { kind: 'none' },
-    // 네이버는 `updateOptionStock` 이 구현돼 있으나 배선되지 않았다 — 그래서 `none` 이 아니라
-    // `manual` 이고, 배선하면 `adapter` 로 승격된다.
-    inventory: { kind: 'manual', reason: '네이버 재고 반영은 아직 배선되지 않아 운영자가 직접 처리한다.' },
+    inventory: { kind: 'adapter', adapter: 'naver_smartstore' },
     reservation: { kind: 'none' },
     lineIdentity: 'mapped',
     orderCollection: 'source',
@@ -118,7 +116,7 @@ export const CHANNEL_CAPABILITIES: Record<SalesChannel, ChannelCapabilities> = {
     integration: 'api',
     productOwnership: 'theirs',
     productProjection: { kind: 'none' },
-    inventory: { kind: 'manual', reason: '쿠팡 재고 반영은 미구현이라 운영자가 WING 에서 직접 처리한다.' },
+    inventory: { kind: 'adapter', adapter: 'coupang' },
     reservation: { kind: 'none' },
     lineIdentity: 'mapped',
     orderCollection: 'source',

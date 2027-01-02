@@ -39,7 +39,6 @@ import { ProductBreadcrumb } from "../components/breadcrumb"
 import ProductActions from "../components/product-actions"
 import { ProductInfoAccordion } from "../components/product-detail-info/product-info-accordion"
 import ProductPreviewPrice from "../components/product-preview-price"
-import { ProductShippingNotice } from "../components/product-shipping-notice"
 import { SectionTabPanel } from "../components/section-nav"
 import { ProductSummary } from "../components/product-summary"
 import ProductActionsWrapper from "./product-actions-wrappers/product-actions-wrapper"
@@ -132,7 +131,6 @@ export async function ProductTemplate({
                   hasMembership={isMembershipGroup(customer?.groups)}
                   product={product}
                 />
-                <ProductShippingNotice product={product} />
               </ProductSummary>
               {isCustomOrder && (
                 <CustomOrderNotice
@@ -223,7 +221,7 @@ export async function ProductTemplate({
             </SectionTabsWrapper>
           </main>
 
-          <div className="xl:sticky xl:top-[216px] xl:flex xl:h-[calc(100vh-216px)] xl:w-full xl:max-w-[480px] xl:min-w-[383px] xl:flex-col xl:overflow-hidden">
+          <div className="xl:sticky xl:top-[calc(var(--pdp-header-h)+32px)] xl:flex xl:h-[calc(100vh-var(--pdp-header-h)-32px)] xl:w-full xl:max-w-[480px] xl:min-w-[383px] xl:flex-col xl:overflow-hidden">
             <div className="hidden xl:flex xl:shrink-0 xl:flex-col">
               <ProductSummary
                 brand={(product.metadata?.brand as string) ?? ""}
@@ -251,6 +249,7 @@ export async function ProductTemplate({
               <ProductActionsWrapper
                 handle={product.handle!}
                 region={region}
+                countryCode={countryCode}
                 customer={customer}
                 templates={templates}
               />

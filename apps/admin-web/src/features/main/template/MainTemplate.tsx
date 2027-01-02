@@ -14,7 +14,10 @@ import {
   useKeywordStatistics,
   useZeroHitKeywords,
 } from '@/lib/services/search';
-import { usePendingBankTransfers } from '@/lib/services/wallet';
+import {
+  useCashReceiptAttentionCount,
+  usePendingBankTransfers,
+} from '@/lib/services/wallet';
 import { useRefundRequestCounts } from '@/features/payments/hooks/use-refund-request-counts';
 import { SalesBoard } from '@/features/main/sales/SalesBoard';
 import { RealtimeBoard } from '@/features/main/RealtimeBoard';
@@ -82,6 +85,7 @@ export default function MainTemplate() {
   const orderStats = useOrderStats({ enabled: orderGate.enabled });
   const bankTransfers = usePendingBankTransfers(1, 1, { enabled: paymentGate.enabled });
   const refundRequests = useRefundRequestCounts();
+  const cashReceipts = useCashReceiptAttentionCount({ enabled: paymentGate.enabled });
   const customerReturns = useCustomerReturns({ bucket: 'open', limit: 1 }, { enabled: claimGate.enabled });
   const unansweredQna = useQuestions(
     { status: 'active', page: 1, limit: 1 },
@@ -155,10 +159,10 @@ export default function MainTemplate() {
       count: customerReturns.data?.total,
       second: {
         label: '확인 필요',
-        href: '/cs/return-exchange?bucket=attention',
+        href: '/cs/return-exchange?bucket=attention&period=all',
         count: customerReturns.data?.attentionCount,
       },
-      href: '/cs/return-exchange',
+      href: '/cs/return-exchange?bucket=open&period=all',
       ...chipState(claimGate, customerReturns),
     },
     {
@@ -170,6 +174,15 @@ export default function MainTemplate() {
       isLoading: refundRequests.isLoading,
       isError: refundRequests.isError,
       hiddenReason: refundRequests.hiddenReason,
+    },
+    {
+      id: 'cash-receipts',
+      tone: 'etc',
+      label: '현금영수증',
+      hint: '확인 필요',
+      count: cashReceipts.data?.count,
+      href: '/payments/cash-receipts',
+      ...chipState(paymentGate, cashReceipts),
     },
     {
       id: 'unanswered-qna',

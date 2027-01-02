@@ -60,12 +60,18 @@ describeIfDb('WarehouseManager.remove × 보충 경로 규칙 (DB integration)',
       const to = await seedWarehouseWithZone(trx);
       await seedRouteRule(trx, from.warehouseId, to.warehouseId);
 
-      const error = await buildManager(db, trx)
-        .remove(from.warehouseId, trx)
-        .catch((e: unknown) => e);
+      let error: unknown;
+      try {
+        await buildManager(db, trx).remove(from.warehouseId, trx);
+      } catch (caught) {
+        error = caught;
+      }
 
       expect(error).toBeInstanceOf(ConflictError);
-      expect(error).toMatchObject({ message: expect.stringContaining('재고 보충 규칙 화면') });
+      if (!(error instanceof ConflictError)) {
+        throw error;
+      }
+      expect(error.message).toContain('재고 보충 규칙 화면');
       expect(await countWarehouses(trx, from.warehouseId)).toBe(1);
     });
   });
@@ -150,6 +156,32 @@ describeIfDb('WarehouseManager 시스템 로케이션 (DB integration)', () => {
       await buildManager(db, trx).convergeSystemLocations(trx);
 
       expect(await activeSystemRoles(trx, bare.id)).toEqual(SYSTEM_ROLES);
+    });
+  });
+});
+
+describeIfDb('WarehouseManager 반품 수취 설정 (DB integration)', () => {
+  jest.setTimeout(120_000);
+  const { sql: client, db } = makeDb(DATABASE_URL as string);
+
+  afterAll(async () => {
+    await client.end();
+  });
+
+  it('새 창고는 꺼진 상태이고 국내·반품 창고에서만 켤 수 있다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const manager = buildManager(db, tx);
+      const warehouse = await manager.create({ name: `return-${Date.now()}`, type: 'domestic' }, tx);
+      expect(warehouse.acceptsReturns).toBe(false);
+
+      expect((await manager.update(warehouse.id, { acceptsReturns: true }, tx)).acceptsReturns).toBe(true);
+      await expect(manager.update(warehouse.id, { type: 'overseas' }, tx)).rejects.toBeInstanceOf(ConflictError);
+      expect((await manager.update(warehouse.id, { acceptsReturns: false }, tx)).acceptsReturns).toBe(false);
+      expect((await manager.update(warehouse.id, { type: 'overseas' }, tx)).type).toBe('overseas');
+      await expect(manager.update(warehouse.id, { acceptsReturns: true }, tx)).rejects.toBeInstanceOf(ConflictError);
+      expect((await manager.update(warehouse.id, { type: 'return', acceptsReturns: true }, tx)).acceptsReturns).toBe(
+        true,
+      );
     });
   });
 });

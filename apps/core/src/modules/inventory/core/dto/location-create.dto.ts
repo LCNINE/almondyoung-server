@@ -1,6 +1,19 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsInt, IsBoolean, IsOptional, IsArray, Min, Max, IsNotEmpty, ValidateNested } from 'class-validator';
+import {
+  IsString,
+  IsInt,
+  IsBoolean,
+  IsOptional,
+  IsArray,
+  Min,
+  Max,
+  IsNotEmpty,
+  ValidateNested,
+  Matches,
+} from 'class-validator';
 import { Type } from 'class-transformer';
+
+export const SHELF_CODE_MESSAGE = '선반 번호는 A-01-02처럼 적어 주세요';
 
 export class BinRangeDto {
   @ApiProperty({ description: '시작 빈 번호', example: 1 })
@@ -152,6 +165,20 @@ export class AddCustomBinDto {
   @IsOptional()
   @IsString()
   notes?: string;
+}
+
+export class CreateShelfDto {
+  @ApiProperty({ description: '선반 번호 — 열-랙-칸', example: 'A-01-02' })
+  @Matches(/\S/, { message: SHELF_CODE_MESSAGE })
+  code: string;
+}
+
+export class ShelfDto {
+  @ApiProperty({ description: '로케이션 ID' })
+  id: string;
+
+  @ApiProperty({ description: '로케이션 코드', example: 'A-01-02' })
+  code: string;
 }
 
 export class LocationCreateResultDto {

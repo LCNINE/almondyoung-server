@@ -35,15 +35,21 @@ export interface SkuTotalStockDto {
 }
 
 export interface StockDetailDto {
-  id: string;
-  realQuantity: number;
-  reservedQuantity: number;
-  availableQuantity: number;
-  location: Record<string, any>;
-  expiryDate: string;
+  locationId: string;
+  locationCode: string | null;
+  locationName: string | null;
+  stockState: string;
+  quantity: number;
 }
 
-export interface SkuWarehouseStockDto {
+/** 창고를 정해 읽은 정해진 선반. 이 칸을 모르는 서버면 비어 온다 */
+export interface UsualShelfDto {
+  usualShelfId?: string | null;
+  usualShelfCode?: string | null;
+  canRememberUsual?: boolean;
+}
+
+export interface SkuWarehouseStockDto extends UsualShelfDto {
   summary: {
     skuId: string;
     skuName: string;
@@ -55,7 +61,7 @@ export interface SkuWarehouseStockDto {
     inboundPendingQuantity: number;
     outboundPendingQuantity: number;
     lastUpdated: string;
-  };
+  } | null;
   details: StockDetailDto[];
 }
 
@@ -212,6 +218,7 @@ export interface WarehouseDto {
   location: string;
   /** false 면 이 창고 재고가 storefront 판매가능수량에서 빠진다. */
   isSellable: boolean;
+  acceptsReturns: boolean;
   isActive?: boolean; // 스웨거에 없지만 기존 코드 호환성을 위해 유지
   supportedPickingStrategies?: Array<
     'discrete' | 'aggregate_then_sort' | 'pick_to_tote'
@@ -356,6 +363,7 @@ export interface LocationFiltersDto {
   columnName?: string;
   rackNumber?: number;
   isActive?: boolean;
+  isSystem?: boolean;
   search?: string;
   page?: number;
   limit?: number;
@@ -371,6 +379,11 @@ export interface LocationListResponseDto {
   totalPages: number;
   hasNext: boolean;
   hasPrev: boolean;
+}
+
+export interface ShelfDto {
+  id: string;
+  code: string;
 }
 
 export interface LocationCreateResultDto {
@@ -390,12 +403,20 @@ export type InboundMethod =
 export type InboundWorkLogType = 'INBOUND' | 'PUTAWAY' | 'RETURN' | 'CANCEL';
 export type InboundReceiptStatus = 'posted' | 'draft' | 'cancelled' | 'voided';
 
+/** 보내면 서버가 최근 같은 입고·출고를 찾아 409 로 거절한다. */
+export interface RepeatCheckDto {
+  knownEventIds: string[];
+}
+
 // 요청 DTOs
 export interface SimpleInboundDto {
+  repeatCheck?: RepeatCheckDto;
   warehouseId: string;
   items: Array<{
     skuId: string;
     quantity: number;
+    locationId?: string;
+    rememberAsUsual?: true;
     memo?: string;
   }>;
 }
@@ -408,21 +429,21 @@ export interface IndividualInboundDto {
   memo?: string;
 }
 
-export interface PutawayRequestDto {
-  lineId: string;
-  toLocationId: string;
-  quantity: number;
-}
-
 export interface ReturnInboundDto {
   lineId: string;
   quantity: number;
   reason?: string;
+  /** 창을 열 때 본 창고. 그 사이 다른 창고로 옮겨졌으면 거절된다 */
+  expectedWarehouseId?: string;
 }
 
 export interface CancelInboundDto {
   lineId: string;
   quantity: number;
+  /** 보내면 그 뒤에 누가 고친 기록은 취소하지 않는다 */
+  lastEditId?: string | null;
+  /** 창을 열 때 본 창고. 그 사이 다른 창고로 옮겨졌으면 거절된다 */
+  expectedWarehouseId?: string;
 }
 
 export interface UpdateInboundLineMemoDto {
@@ -438,7 +459,9 @@ export interface VerifyBarcodeRequest {
 export interface InboundReceiptsQuery {
   skuId?: string;
   warehouseId?: string;
+  receiptId?: string;
   method?: InboundMethod;
+  status?: 'posted' | 'voided' | 'all';
   startDate?: string;
   endDate?: string;
   limit?: number;
@@ -446,6 +469,7 @@ export interface InboundReceiptsQuery {
 }
 
 export interface InboundWorkLogsQuery {
+  receiptId?: string;
   warehouseId?: string;
   skuId?: string;
   type?: InboundWorkLogType;
@@ -478,8 +502,55 @@ export interface InboundReceiptLineDto {
   canceledQty: number;
   putawayFromOriginQty: number;
   source: 'direct' | 'purchase_order' | 'inbound_shipment';
+  skuName?: string;
+  groupName?: string | null;
+  canCancel?: boolean;
+  cancelBlockReason?:
+    | 'ALREADY_CANCELED'
+    | 'NOT_TODAY'
+    | 'PUTAWAY_EXISTS'
+    | 'RETURN_EXISTS'
+    | 'INSUFFICIENT_ORIGIN_STOCK'
+    | 'MISSING_ORIGIN_OR_EVENT'
+    | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface InboundReceiptHistoryLineDto extends InboundReceiptLineDto {
+  pendingQty: number;
+  originLocationCode: string | null;
+  isStagingOrigin: boolean;
+}
+
+/** 작업 중이라 재고를 놓지 못하는 주문 */
+export interface StockHolderDto {
+  orderNo: string | null;
+  quantity: number;
+}
+
+/** 입고 줄 하나의 지금 상태. 주문이 잡은 수량을 뺀 한도는 여기에만 있다 */
+export interface InboundLineStateDto {
+  lineId: string;
+  source: InboundReceiptLineDto['source'];
+  quantity: number;
+  putawayFromOriginQty: number;
+  returnedQty: number;
+  canceledQty: number;
+  canCancel: boolean;
+  cancelBlockReason:
+    | 'CANCELED'
+    | 'ALREADY_PUTAWAY'
+    | 'RETURN_EXISTS'
+    | 'NOT_TODAY'
+    | 'NOT_STAGING_ORIGIN'
+    | 'ORIGIN_STOCK_INCONSISTENT'
+    | 'MISSING_ORIGIN_OR_EVENT'
+    | 'NOTHING_PENDING'
+    | null;
+  cancelableQty: number;
+  returnableQty: number;
+  cancelReservations?: { heldBy: StockHolderDto[] } | null;
 }
 
 export interface InboundReceiptDto {
@@ -505,7 +576,8 @@ export interface SimpleInboundResponseDto extends InboundReceiptDto {
 
 export interface InboundReceiptHistoryDto extends InboundReceiptDto {
   status: 'posted' | 'voided';
-  lines: InboundReceiptLineDto[];
+  actorId: string | null;
+  lines: InboundReceiptHistoryLineDto[];
 }
 
 export interface InboundReceiptsResponse {
@@ -516,21 +588,52 @@ export interface InboundReceiptsResponse {
 export interface InboundWorkLogDto {
   id: string;
   type: InboundWorkLogType;
-  method: InboundMethod;
-  skuId: string;
-  warehouseId: string;
-  quantity: number;
-  locationId: string | null;
+  timestamp: string;
   receiptId: string | null;
   lineId: string | null;
-  memo: string | null;
-  occurredAt: string;
-  createdAt: string;
+  skuId: string | null;
+  skuName: string | null;
+  warehouseId: string | null;
+  fromLocationId: string | null;
+  fromLocationName: string | null;
+  toLocationId: string | null;
+  toLocationName: string | null;
+  quantity: number | null;
+  method: InboundMethod | null;
+  reason: string | null;
+  eventId: string | null;
+  canceledAt: string | null;
 }
 
 export interface InboundWorkLogsResponse {
   total: number;
   items: InboundWorkLogDto[];
+}
+
+export interface PutawayPendingQuery {
+  warehouseId: string;
+  cursor?: string;
+}
+
+export type PutawayPendingItemDto = {
+  lineId: string;
+  receiptId: string;
+  skuId: string;
+  productName: string;
+  skuName: string;
+  skuCode: string;
+  source: InboundReceiptLineDto['source'];
+  receivedQty: number;
+  pendingQty: number;
+  receivedAt: string;
+  usualLocationCode?: string | null;
+};
+
+export interface PutawayPendingResponse {
+  total: number;
+  truncated: boolean;
+  nextCursor: string | null;
+  items: PutawayPendingItemDto[];
 }
 
 export interface VerifyBarcodeResponseDto {
@@ -666,6 +769,13 @@ export interface AdjustStockDto {
   locationId?: string;
   delta: number; // 변경할 수량(양수=가산, 음수=감산)
   reason: string;
+  expectedQuantity?: number;
+  repeatCheck?: RepeatCheckDto;
+  idempotencyKey?: string;
+}
+
+export interface AdjustStockResponseDto {
+  eventId: string | null;
 }
 
 // core stock_events raw row (GET /inventory/stocks/history)
@@ -700,6 +810,7 @@ export interface StockHistoryDto {
   reversalOfEventId?: string | null;
   voidedByEventId?: string | null;
   reason?: string | null;
+  idempotencyKey?: string | null;
 }
 
 export interface SkuResponseDto {
@@ -778,6 +889,7 @@ export interface UpdateWarehouseDto {
   type?: 'domestic' | 'overseas' | 'bonded' | 'return';
   location?: string;
   isSellable?: boolean;
+  acceptsReturns?: boolean;
   supportedPickingStrategies?: Array<
     'discrete' | 'aggregate_then_sort' | 'pick_to_tote'
   >;
@@ -805,24 +917,80 @@ export type StockQueue =
   | 'unshipped'
   | 'shortage'
   | 'below_safety_stock'
-  | 'out_of_stock';
+  | 'out_of_stock'
+  | 'in_stock'
+  | 'has_safety_stock'
+  | 'negative'
+  | 'no_unshipped';
+
+export type StockSearchBy =
+  | 'all'
+  | 'name'
+  | 'barcode'
+  | 'location'
+  | 'supplier';
+
+export type StockSaleStatus = 'on_sale' | 'not_on_sale';
+
+export type StockSoldOut = 'none' | 'partial' | 'all';
+
+export type StockSort =
+  | 'name_asc'
+  | 'name_desc'
+  | 'registered_asc'
+  | 'registered_desc'
+  | 'supplier_asc'
+  | 'code_asc'
+  | 'code_desc'
+  | 'option_stock_asc'
+  | 'option_stock_desc'
+  | 'product_stock_asc'
+  | 'product_stock_desc'
+  | 'unshipped_asc'
+  | 'unshipped_desc';
+
+export type StockOptionSort =
+  | 'name_asc'
+  | 'name_desc'
+  | 'registered_asc'
+  | 'registered_desc'
+  | 'stock_asc'
+  | 'stock_desc'
+  | 'barcode_asc'
+  | 'barcode_desc';
 
 export interface StockSummaryByGroupQuery {
   warehouseId?: string;
   supplierId?: string;
   search?: string;
+  searchBy?: StockSearchBy;
+  search2?: string;
+  searchBy2?: StockSearchBy;
+  optionSearch?: string;
+  optionSearch2?: string;
   queue?: StockQueue[];
+  saleStatus?: StockSaleStatus;
+  soldOut?: StockSoldOut;
+  registeredFrom?: string;
+  registeredTo?: string;
+  restockFrom?: string;
+  restockTo?: string;
+  sort?: StockSort;
+  optionSort?: StockOptionSort;
   page?: number;
   limit?: number;
 }
 
-export interface StockSummaryGroupSkuDto {
+export interface StockSummaryGroupSkuDto extends UsualShelfDto {
   skuId: string;
   skuName: string;
   skuCode: string;
   warehouseId: string;
   warehouseName: string;
   shelfPosition: string | null;
+  variantIds: string[];
+  stockType: NonNullable<StockQuery['stockType']>;
+  barcodes: string[];
   currentQuantity: number;
   /** 정상 재고 — 부족·가용 계산의 기준 */
   onHandQuantity: number;
@@ -832,6 +1000,11 @@ export interface StockSummaryGroupSkuDto {
   shortageQuantity: number;
   safetyStock: number | null;
   belowSafetyStock: boolean;
+  unitPrice: number | null;
+  unitCost: number | null;
+  incomingDate: string | null;
+  incomingApproximate: boolean;
+  incomingQuantity: number;
 }
 
 export interface StockSummaryGroupDto {
@@ -841,6 +1014,8 @@ export interface StockSummaryGroupDto {
   /** 쇼핑몰 상품 대표 이미지 fileId — resolvePublicFileUrl 로 그린다 */
   imageFileId: string | null;
   masterId: string | null;
+  registeredAt: string;
+  supplierName: string | null;
   skus: StockSummaryGroupSkuDto[];
 }
 
@@ -850,6 +1025,8 @@ export interface StockSummaryCountsDto {
   shortageOptions: number;
   belowSafetyOptions: number;
   emptyOptions: number;
+  totalQuantity: number;
+  totalCostAmount: number | null;
 }
 
 export interface StockSummaryByGroupResponseDto {
@@ -858,6 +1035,15 @@ export interface StockSummaryByGroupResponseDto {
   page: number;
   limit: number;
   summary: StockSummaryCountsDto;
+}
+
+export interface StockSummarySupplierDto {
+  id: string;
+  name: string;
+}
+
+export interface StockSummarySuppliersResponseDto {
+  data: StockSummarySupplierDto[];
 }
 
 export type UnshippedOrderProgress =
@@ -885,12 +1071,6 @@ export interface UnshippedOrdersResponseDto {
   items: UnshippedOrderDto[];
 }
 
-/** 재고 이력·조정 다이얼로그가 쓰는 행 필드 */
-export type StockRowRef = Pick<
-  StockSummaryDto,
-  'skuId' | 'skuName' | 'warehouseId' | 'warehouseName' | 'currentQuantity'
->;
-
 export interface StockSummaryQuery {
   skuId?: string;
   warehouseId?: string;
@@ -902,6 +1082,178 @@ export interface StockSummaryQuery {
     | 'outbound_pending';
   page?: number;
   limit?: number;
+}
+
+export type StockEventType = 'in' | 'out' | 'adjust' | 'move';
+
+export type StockEventSearchBy =
+  | 'all'
+  | 'supplier'
+  | 'product'
+  | 'option'
+  | 'barcode';
+
+export type StockEventNoteStatus = 'none' | 'in_progress' | 'done';
+
+export interface StockEventsQuery {
+  warehouseId?: string;
+  /** 입출고일. 기록 하나를 고르지 않으면 입출고일이나 입력일시가 있어야 한다 */
+  from?: string;
+  to?: string;
+  /** 입력일시 */
+  recordedFrom?: string;
+  recordedTo?: string;
+  type?: StockEventType;
+  searchBy?: StockEventSearchBy;
+  search?: string;
+  supplierId?: string;
+  actorId?: string;
+  noteStatus?: StockEventNoteStatus;
+  /** 기록 하나만 볼 때 */
+  eventId?: string;
+  page: number;
+  limit?: number;
+}
+
+export type StockEventRowDto = {
+  id: string;
+  occurredAt: string;
+  recordedAt: string;
+  type: StockEventType;
+  transitionType: StockTransitionType;
+  skuId: string;
+  skuName: string;
+  groupName: string | null;
+  barcode: string | null;
+  supplierId: string | null;
+  supplierName: string | null;
+  warehouseId: string;
+  warehouseName: string;
+  locationCode: string | null;
+  locationName: string | null;
+  /** 고른 창고 기준. move 는 늘지도 줄지도 않는 이동 */
+  direction: 'in' | 'out' | 'move';
+  /** 취소하고 남은 수량. 나간 기록은 음수 */
+  quantity: number;
+  /** 원가 권한이 없으면 키가 없다 */
+  unitCost?: number | null;
+  /** 부호는 수량과 같다. 창고 안 이동이거나 원가를 모르면 null, 원가 권한이 없으면 키가 없다 */
+  amount?: number | null;
+  reason: string | null;
+  actorId: string | null;
+  receiptId: string | null;
+  lineId: string | null;
+  /** 입고가 아니면 null */
+  source: InboundReceiptLineDto['source'] | null;
+  memo: string | null;
+  noteStatus: StockEventNoteStatus;
+  /** 지금 메모나 완료한 메모가 있다 */
+  hasNote: boolean;
+  editable: boolean;
+  /** 고치거나 취소할 때 그대로 돌려보낸다. 그 사이 누가 고쳤으면 409. 옛 서버는 보내지 않는다 */
+  lastEditId?: string | null;
+};
+
+/** 모두 부호 없는 수 */
+export interface StockEventTotalsDto {
+  inQty: number;
+  outQty: number;
+  moveQty: number;
+  /** 원가 권한이 없으면 금액 키가 없다 */
+  inAmount?: number;
+  outAmount?: number;
+}
+
+export interface StockEventsResponseDto {
+  data: StockEventRowDto[];
+  total: number;
+  totals: StockEventTotalsDto;
+}
+
+export type StockEventDetailDto = StockEventRowDto & {
+  lastEditId: string | null;
+  lastEditedAt: string | null;
+  /** 부호 없는 수 */
+  minQuantity: number;
+  /** 부호 없는 수. 제한이 없으면 null */
+  maxQuantity: number | null;
+  /** 못 고치거나 못 지우는 까닭 */
+  quantityLock: string | null;
+  warehouseLock: string | null;
+  deleteLock: string | null;
+  /** 입고가 아니면 null */
+  cancelableQty: number | null;
+  returnableQty: number | null;
+  heldBy: StockHolderDto[];
+  putawayQty: number;
+  returnedQty: number;
+  /** 완료한 작업메모, 최근 것부터 */
+  notes: { memo: string; actorId: string | null; createdAt: string }[];
+};
+
+export interface CancelStockEventRequest {
+  eventId: string;
+  /** 고르거나 연 때의 값. 고친 적이 없으면 null, 목록에 없던 값이면 보내지 않는다 */
+  lastEditId?: string | null;
+}
+
+/** 안 보낸 값은 바뀌지 않는다 */
+export interface UpdateStockEventRequest {
+  eventId: string;
+  lastEditId: string | null;
+  /** 뺀 기록도 부호 없이 적는다 */
+  quantity?: number;
+  warehouseId?: string;
+  supplierId?: string;
+  unitCost?: number;
+  /** 빈 글자를 보내면 지운다 */
+  memo?: string;
+  noteStatus?: StockEventNoteStatus;
+  /** 화면에서 본 값. 그 사이 바뀐 작업메모를 덮거나 완료하지 않게 한다 */
+  seenMemo: string | null;
+  seenNoteStatus: StockEventNoteStatus;
+}
+
+export interface StockEventEditsQuery {
+  kind: 'edit' | 'delete';
+  /** 고친 날. 없으면 전체 기간 */
+  from?: string;
+  to?: string;
+  search?: string;
+  page: number;
+  limit?: number;
+}
+
+export interface StockEventEditSideDto {
+  warehouseId: string | null;
+  warehouseName: string | null;
+  supplierId: string | null;
+  supplierName: string | null;
+  quantity: number;
+  /** 고치기 전 창고의 재고. 모르면 null */
+  stockQty: number | null;
+  /** 원가 권한이 없으면 키가 없다 */
+  unitCost?: number | null;
+}
+
+export type StockEventEditRowDto = {
+  id: string;
+  eventId: string;
+  work: string;
+  actorId: string | null;
+  createdAt: string;
+  occurredAt: string;
+  /** 구분에 없는 옛 기록은 null */
+  type: StockEventType | null;
+  groupName: string | null;
+  skuName: string;
+  before: StockEventEditSideDto;
+  after: StockEventEditSideDto;
+};
+
+export interface StockEventEditsResponseDto {
+  data: StockEventEditRowDto[];
+  total: number;
 }
 
 export interface StockHistoryQuery {
@@ -1415,6 +1767,53 @@ export interface PurchaseOrderDto {
     id: string;
     name: string;
   };
+  /** 검수 차이 요약. 차이가 없거나 옛 서버면 null·없음. */
+  discrepancySummary?: PurchaseOrderDiscrepancySummaryDto | null;
+}
+
+export interface PurchaseOrderDiscrepancySummaryDto {
+  inspectionCount: number;
+  discrepancyCount: number;
+  shortQty: number;
+  overQty: number;
+  /** 발주처에 전달 표시가 안 된, 차이 있는 검수 수 */
+  unnotifiedCount: number;
+  lastInspectedAt: string;
+  /** 품목마다 그 품목을 마지막으로 센 검수의 차이. 부족·초과 수량과 건수도 이것으로 셌다 */
+  current: PurchaseOrderCurrentDiscrepancyDto[];
+}
+
+export interface PurchaseOrderCurrentDiscrepancyDto {
+  skuId: string;
+  kind: DiscrepancyKind;
+  reason: InspectionReason;
+  quantity: number;
+}
+
+export type DiscrepancyKind = 'short' | 'over';
+
+export type InspectionReason =
+  | 'not_arrived'
+  | 'later'
+  | 'damaged'
+  | 'extra'
+  | 'wrong_item';
+
+export interface PurchaseOrderInspectionDiscrepancyDto {
+  skuId: string;
+  skuName: string;
+  kind: DiscrepancyKind;
+  reason: InspectionReason;
+  quantity: number;
+}
+
+export interface PurchaseOrderInspectionDto {
+  id: string;
+  inspectedAt: string;
+  inspectedBy: string | null;
+  supplierNotifiedAt: string | null;
+  supplierNotifiedBy: string | null;
+  discrepancies: PurchaseOrderInspectionDiscrepancyDto[];
 }
 
 export interface PurchaseOrderListResponseDto {
@@ -1425,6 +1824,8 @@ export interface PurchaseOrderListResponseDto {
 export interface PurchaseOrderListFilters {
   status?: PurchaseOrderStatus;
   type?: PurchaseOrderType;
+  /** 'true' 면 검수 차이가 있는 발주만 */
+  hasDiscrepancy?: 'true';
   limit?: number;
   offset?: number;
 }
@@ -1496,6 +1897,12 @@ export interface PurchaseOrderReceiptResponseDto {
 
 export interface CancelPurchaseOrderReceiptLineRequest {
   receiptLineId: string;
+  /** 비우면 손대지 않은 줄 전체를 취소한다 */
+  quantity?: number;
+  /** 보내면 그 뒤에 누가 고친 기록은 취소하지 않는다 */
+  lastEditId?: string | null;
+  /** 창을 열 때 본 창고. 그 사이 다른 창고로 옮겨졌으면 거절된다 */
+  expectedWarehouseId?: string;
 }
 
 export interface PurchaseOrderReceiptCancelResponseDto {
@@ -1839,6 +2246,7 @@ export interface MoveBatchLineDto {
   toLocationId: string;
   quantity: number;
   memo?: string;
+  rememberAsUsual?: boolean;
 }
 
 export interface MoveBatchRequestDto {

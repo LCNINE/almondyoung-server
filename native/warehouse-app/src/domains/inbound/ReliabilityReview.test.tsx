@@ -30,7 +30,6 @@ import {
 import type { ApiClient } from '../../core/data/httpClient';
 import type { Session } from '../../core/auth/session';
 import { QuickInboundScreen } from './QuickInboundScreen';
-import { PurchaseOrderReceiveScreen } from './PurchaseOrderReceiveScreen';
 
 const session = {
   bootstrap: async () => {},
@@ -202,11 +201,7 @@ function renderScreen(
         <ScanButton code="8802" />
         {/* 미등록 바코드 — 등록 후 재스캔이 가드를 뚫는지 확인하는 테스트 전용 */}
         <ScanButton code="9999" />
-        {mode === 'quick' ? (
-          <QuickInboundScreen />
-        ) : (
-          <PurchaseOrderReceiveScreen poId="po-1" />
-        )}
+        <QuickInboundScreen />
       </>
     ),
   });
@@ -247,11 +242,11 @@ it('keeps registration blocked after a scan cannot be saved, then recovers that 
     expect(screen.queryByText(/스캔 준비 중이에요/)).not.toBeInTheDocument()
   );
   await waitFor(() =>
-    expect(screen.getByLabelText('바코드 입력')).toBeEnabled()
+    expect(screen.getByLabelText('바코드 직접 넣기')).toBeEnabled()
   );
   await user.click(screen.getByRole('button', { name: '스캔:8801' }));
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: /입고 등록$/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /입고하기$/ })).toBeEnabled()
   );
   diskFull = true;
   await user.click(screen.getByRole('button', { name: '스캔:8801' }));
@@ -259,7 +254,7 @@ it('keeps registration blocked after a scan cannot be saved, then recovers that 
   expect(screen.getByRole('alert')).toHaveTextContent(
     /화면을 유지.*저장 공간.*다시 찍지 마세요/
   );
-  expect(screen.getByRole('button', { name: /입고 등록$/ })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /입고하기$/ })).toBeDisabled();
   expect(screen.getByLabelText('코튼셔츠 수량')).toHaveTextContent('1');
   expect(calls.filter((c) => c.path === '/inbound/simple')).toHaveLength(0);
 
@@ -269,9 +264,9 @@ it('keeps registration blocked after a scan cannot be saved, then recovers that 
     expect(screen.getByLabelText('코튼셔츠 수량')).toHaveTextContent('2')
   );
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: /입고 등록$/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /입고하기$/ })).toBeEnabled()
   );
-  await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+  await user.click(screen.getByRole('button', { name: /입고하기$/ }));
   await waitFor(() =>
     expect(calls.find((c) => c.path === '/inbound/simple')?.body).toMatchObject(
       {
@@ -339,14 +334,14 @@ it('does not register a restored partial cart while saved scans cannot be read',
       'false'
     )
   );
-  expect(screen.getByRole('button', { name: /입고 등록$/ })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /입고하기$/ })).toBeDisabled();
   unavailable = false;
   await user.click(screen.getByRole('button', { name: '다시 확인' }));
   await waitFor(() =>
     expect(screen.getByLabelText('코튼셔츠 수량')).toHaveTextContent('2')
   );
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: /입고 등록$/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /입고하기$/ })).toBeEnabled()
   );
 });
 
@@ -362,7 +357,7 @@ it('restores accepted scan counts after remount without sending inventory again'
     expect(screen.queryByText(/스캔 준비 중이에요/)).not.toBeInTheDocument()
   );
   await waitFor(() =>
-    expect(screen.getByLabelText('바코드 입력')).toBeEnabled()
+    expect(screen.getByLabelText('바코드 직접 넣기')).toBeEnabled()
   );
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '스캔:8801' }));
@@ -378,7 +373,7 @@ it('restores accepted scan counts after remount without sending inventory again'
   expect(calls.filter((c) => c.path === '/inbound/simple')).toHaveLength(0);
 });
 
-for (const mode of ['quick', 'po'] as const) {
+for (const mode of ['quick'] as const) {
   it(`${mode}: restores confirmed partial putaway after crash before its completion callback`, async () => {
     const database = crypto.randomUUID();
     const store = createOperationStore(database);
@@ -516,7 +511,7 @@ it('keeps confirmed inbound cart locked until original key reconciliation comple
   const quantity = await screen.findByLabelText('코튼셔츠 수량');
   expect(quantity).toBeDisabled();
   expect(screen.getByLabelText('코튼셔츠 삭제')).toBeDisabled();
-  expect(screen.getByLabelText('바코드 입력')).toBeDisabled();
+  expect(screen.getByLabelText('바코드 직접 넣기')).toBeDisabled();
   await userEvent.click(screen.getByRole('button', { name: '스캔:8801' }));
   await act(async () => {
     release();
@@ -546,19 +541,19 @@ it('retains consecutive scans after initial receipt reconciliation', async () =>
   });
   const user = userEvent.setup();
   await waitFor(() =>
-    expect(screen.getByLabelText('바코드 입력')).toBeEnabled()
+    expect(screen.getByLabelText('바코드 직접 넣기')).toBeEnabled()
   );
   await user.click(screen.getByRole('button', { name: '스캔:8801' }));
   await waitFor(() =>
     expect(screen.getByLabelText('코튼셔츠 수량')).toHaveTextContent('1')
   );
   await waitFor(() =>
-    expect(screen.getByLabelText('바코드 입력')).toBeEnabled()
+    expect(screen.getByLabelText('바코드 직접 넣기')).toBeEnabled()
   );
   block = true;
   await user.click(screen.getByRole('button', { name: '스캔:8801' }));
   // Once the original receipt was checked, local scans must not reopen that check.
-  expect(screen.getByLabelText('바코드 입력')).toBeEnabled();
+  expect(screen.getByLabelText('바코드 직접 넣기')).toBeEnabled();
   await user.click(screen.getByRole('button', { name: '스캔:8801' }));
   await act(async () => {
     block = false;
@@ -566,7 +561,7 @@ it('retains consecutive scans after initial receipt reconciliation', async () =>
     await gate;
   });
   await waitFor(() =>
-    expect(screen.getByLabelText('바코드 입력')).toBeEnabled()
+    expect(screen.getByLabelText('바코드 직접 넣기')).toBeEnabled()
   );
   await waitFor(() =>
     expect(screen.getByLabelText('코튼셔츠 수량')).toHaveTextContent('3')

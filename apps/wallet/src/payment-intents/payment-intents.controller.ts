@@ -15,9 +15,12 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PaymentIntentsService } from './payment-intents.service';
 import { RefundsService } from '../refunds/refunds.service';
 import {
+  CancelPaymentIntentDto,
   ConfirmPaymentIntentDto,
   CreatePaymentIntentDto,
   PaymentIntentResponseDto,
+  RecordSettledManualRefundDto,
+  RecordSettledManualRefundResponseDto,
   RefundByIntentDto,
   RefundByIntentResponseDto,
   TossApproveDto,
@@ -189,12 +192,16 @@ export class PaymentIntentsController {
   @HttpCode(200)
   @WalletJwtAuth()
   @ApiOperation({ summary: 'Cancel a payment intent' })
-  async cancel(@Param('id') id: string, @Req() req: AuthenticatedRequest): Promise<PaymentIntentResponseDto> {
+  async cancel(
+    @Param('id') id: string,
+    @Body() dto: CancelPaymentIntentDto,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<PaymentIntentResponseDto> {
     if (req.jwtUserId) {
       await this.claimOrVerify(id, req.jwtUserId);
     }
 
-    await this.service.cancel(id);
+    await this.service.cancel(id, req.jwtUserId ? undefined : dto?.orderRejection);
     const updated = await this.service.findByIdOrThrow(id);
     return this.toResponse(updated);
   }
@@ -222,6 +229,20 @@ export class PaymentIntentsController {
     await this.service.findByIdOrThrow(id);
     const refunds = await this.refundsService.createByIntent(id, dto);
     return { intentId: id, refunds: refunds.map((r) => toRefundResponse(r)) };
+  }
+
+  @KeyAuthRoute()
+  @Post(':id/refund/manual-settled')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Record and confirm a refund the operator already transferred (CMS only, API-key)' })
+  async recordSettledManualRefund(
+    @Param('id') id: string,
+    @Body() dto: RecordSettledManualRefundDto,
+  ): Promise<RecordSettledManualRefundResponseDto> {
+    await this.service.findByIdOrThrow(id);
+    const result = await this.refundsService.recordSettledManualRefund(id, dto);
+
+    return { recorded: result.recorded, refunds: result.refunds.map((r) => toRefundResponse(r)) };
   }
 
   @KeyAuthRoute()

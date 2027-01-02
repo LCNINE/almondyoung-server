@@ -90,12 +90,14 @@ describe('product options editing model', () => {
               id: 'val-red',
               displayName: 'Red',
               sortOrder: 1,
+              imageFileId: null,
             },
             {
               clientId: 'existing-val-blue',
               id: 'val-blue',
               displayName: 'Blue',
               sortOrder: 2,
+              imageFileId: null,
             },
           ],
         },
@@ -118,6 +120,7 @@ describe('product options editing model', () => {
                 id: null,
                 displayName: ' Small ',
                 sortOrder: 1,
+                imageFileId: null,
               },
             ],
           },
@@ -142,6 +145,7 @@ describe('product options editing model', () => {
                 id: null,
                 displayName: ' Cotton ',
                 sortOrder: 1,
+                imageFileId: null,
               },
             ],
           },
@@ -239,6 +243,7 @@ describe('product options editing model', () => {
                 id: null,
                 displayName: ' ',
                 sortOrder: 1,
+                imageFileId: null,
               },
             ],
           },
@@ -274,5 +279,97 @@ describe('product options editing model', () => {
         ],
       })
     ).toThrow('옵션 값은 최소 1개 이상 필요합니다.');
+  });
+
+  describe('옵션 값 사진', () => {
+    const withImage = {
+      ...detail,
+      optionGroups: [
+        {
+          ...detail.optionGroups[0],
+          values: [
+            { ...detail.optionGroups[0].values[0], imageUrl: 'file-blue' },
+            detail.optionGroups[0].values[1],
+          ],
+        },
+      ],
+    };
+
+    it('loads existing imageUrl into the form row', () => {
+      const form = toProductOptionsFormValues(withImage);
+      const blue = form.groups[0].values.find(
+        (value) => value.id === 'val-blue'
+      );
+      const red = form.groups[0].values.find((value) => value.id === 'val-red');
+
+      expect(blue?.imageFileId).toBe('file-blue');
+      expect(red?.imageFileId).toBeNull();
+    });
+
+    it('image-only change goes to modifyDisplay with imageUrl', () => {
+      const form = toProductOptionsFormValues(withImage);
+      const red = form.groups[0].values.find((value) => value.id === 'val-red');
+      if (red) red.imageFileId = 'file-red';
+
+      const dto = toProductOptionsUpdateDto(withImage.optionGroups, form);
+
+      expect(dto.optionDiff?.modifyDisplay?.[0].values).toEqual([
+        {
+          optionValueId: 'val-red',
+          displayName: 'Red',
+          sortOrder: 1,
+          imageUrl: 'file-red',
+        },
+      ]);
+    });
+
+    it('removing an image sends imageUrl: null', () => {
+      const form = toProductOptionsFormValues(withImage);
+      const blue = form.groups[0].values.find(
+        (value) => value.id === 'val-blue'
+      );
+      if (blue) blue.imageFileId = null;
+
+      const dto = toProductOptionsUpdateDto(withImage.optionGroups, form);
+
+      expect(dto.optionDiff?.modifyDisplay?.[0].values).toEqual([
+        {
+          optionValueId: 'val-blue',
+          displayName: 'Blue',
+          sortOrder: 2,
+          imageUrl: null,
+        },
+      ]);
+    });
+
+    it('does not resend an unchanged image', () => {
+      const form = toProductOptionsFormValues(withImage);
+
+      expect(
+        toProductOptionsUpdateDto(withImage.optionGroups, form).optionDiff
+      ).toEqual({});
+    });
+
+    it('new value with image carries imageUrl in addValues', () => {
+      const form = toProductOptionsFormValues(withImage);
+      form.groups[0].values.push({
+        clientId: 'new-val-pink',
+        id: null,
+        displayName: 'Pink',
+        sortOrder: 3,
+        imageFileId: 'file-pink',
+      });
+
+      const dto = toProductOptionsUpdateDto(withImage.optionGroups, form);
+
+      expect(dto.optionDiff?.addValues).toEqual([
+        {
+          optionGroupId: 'grp-color',
+          values: [
+            { displayName: 'Pink', sortOrder: 3, imageUrl: 'file-pink' },
+          ],
+        },
+      ]);
+    });
   });
 });

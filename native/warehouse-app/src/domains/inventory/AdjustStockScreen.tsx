@@ -7,9 +7,12 @@ import {
   errorMessage,
   STOCK_ADJUST_PERMISSION_MESSAGE,
 } from '../../core/data/errorMessage';
+import { ApiError } from '../../core/data/httpClient';
 import { isStationDevice } from '../../app/station';
 import { Button } from '../../core/design/Button';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
+import { WorkSteps } from '../../station/ui/WorkSteps';
+import { MANUFACTURE_STEPS } from './ManufactureSelectScreen';
 import { NumberPad } from '../../core/design/NumberPad';
 import { ConfirmDialog } from '../../core/design/ConfirmDialog';
 import { cn } from '../../core/design/cn';
@@ -54,7 +57,10 @@ function AdjustStockScreenContent({
   const [otherReason, setOtherReason] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [autoSelected, setAutoSelected] = useState(false);
-  const [previous, setPrevious] = useState<{ id: string; auto: boolean } | null>(null);
+  const [previous, setPrevious] = useState<{
+    id: string;
+    auto: boolean;
+  } | null>(null);
   const [result, setResult] = useState<{
     productName: string;
     locationCode: string;
@@ -88,7 +94,7 @@ function AdjustStockScreenContent({
     }
   }, [isManufacture, initialLocationId, stock.data, locationId]);
 
-  // 실패 시엔 재시도를 위해 같은 키를 유지하고, 성공 후에만 새로 발급한다.
+  // 결과를 모르면 재시도를 위해 같은 키를 유지하고, 성공했거나 거절이 확정되면 새로 발급한다.
   // findEventIdByIdempotencyKey 가 sku·location·delta 와 무관하게 키만으로
   // 전역 중복제거를 하므로, 같은 마운트에서의 다음 제출이 이전 성공 키를
   // 재사용하면 백엔드가 조용히 no-op 한다 — 화면은 성공을 보여주는데 재고는
@@ -108,7 +114,11 @@ function AdjustStockScreenContent({
   const selected = useMemo(() => {
     if (!locationId) return null;
     const fromStock = rows.find((r) => r.locationId === locationId);
-    if (fromStock) return { id: locationId, code: fromStock.locationName || fromStock.locationCode };
+    if (fromStock)
+      return {
+        id: locationId,
+        code: fromStock.locationName || fromStock.locationCode,
+      };
     const fromSearch = search.data?.items.find((i) => i.id === locationId);
     return fromSearch
       ? { id: fromSearch.id, code: fromSearch.displayName || fromSearch.code }
@@ -215,6 +225,17 @@ function AdjustStockScreenContent({
         <p role="alert" className="text-sm text-[#aa4037]">
           {STOCK_ADJUST_PERMISSION_MESSAGE}
         </p>
+      )}
+
+      {isManufacture && (
+        <WorkSteps
+          label="제조 완료 단계"
+          compact={!station}
+          steps={MANUFACTURE_STEPS}
+          current={1}
+          instruction="몇 개 만들었나요?"
+          hint="등록하면 재고에 바로 더해져요"
+        />
       )}
 
       {detail.data ? (
@@ -330,10 +351,19 @@ function AdjustStockScreenContent({
             delta === 0 && 'border-[#e4e4e7] bg-white text-[#a1a1aa]'
           )}
         >
-          {isManufacture ? (delta > 0 ? `+${delta}` : delta) : counted ? count : currentOnHand}
+          {isManufacture
+            ? delta > 0
+              ? `+${delta}`
+              : delta
+            : counted
+              ? count
+              : currentOnHand}
         </div>
         {!isManufacture && counted && (
-          <p data-testid="adjust-change" className="text-center text-sm text-[#52525b]">
+          <p
+            data-testid="adjust-change"
+            className="text-center text-sm text-[#52525b]"
+          >
             {currentOnHand} → {count} ({delta > 0 ? `+${delta}` : delta})
           </p>
         )}
@@ -345,6 +375,24 @@ function AdjustStockScreenContent({
           }}
           keyboard={!confirming && !adjust.isPending}
         />
+        {isManufacture && (
+          <div className="flex gap-2">
+            {[10, 50].map((step) => (
+              <Button
+                key={step}
+                type="button"
+                disabled={confirming || adjust.isPending || permissionDenied}
+                className="flex-1"
+                onClick={() => {
+                  setCount((prev) => prev + step);
+                  setCounted(true);
+                }}
+              >
+                {`+${step}`}
+              </Button>
+            ))}
+          </div>
+        )}
         <p className="text-xs text-[#71717a]">
           {isManufacture
             ? '늘리기만 할 수 있어요. 줄여야 하면 재고 조회에서 재고 조정을 쓰세요.'
@@ -399,7 +447,11 @@ function AdjustStockScreenContent({
           disabled={!canSubmit || adjust.isPending}
           onClick={() => setConfirming(true)}
         >
-          {isManufacture ? '제조 완료 등록' : '조정하기'}
+          {isManufacture
+            ? delta > 0
+              ? `제조 완료 ${delta}개 등록`
+              : '제조 완료 등록'
+            : '조정하기'}
         </Button>
       </div>
 
@@ -441,8 +493,11 @@ function AdjustStockScreenContent({
               summary: `${submittedResult.productName} ${delta > 0 ? '+' : ''}${delta}개`,
             },
             {
+              onError: (error) => {
+                if (error instanceof ApiError && error.outcome === 'rejected')
+                  setIdempotencyKey(crypto.randomUUID());
+              },
               onSuccess: () => {
-                // 성공했을 때만 회전한다 — 실패 후 재시도는 같은 키를 재사용해야 한다.
                 setIdempotencyKey(crypto.randomUUID());
 
                 if (isManufacture) {

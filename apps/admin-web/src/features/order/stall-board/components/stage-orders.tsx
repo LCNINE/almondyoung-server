@@ -19,6 +19,8 @@ import { CarrierAttentionPanel } from '@/features/order/carrier-tracking/carrier
 import { PendingTransfers } from './pending-transfers';
 import { ShortageCell } from './shortage-cell';
 import { ShortageSplitAction } from './shortage-split-action';
+import { WalletRefundHoldActions } from './wallet-refund-hold-actions';
+import { WalletRefundBulkAction } from './wallet-refund-bulk-action';
 import { Can } from '@/components/auth/can';
 import { tierBadgeText } from '@/features/order/allocation-tier/allocation-tier-copy';
 import {
@@ -74,6 +76,9 @@ const TD = cn(BODY_CELL, 'text-center first:border-l');
 // 예약 줄 조치 칸의 두 버튼을 같은 크기로 맞춘다
 const RESERVE_ACTION = 'h-7 w-[92px] justify-center px-2 text-xs';
 const TD_LEFT = cn(BODY_CELL, 'text-left first:border-l');
+// 표가 화면보다 넓어 가로로 밀려도 조치 칸은 오른쪽에 남는다
+const ACTION_STICKY = 'sticky right-0 z-10 shadow-[-1px_0_0_#cecece]';
+const ACTION_TD = cn(TD, ACTION_STICKY, 'bg-inherit');
 
 /** 아래 목록 — 세부 상태 칩, 갇힘만, 채널, 정렬. 체류 긴 순이 기본(스펙 D7). 주문번호를 누르면 줄 아래에 CS 상세를 편다. */
 export function StageOrders(props: {
@@ -125,23 +130,25 @@ export function StageOrders(props: {
     sort,
   });
   const meta = BOARD_STAGES.find((s) => s.key === props.stage)!;
+  const items = q.data?.pages.flatMap((p) => p.items) ?? [];
   const colWidths = [
     130,
     90,
     190,
     0,
     110,
-    90,
+    items.some((r) => gaveUpBadge(r.gaveUp)) ? 190 : 90,
     ...(isReserve ? [200] : []),
     120,
     90,
-    ...(isCancelRequest || isReserve ? [110] : []),
+    ...(isReserve ? [110] : isCancelRequest ? [130] : []),
   ];
   const columns = colWidths.length;
   const tableMinWidth = colWidths.reduce((sum, w) => sum + w, 0) + 220;
-  const items = q.data?.pages.flatMap((p) => p.items) ?? [];
   const open = props.summary?.open ?? 0;
   const stuckTotal = props.summary?.stuck ?? 0;
+  const walletReviewCount =
+    states.find((entry) => entry.state === 'wallet_review_required')?.open ?? 0;
   const authorName = useOperatorNames(
     items.map((r) => r.cs?.lastContact?.authorId)
   );
@@ -157,16 +164,25 @@ export function StageOrders(props: {
     props.setDraft(r.salesOrderId, (d) => d);
   };
   const detail = opened && (
-    <CsDetail
-      key={opened.salesOrderId}
-      stage={props.stage}
-      item={listed ?? opened}
-      inList={listed !== undefined}
-      now={props.now}
-      draft={props.drafts[opened.salesOrderId] ?? emptyCsDraft()}
-      setDraft={props.setDraft}
-      onClose={() => setOpened(null)}
-    />
+    <>
+      {props.stage === 'fo' && (
+        <WalletRefundHoldActions
+          item={listed ?? opened}
+          inList={listed !== undefined}
+          onRefresh={async () => (await q.refetch()).isSuccess}
+        />
+      )}
+      <CsDetail
+        key={opened.salesOrderId}
+        stage={props.stage}
+        item={listed ?? opened}
+        inList={listed !== undefined}
+        now={props.now}
+        draft={props.drafts[opened.salesOrderId] ?? emptyCsDraft()}
+        setDraft={props.setDraft}
+        onClose={() => setOpened(null)}
+      />
+    </>
   );
 
   return (
@@ -263,6 +279,12 @@ export function StageOrders(props: {
           </div>
         </div>
       </div>
+      {props.stage === 'fo' && (
+        <WalletRefundBulkAction
+          count={walletReviewCount}
+          onRefresh={async () => (await q.refetch()).isSuccess}
+        />
+      )}
       {isCancelRequest && <PendingTransfers now={props.now} />}
       {props.stage === 'track' && !props.hidePanel && (
         <CarrierAttentionPanel now={props.now} />
@@ -315,7 +337,7 @@ export function StageOrders(props: {
                 {isReserve && <th className={TH}>모자람</th>}
                 <th className={TH}>연락</th>
                 <th className={TH}>체류</th>
-                {(isCancelRequest || isReserve) && <th className={TH}>조치</th>}
+                {(isCancelRequest || isReserve) && <th className={cn(TH, ACTION_STICKY)}>조치</th>}
               </tr>
             </thead>
             <tbody>
@@ -383,6 +405,9 @@ export function StageOrders(props: {
                         {badge && (
                           <span className="font-bold text-red-600" title={badge.title}>
                             {badge.text}
+                            <span className="mt-[3px] block font-normal text-[#333]">
+                              {badge.todo}
+                            </span>
                           </span>
                         )}
                       </div>
@@ -400,7 +425,7 @@ export function StageOrders(props: {
                       <td className={TD_LEFT}>
                         {held ? (
                           <span className="text-xs text-muted-foreground">
-                            보류 — 재고를 잡지 않습니다
+                            배정 보류 — 재고를 잡지 않습니다
                           </span>
                         ) : (
                           r.shortage && (
@@ -424,7 +449,7 @@ export function StageOrders(props: {
                       )}
                     </td>
                     {isReserve && (
-                      <td className={cn(TD, 'whitespace-nowrap')}>
+                      <td className={ACTION_TD}>
                         <div className="flex flex-col items-center gap-[3px]">
                           {r.shortage && !held ? <ShortageSplitAction shortage={r.shortage} fulfillmentOrderId={r.fulfillmentOrderId} className={RESERVE_ACTION} /> : null}
                           <TierMenu item={r} stage={props.stage} onPick={setTiering} />
@@ -432,9 +457,10 @@ export function StageOrders(props: {
                       </td>
                     )}
                     {isCancelRequest && (
-                      <td className={cn(TD, 'whitespace-nowrap')}>
+                      <td className={cn(ACTION_TD, 'whitespace-nowrap')}>
                         {r.settlement ? (
                           <SettlementActions
+                            className="flex-col items-stretch"
                             salesOrderId={r.salesOrderId}
                             settlement={r.settlement}
                             walletIntentId={r.walletIntentId}

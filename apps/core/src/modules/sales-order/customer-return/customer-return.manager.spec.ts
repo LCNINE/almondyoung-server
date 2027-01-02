@@ -7,9 +7,9 @@ jest.mock('../common/claim-progress', () => ({ enqueueSalesOrderClaimProgress: j
 
 describe('CustomerReturnManager.recordRequested', () => {
   it.each([
-    { note: '포장이 찢어졌어요', stored: '포장이 찢어졌어요' },
-    { note: undefined, stored: null },
-  ])('메모 $note를 $stored로 저장한다', async ({ note, stored }) => {
+    { note: '포장이 찢어졌어요', stored: '포장이 찢어졌어요', warehouseId: 'wh_1' },
+    { note: undefined, stored: null, warehouseId: null },
+  ])('메모와 반품 목적지 $warehouseId를 접수 때 저장한다', async ({ note, stored, warehouseId }) => {
     const query = {
       from: jest.fn().mockReturnThis(),
       where: jest
@@ -17,7 +17,8 @@ describe('CustomerReturnManager.recordRequested', () => {
         .mockReturnValueOnce({ limit: jest.fn().mockResolvedValue([]) })
         .mockReturnValueOnce({ limit: jest.fn().mockResolvedValue([{ id: 'so_1' }]) })
         .mockResolvedValueOnce([{ id: 'line_1', channelOrderItemId: 'item_1', quantity: 1 }])
-        .mockResolvedValueOnce([{ salesOrderLineId: 'line_1', skuId: 'sku_1', qtyPerUnit: 1 }]),
+        .mockResolvedValueOnce([{ salesOrderLineId: 'line_1', skuId: 'sku_1', qtyPerUnit: 1 }])
+        .mockReturnValueOnce({ limit: jest.fn().mockResolvedValue([{ warehouseId }]) }),
     };
     const write = {
       values: jest.fn().mockReturnThis(),
@@ -47,6 +48,9 @@ describe('CustomerReturnManager.recordRequested', () => {
 
     expect(await manager.recordRequested(fact)).toEqual({ customerReturnId: 'cr_1', created: true });
     expect(trx.insert).toHaveBeenNthCalledWith(1, wmsTables.customerReturns);
-    expect(write.values).toHaveBeenNthCalledWith(1, expect.objectContaining({ note: stored }));
+    expect(write.values).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ note: stored, destinationWarehouseId: warehouseId }),
+    );
   });
 });

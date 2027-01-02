@@ -552,6 +552,12 @@ export interface StockHoldView {
   shipHold: { reason: string | null; at: string | null; until: string } | null;
 }
 
+export interface StockHoldCurrent {
+  shipmentId: string;
+  status: string;
+  orders: Array<{ id: string; holdUntil: string | null }>;
+}
+
 export interface ShipmentLineOrigin {
   salesOrderLineId: string;
   salesOrderId: string;
@@ -1182,6 +1188,8 @@ export interface OutboundPreparationSummary {
   channelCounts?: PreparationChannelCount[];
   // 보이는 상자의 주문일별 장수, 날짜순
   dateCounts?: { date: string; count: number }[];
+  // 검색어를 어디까지 찾았나. order_no: 받는 분을 볼 권한이 없어 주문번호로만
+  keywordScope?: 'full' | 'order_no';
 }
 
 // general: 고객 주문 상자, apart: 추가 발송·교환으로 생긴 상자(별도인쇄건)
@@ -1202,6 +1210,8 @@ export interface OutboundPreparationSearch {
   orderedTo?: string;
   channels?: string[];
   kind?: PreparationKind;
+  // 받는 분 이름 일부 또는 주문번호. 이것만 모든 분류에 걸린다
+  keyword?: string;
 }
 
 // 메뉴 배지용 — 분류는 내역과 같고 상자 목록은 없다

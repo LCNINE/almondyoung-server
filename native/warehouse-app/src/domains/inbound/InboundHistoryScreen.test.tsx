@@ -4,7 +4,13 @@ import {
   receiptFixture,
 } from './__fixtures__/workRuntime';
 import { expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -18,6 +24,7 @@ import {
 import { SessionProvider } from '../../app/session-context';
 import { WarehouseProvider } from '../../app/warehouse-context';
 import type { ApiClient } from '../../core/data/httpClient';
+import type { WorkPermissions } from '../../core/operations/OperationContext';
 import { InboundHistoryScreen } from './InboundHistoryScreen';
 import { StaffNamesClientProvider, SYSTEM_ACTOR_ID } from './staffNames';
 import { ApiError } from '../../core/data/httpClient';
@@ -40,31 +47,37 @@ const noStaffNames: ApiClient = {
 };
 async function mount(
   request: ApiClient['request'],
-  staffNames: ApiClient = noStaffNames
+  staffNames: ApiClient = noStaffNames,
+  permissions?: WorkPermissions
 ) {
-  const runtime = createTestWorkRuntime({
-    request: async (r) => {
-      if (!r.path.startsWith('/inbound/lines/')) return request(r);
-      const id = r.path.split('/')[3];
-      const history = await request<{ items: ReturnType<typeof receipt>[] }>({
-        path: `/inbound/receipts?warehouseId=w&receiptId=${id}&status=all&limit=1&offset=0`,
-      });
-      const item = history.items.find((item) => item.id === id);
-      if (!item) throw new Error('입고내역을 확인해 주세요.');
-      const line = item.lines[0];
-      return receiptFixture({
-        ...line,
-        lineId: id,
-        receiptId: id,
-        warehouseId: 'w',
-        receiptStatus: item.status as 'posted' | 'voided',
-        cancelBlockReason: line.canCancel ? null : 'CANCELED',
-        pendingQty: line.canceledQty ? 0 : line.quantity,
-        canPutaway: !line.canceledQty,
-        putawayBlockReason: line.canceledQty ? 'CANCELED' : null,
-      }) as never;
+  const runtime = createTestWorkRuntime(
+    {
+      request: async (r) => {
+        if (!r.path.startsWith('/inbound/lines/')) return request(r);
+        const id = r.path.split('/')[3];
+        const history = await request<{ items: ReturnType<typeof receipt>[] }>({
+          path: `/inbound/receipts?warehouseId=w&receiptId=${id}&status=all&limit=1&offset=0`,
+        });
+        const item = history.items.find((item) => item.id === id);
+        if (!item) throw new Error('입고내역을 확인해 주세요.');
+        const line = item.lines[0];
+        return receiptFixture({
+          ...line,
+          lineId: id,
+          receiptId: id,
+          warehouseId: 'w',
+          receiptStatus: item.status as 'posted' | 'voided',
+          cancelBlockReason: line.canCancel ? null : 'CANCELED',
+          pendingQty: line.quantity - line.canceledQty,
+          cancelableQty: line.quantity - line.canceledQty,
+          canPutaway: line.canCancel,
+          putawayBlockReason: line.canCancel ? null : 'CANCELED',
+        }) as never;
+      },
     },
-  });
+    undefined,
+    permissions
+  );
   const root = createRootRoute({ component: Outlet });
   const index = createRoute({
     getParentRoute: () => root,
@@ -169,13 +182,13 @@ it('직접/발주 입고 취소는 각 출처 API를 쓰고 취소 이력을 남
   await waitFor(() =>
     expect(
       within(screen.getByRole('dialog')).getByRole('button', {
-        name: '전량 취소',
+        name: '취소하기',
       })
     ).toBeEnabled()
   );
   await userEvent.click(
     within(screen.getByRole('dialog')).getByRole('button', {
-      name: '전량 취소',
+      name: '취소하기',
     })
   );
   await waitFor(() =>
@@ -193,19 +206,19 @@ it('직접/발주 입고 취소는 각 출처 API를 쓰고 취소 이력을 남
   );
   await waitFor(() =>
     expect(screen.getByRole('dialog')).toHaveTextContent(
-      '발주 미입고 수량이 복원'
+      '취소한 수량은 발주에서 미입고로 돌아가요'
     )
   );
   await waitFor(() =>
     expect(
       within(screen.getByRole('dialog')).getByRole('button', {
-        name: '전량 취소',
+        name: '취소하기',
       })
     ).toBeEnabled()
   );
   await userEvent.click(
     within(screen.getByRole('dialog')).getByRole('button', {
-      name: '전량 취소',
+      name: '취소하기',
     })
   );
   await waitFor(() =>
@@ -219,6 +232,21 @@ it('직접/발주 입고 취소는 각 출처 API를 쓰고 취소 이력을 남
     ).not.toBeInTheDocument()
   );
   expect(screen.getAllByText('취소됨').length).toBeGreaterThan(0);
+});
+it('조회 권한만 있으면 입고 취소 대신 권한이 없다고 보인다', async () => {
+  await mount(
+    (async () => ({
+      items: [receipt('d', 'direct')],
+      total: 1,
+      serverTime: new Date().toISOString(),
+    })) as ApiClient['request'],
+    noStaffNames,
+    { inboundShipmentOperate: false }
+  );
+
+  expect(await screen.findByText('직접상품')).toBeInTheDocument();
+  expect(await screen.findByText('취소 권한 없음')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /입고 취소/ })).toBeNull();
 });
 it('조회 오류를 빈 이력으로 표시하지 않는다', async () => {
   await mount((async () => {
@@ -362,12 +390,17 @@ it('on station the header has no back link, on handheld it goes back to the purc
   cleanup();
   await mountShipmentLine();
   await screen.findByText(/11월 2차 배편 · 상자 L7/);
-  expect(screen.getByRole('link', { name: '뒤로' })).toHaveAttribute('href', '/inbound');
+  expect(screen.getByRole('link', { name: '뒤로' })).toHaveAttribute(
+    'href',
+    '/inbound'
+  );
 });
 it('on station the shipment box line links to that box', async () => {
   station.on = true;
   await mountShipmentLine();
-  const link = await screen.findByRole('link', { name: /11월 2차 배편 · 상자 L7/ });
+  const link = await screen.findByRole('link', {
+    name: /11월 2차 배편 · 상자 L7/,
+  });
   expect(link).toHaveAttribute(
     'href',
     '/inbound/boxes?shipmentId=ship-1&boxId=box-1'
@@ -468,38 +501,130 @@ it('입고내역 줄마다 작업자 이름을 한 번의 묶음 조회로 보�
   expect(
     screen.getByRole('listitem', { name: '2026.11.25 11:00 입고내역' })
   ).toHaveTextContent('자동 · 시험창고');
-  expect(staffCalls).toEqual([
-    `/admin/staff/names?ids=${STAFF_A},${STAFF_B}`,
-  ]);
+  expect(staffCalls).toEqual([`/admin/staff/names?ids=${STAFF_A},${STAFF_B}`]);
 });
 
 it.each([
   ['권한 없음', new ApiError('GET → 403', 403, 'FORBIDDEN')],
   ['연결 실패', new Error('network')],
-])('작업자 이름 조회가 %s 이어도 입고내역은 그대로 보이고 이름 자리는 빈 표시다', async (_, failure) => {
-  const items = receiptsBy([STAFF_A, null]);
-  await mount(
-    (async () => ({
-      items,
-      total: items.length,
+])(
+  '작업자 이름 조회가 %s 이어도 입고내역은 그대로 보이고 이름 자리는 빈 표시다',
+  async (_, failure) => {
+    const items = receiptsBy([STAFF_A, null]);
+    await mount(
+      (async () => ({
+        items,
+        total: items.length,
+        serverTime: new Date().toISOString(),
+      })) as ApiClient['request'],
+      {
+        request: async () => {
+          throw failure;
+        },
+      }
+    );
+
+    const record = await screen.findByRole('listitem', {
+      name: '2026.11.25 09:00 입고내역',
+    });
+    expect(record).toHaveTextContent('— · 시험창고');
+    expect(record).toHaveTextContent('1종 · 입고 4개');
+    expect(
+      screen.getByRole('listitem', { name: '2026.11.25 10:00 입고내역' })
+    ).toHaveTextContent('— · 시험창고');
+    expect(
+      within(record).getByRole('button', { name: '직접상품 입고 취소' })
+    ).toBeInTheDocument();
+  }
+);
+it('입고 종류 알약을 누르면 그 종류만 다시 불러오고 첫 페이지로 간다', async () => {
+  const paths: string[] = [];
+  await mount((async (opts: Call) => {
+    paths.push(opts.path);
+    return {
+      items: [receipt('d', 'direct')],
+      total: 1,
       serverTime: new Date().toISOString(),
-    })) as ApiClient['request'],
-    {
-      request: async () => {
-        throw failure;
-      },
-    }
+    };
+  }) as ApiClient['request']);
+  await screen.findByText('직접상품');
+  expect(screen.getByRole('button', { name: '전체' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
   );
 
-  const record = await screen.findByRole('listitem', {
-    name: '2026.11.25 09:00 입고내역',
-  });
-  expect(record).toHaveTextContent('— · 시험창고');
-  expect(record).toHaveTextContent('1종 · 입고 4개');
+  await userEvent.click(screen.getByRole('button', { name: '간편 입고' }));
+
+  await waitFor(() =>
+    expect(
+      paths.some((p) => p.includes('method=simple') && p.includes('offset=0'))
+    ).toBe(true)
+  );
+  expect(screen.getByRole('button', { name: '간편 입고' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+});
+
+it('일부만 취소한 입고는 흐리게 하지 않고 남은 수량을 더 취소할 수 있다', async () => {
+  const item = receipt('d', 'direct');
+  item.lines[0] = { ...item.lines[0], canceledQty: 1 };
+  await mount((async () => ({
+    items: [item],
+    total: 1,
+    serverTime: new Date().toISOString(),
+  })) as ApiClient['request']);
+
+  expect(await screen.findByText('직접상품')).toHaveClass('text-[#27272a]');
+  expect(screen.getByText('일부 취소')).toBeInTheDocument();
+  expect(screen.getByText('적치 대기')).toBeInTheDocument();
   expect(
-    screen.getByRole('listitem', { name: '2026.11.25 10:00 입고내역' })
-  ).toHaveTextContent('— · 시험창고');
-  expect(
-    within(record).getByRole('button', { name: '직접상품 입고 취소' })
+    screen.getByRole('button', { name: '직접상품 입고 취소' })
   ).toBeInTheDocument();
+});
+
+it('일부 취소하면 상품명으로 알리고 취소 수량과 남은 수량을 다시 보인다', async () => {
+  const item = receipt('d', 'direct');
+  item.lines[0] = {
+    ...item.lines[0],
+    skuName: '5ml 블랙',
+    groupName: '속눈썹 글루',
+  } as (typeof item.lines)[0];
+  await mount((async (opts: Call) => {
+    if (opts.path === '/inbound/cancel') {
+      item.lines[0] = { ...item.lines[0], canceledQty: 1 };
+
+      return { success: true };
+    }
+
+    return { items: [item], total: 1, serverTime: new Date().toISOString() };
+  }) as ApiClient['request']);
+
+  await userEvent.click(
+    await screen.findByRole('button', { name: '5ml 블랙 입고 취소' })
+  );
+  const input = await screen.findByLabelText('취소할 수량');
+  expect(screen.getByRole('dialog')).toHaveTextContent(
+    '상품명속눈썹 글루 5ml 블랙'
+  );
+  await userEvent.clear(input);
+  await userEvent.type(input, '1');
+  await userEvent.click(screen.getByRole('button', { name: '취소하기' }));
+
+  expect(
+    await screen.findByText(
+      (_, el) =>
+        el?.getAttribute('role') === 'status' &&
+        el.textContent === '입고 취소속눈썹 글루 1개'
+    )
+  ).toBeInTheDocument();
+  expect(await screen.findByText('일부 취소')).toBeInTheDocument();
+  expect(screen.getByText(/입고 4개 \/ 취소 1개/)).toBeInTheDocument();
+
+  const again = screen.getByRole('button', { name: '5ml 블랙 입고 취소' });
+  await waitFor(() => expect(again).toBeEnabled());
+  await userEvent.click(again);
+
+  expect(await screen.findByLabelText('취소할 수량')).toHaveValue('3');
+  expect(screen.getByRole('dialog')).toHaveTextContent('입고 수량3개');
 });

@@ -1,4 +1,5 @@
 import {
+  DEFAULT_SHIPPING_GROUP_CODE,
   resolveShippingGroupCodeFromMetadata,
   type ShippingGroup,
 } from "../../../lib/api/medusa/shipping-group-types"
@@ -66,4 +67,30 @@ export function buildFreeShippingProgress(
       }
     })
     .filter((entry) => entry.threshold > 0 && entry.subtotal > 0)
+}
+
+/**
+ * 무료배송 금액에 포함되지 않는다고 알려야 하는, 따로 무료배송되는 그룹.
+ *
+ * 무료배송 금액을 못 채운 그룹이 함께 담겼을 때만 돌려준다. 붙는 배송비가 없으면 설명할 것도 없다.
+ */
+export function findSeparateFreeGroups(
+  items: FreeShippingLineItem[] | null | undefined,
+  groups: ShippingGroup[] | null | undefined
+): ShippingGroup[] {
+  const hasUnreached = buildFreeShippingProgress(items, groups).some(
+    (entry) => !entry.reached
+  )
+  if (!hasUnreached) return []
+
+  const codes = new Set(
+    (items ?? []).filter(itemRequiresShipping).map(resolveShippingGroupCode)
+  )
+
+  return (groups ?? []).filter(
+    (group) =>
+      group.policy.type === "free" &&
+      group.code !== DEFAULT_SHIPPING_GROUP_CODE &&
+      codes.has(group.code)
+  )
 }

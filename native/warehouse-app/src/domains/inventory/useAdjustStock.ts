@@ -5,7 +5,14 @@ import { usePermissionReader } from '../../core/operations/useWorkCapabilities';
 import { useApiClient } from '../../core/data/ApiClientProvider';
 import type { WithSummary } from '../../core/operations/pendingWork';
 
-export const ADJUST_REASONS = ['파손', '분실', '발견', '오출고 정정', '제조', '기타'] as const;
+export const ADJUST_REASONS = [
+  '파손',
+  '분실',
+  '발견',
+  '오출고 정정',
+  '제조',
+  '기타',
+] as const;
 
 export interface AdjustStockInput {
   skuId: string;
@@ -15,6 +22,7 @@ export interface AdjustStockInput {
   /** 0 은 백엔드가 400 으로 거절한다. 화면에서 먼저 막는다. */
   delta: number;
   reason: string;
+  expectedQuantity?: number;
   /** 화면 진입 시 1회 생성해 재시도에 재사용한다. */
   idempotencyKey: string;
 }
@@ -26,15 +34,14 @@ export function useAdjustStock() {
   const readPermissions = usePermissionReader();
 
   return useMutation({
-    mutationFn: async ({ summary, ...input }: WithSummary<AdjustStockInput>) => {
+    mutationFn: async ({
+      summary,
+      ...input
+    }: WithSummary<AdjustStockInput>) => {
       const permissions = await readPermissions().catch(() => undefined);
 
       if (permissions?.stockAdjust === false)
-        throw new ApiError(
-          STOCK_ADJUST_PERMISSION_MESSAGE,
-          403,
-          'FORBIDDEN'
-        );
+        throw new ApiError(STOCK_ADJUST_PERMISSION_MESSAGE, 403, 'FORBIDDEN');
 
       return api.request<unknown>({
         method: 'POST',
@@ -47,7 +54,10 @@ export function useAdjustStock() {
     onSuccess: (_data, input) => {
       void qc.invalidateQueries({ queryKey: ['sku-warehouse-stock'] });
       void qc.invalidateQueries({ queryKey: ['sku-stock-summary'] });
-      void qc.invalidateQueries({ queryKey: ['sku-stock-history', input.skuId, input.warehouseId] });
+      void qc.invalidateQueries({ queryKey: ['location-contents'] });
+      void qc.invalidateQueries({
+        queryKey: ['sku-stock-history', input.skuId, input.warehouseId],
+      });
     },
   });
 }

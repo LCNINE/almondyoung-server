@@ -12,7 +12,10 @@ import { AuthedLayout } from './routes/AuthedLayout';
 import { ProfileHome } from './routes/ProfileHome';
 import { DiagnosticsRoute } from './routes/DiagnosticsRoute';
 import { InventoryLookupRoute } from './routes/InventoryLookupRoute';
-import { ManufactureAdjustRoute, ManufactureSelectRoute } from './routes/ManufactureSelectRoute';
+import {
+  ManufactureAdjustRoute,
+  ManufactureSelectRoute,
+} from './routes/ManufactureSelectRoute';
 import { SettingsRoute } from './routes/SettingsRoute';
 import { PlaceholderScreen } from '../core/design/PlaceholderScreen';
 import { SkuDetailRoute } from './routes/SkuDetailRoute';
@@ -28,6 +31,7 @@ import { QuickInboundRoute } from './routes/QuickInboundRoute';
 import { PutawayRoute } from './routes/PutawayRoute';
 import { ReturnPutawayRoute } from './routes/ReturnPutawayRoute';
 import { LocationLabelRoute } from './routes/LocationLabelRoute';
+import { LocationsScreen } from '../station/locations/LocationsScreen';
 import { OutboundBatchesRoute } from './routes/OutboundBatchesRoute';
 import { BatchPickListRoute } from './routes/BatchPickListRoute';
 import { OutboundRoute } from './routes/OutboundRoute';
@@ -36,6 +40,11 @@ import { WithdrawRoute } from './routes/WithdrawRoute';
 import { CustomerReturnsRoute } from './routes/CustomerReturnsRoute';
 import { InboundBoxesRoute } from './routes/InboundBoxesRoute';
 import { CommandSheetScreen } from '../station/CommandSheetScreen';
+import { ShipScreen } from '../ship/ShipScreen';
+import { ReturnsPage } from '../returns/ReturnsPage';
+import { PutawayPage } from '../stock/PutawayView';
+import { StockLogPage } from '../stock/StockLogPage';
+import { StockListPage } from '../stock/StockListPage';
 import type { ShipmentByWaybill } from '../domains/outbound/types';
 
 export interface RouterContext {
@@ -199,6 +208,11 @@ const returnPutawayRoute = createRoute({
   path: '/returns/putaway',
   component: ReturnPutawayRoute,
 });
+const locationsRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/locations',
+  component: LocationsScreen,
+});
 const locationLabelRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: '/putaway/location-labels',
@@ -236,6 +250,38 @@ const outboundSimpleRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: '/outbound/simple/$shipmentId',
   component: SimpleOutboundRoute,
+});
+const shipRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/ship',
+  component: () => <ShipScreen />,
+});
+const stockRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/stock',
+  validateSearch: (search: Record<string, unknown>): { io?: 'in' | 'out' } => ({
+    io: search.io === 'in' || search.io === 'out' ? search.io : undefined,
+  }),
+  component: function StockRoute() {
+    const { io } = stockRoute.useSearch();
+
+    return <StockListPage key={io ?? 'list'} initialIo={io} />;
+  },
+});
+const stockLogRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/stock/log',
+  component: () => <StockLogPage />,
+});
+const stockPutawayRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/stock/putaway',
+  component: () => <PutawayPage />,
+});
+const returnsRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/returns',
+  component: () => <ReturnsPage />,
 });
 const outboundWithdrawRoute = createRoute({
   getParentRoute: () => authedRoute,
@@ -286,6 +332,7 @@ export const routeTree = rootRoute.addChildren([
     pickingRoute,
     putawayRoute,
     locationLabelRoute,
+    locationsRoute,
     returnPutawayRoute,
     packingRoute,
     outboundRoute,
@@ -293,6 +340,11 @@ export const routeTree = rootRoute.addChildren([
     outboundBatchPickListRoute,
     outboundSimpleRoute,
     outboundWithdrawRoute,
+    shipRoute,
+    stockRoute,
+    stockLogRoute,
+    stockPutawayRoute,
+    returnsRoute,
     customerReturnsRoute,
     settingsRoute,
     commandSheetRoute,

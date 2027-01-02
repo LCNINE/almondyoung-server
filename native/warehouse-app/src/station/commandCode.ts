@@ -19,7 +19,8 @@ export function commandCodeOfKey(key: StationKey): string {
 }
 
 export function commandCodeOfDigit(digit: number): string {
-  if (!Number.isInteger(digit) || digit < 0 || digit > 9) throw new RangeError(`숫자 명령은 0~9: ${digit}`);
+  if (!Number.isInteger(digit) || digit < 0 || digit > 9)
+    throw new RangeError(`숫자 명령은 0~9: ${digit}`);
   return `%91%${digit}`;
 }
 

@@ -1,8 +1,13 @@
-import { ConflictError, NetworkError, type ApiClient } from '../../core/data/httpClient';
+import {
+  ConflictError,
+  NetworkError,
+  type ApiClient,
+} from '../../core/data/httpClient';
 import { errorMessage } from '../../core/data/errorMessage';
 import { excludeFromBatch } from './batchRemove';
 
-export type StartBlockReason = 'INBOUND_PENDING' | 'STOCK_SHORT' | 'WAYBILL_NOT_READY' | 'CANCEL_REQUESTED';
+export type StartBlockReason =
+  'INBOUND_PENDING' | 'STOCK_SHORT' | 'WAYBILL_NOT_READY' | 'CANCEL_REQUESTED';
 
 /** core `StartBlockerView` 와 같은 모양(picking/allocation/allocation.types.ts). */
 export interface StartBlocker {
@@ -27,21 +32,45 @@ export interface BatchStartResult {
 }
 
 /** 「작업 시작」 — 멱등. 같은 배치에 다시 보내도 같은 세션이다. 키는 누를 때마다 새로 만든다. */
-export function startBatch(api: ApiClient, batchId: string, idempotencyKey: string): Promise<BatchStartResult> {
-  return api.request<BatchStartResult>({ method: 'POST', path: '/picking/v2/starts', body: { batchId }, idempotencyKey });
+export function startBatch(
+  api: ApiClient,
+  batchId: string,
+  idempotencyKey: string
+): Promise<BatchStartResult> {
+  return api.request<BatchStartResult>({
+    method: 'POST',
+    path: '/picking/v2/starts',
+    body: { batchId },
+    idempotencyKey,
+  });
 }
 
-const REASONS: readonly StartBlockReason[] = ['INBOUND_PENDING', 'STOCK_SHORT', 'WAYBILL_NOT_READY', 'CANCEL_REQUESTED'];
+const REASONS: readonly StartBlockReason[] = [
+  'INBOUND_PENDING',
+  'STOCK_SHORT',
+  'WAYBILL_NOT_READY',
+  'CANCEL_REQUESTED',
+];
 
 function isBlocker(value: unknown): value is StartBlocker {
   if (typeof value !== 'object' || value === null) return false;
   const v: { shipmentId?: unknown; reason?: unknown } = value;
-  return typeof v.shipmentId === 'string' && REASONS.some((r) => r === v.reason);
+  return (
+    typeof v.shipmentId === 'string' && REASONS.some((r) => r === v.reason)
+  );
 }
 
 /** 409 본문의 errors 가 차단 목록이면 그 목록, 아니면 null. 시작(BATCH_START_BLOCKED)·합류(BATCH_JOIN_BLOCKED) 공용. */
-export function blockersOf(error: unknown, code: string): StartBlocker[] | null {
-  if (!(error instanceof ConflictError) || error.code !== code || !Array.isArray(error.errors)) return null;
+export function blockersOf(
+  error: unknown,
+  code: string
+): StartBlocker[] | null {
+  if (
+    !(error instanceof ConflictError) ||
+    error.code !== code ||
+    !Array.isArray(error.errors)
+  )
+    return null;
   return error.errors.filter(isBlocker);
 }
 
@@ -57,27 +86,39 @@ export interface BlockerGroup {
   rows: string[];
 }
 
-export type BlockerText = Record<StartBlockReason, { title: string; guidance: string }>;
+export type BlockerText = Record<
+  StartBlockReason,
+  { title: string; guidance: string }
+>;
 
 const START_BLOCKER_TEXT: BlockerText = {
   INBOUND_PENDING: {
     title: '적치 대기 중인 상품',
-    guidance: '적치를 끝낸 뒤 다시 「작업 시작」을 누르거나, 아래 «막힌 상자 빼고 나머지로 시작»을 누르세요.',
+    guidance:
+      '적치를 끝낸 뒤 다시 「작업 시작」을 누르거나, 아래 «막힌 상자 빼고 나머지로 시작»을 누르세요.',
   },
-  STOCK_SHORT: { title: '재고 부족', guidance: '아래 «막힌 상자 빼고 나머지로 시작»을 누르세요.' },
+  STOCK_SHORT: {
+    title: '재고 부족',
+    guidance: '아래 «막힌 상자 빼고 나머지로 시작»을 누르세요.',
+  },
   WAYBILL_NOT_READY: {
     title: '송장 미발급·재발급 필요',
-    guidance: '관리자 화면에서 송장을 발급(재발급)한 뒤 다시 시작하거나, 아래 «막힌 상자 빼고 나머지로 시작»을 누르세요.',
+    guidance:
+      '관리자 화면에서 송장을 발급(재발급)한 뒤 다시 시작하거나, 아래 «막힌 상자 빼고 나머지로 시작»을 누르세요.',
   },
   CANCEL_REQUESTED: {
     title: '취소 처리 중인 주문',
-    guidance: '취소 처리가 끝날 때까지 이 상자는 출고할 수 없어요. 아래 «막힌 상자 빼고 나머지로 시작»을 누르세요.',
+    guidance:
+      '취소 처리가 끝날 때까지 이 상자는 출고할 수 없어요. 아래 «막힌 상자 빼고 나머지로 시작»을 누르세요.',
   },
 };
 
 /** 현장이 알아보는 이름 — 주문번호, 송장번호. 둘 다 없을 때만 박스 번호 앞자리 */
 const tracking = (b: StartBlocker) => {
-  const orders = Array.isArray(b.orderNos) && b.orderNos.length ? `주문 ${b.orderNos.join(', ')}` : null;
+  const orders =
+    Array.isArray(b.orderNos) && b.orderNos.length
+      ? `주문 ${b.orderNos.join(', ')}`
+      : null;
   const waybill =
     b.trackingNo && /^\d{12}$/.test(b.trackingNo)
       ? b.trackingNo.replace(/^(\d{4})(\d{4})(\d{4})$/, '$1-$2-$3')
@@ -88,11 +129,15 @@ const tracking = (b: StartBlocker) => {
 
 function rowOf(b: StartBlocker): string {
   if (b.reason === 'CANCEL_REQUESTED') return `${tracking(b)} · 취소 처리 중`;
-  if (b.reason === 'WAYBILL_NOT_READY') return `${tracking(b)} · 송장 재발급 필요`;
+  if (b.reason === 'WAYBILL_NOT_READY')
+    return `${tracking(b)} · 송장 재발급 필요`;
   return `${tracking(b)} · ${b.skuName ?? b.skuCode ?? '상품'} ${b.requiredQty ?? '?'}개 중 ${b.shortQty ?? '?'}개 부족`;
 }
 
-export function groupBlockers(blockers: readonly StartBlocker[], text: BlockerText): BlockerGroup[] {
+export function groupBlockers(
+  blockers: readonly StartBlocker[],
+  text: BlockerText
+): BlockerGroup[] {
   return REASONS.flatMap((reason) => {
     const rows = blockers.filter((b) => b.reason === reason).map(rowOf);
     return rows.length ? [{ reason, ...text[reason], rows }] : [];
@@ -100,7 +145,9 @@ export function groupBlockers(blockers: readonly StartBlocker[], text: BlockerTe
 }
 
 /** 사유별로 묶는다(스펙 §6 «앱은 사유별로 묶어 안내한다»). 순서는 적치 대기 → 재고 부족 → 송장. */
-export function groupStartBlockers(blockers: readonly StartBlocker[]): BlockerGroup[] {
+export function groupStartBlockers(
+  blockers: readonly StartBlocker[]
+): BlockerGroup[] {
   return groupBlockers(blockers, START_BLOCKER_TEXT);
 }
 
@@ -114,10 +161,16 @@ export interface SkippedBlocker {
 
 /** 다시 보내도 결과를 모르는 거절 — 앞 요청이 끝나면 빠져 있을 수 있다 */
 function isOutcomeUnknown(error: unknown): boolean {
-  return error instanceof NetworkError || (error instanceof ConflictError && error.code === 'FULFILLMENT_COMMAND_IN_PROGRESS');
+  return (
+    error instanceof NetworkError ||
+    (error instanceof ConflictError &&
+      error.code === 'FULFILLMENT_COMMAND_IN_PROGRESS')
+  );
 }
 
-export type StartAttempt = { kind: 'started'; result: BatchStartResult } | { kind: 'failed'; error: unknown };
+export type StartAttempt =
+  | { kind: 'started'; result: BatchStartResult }
+  | { kind: 'failed'; error: unknown };
 
 /**
  * 막힌 박스를 배치에서 빼고 남은 박스로 다시 시작한다. 시작은 전부 아니면 전무라 서버는 막힌 박스가 하나라도 있으면
@@ -130,26 +183,36 @@ export type StartAttempt = { kind: 'started'; result: BatchStartResult } | { kin
 export async function excludeBlockedAndStart(
   deps: { api: ApiClient; newKey: () => string },
   batchId: string,
-  shown: readonly StartBlocker[],
-): Promise<{ removedIds: string[]; skipped: SkippedBlocker[]; start: StartAttempt }> {
+  shown: readonly StartBlocker[]
+): Promise<{
+  removedIds: string[];
+  skipped: SkippedBlocker[];
+  start: StartAttempt;
+}> {
   const tryStart = async (): Promise<StartAttempt> => {
     try {
-      return { kind: 'started', result: await startBatch(deps.api, batchId, deps.newKey()) };
+      return {
+        kind: 'started',
+        result: await startBatch(deps.api, batchId, deps.newKey()),
+      };
     } catch (error) {
       return { kind: 'failed', error };
     }
   };
   const first = await tryStart();
-  if (first.kind === 'started') return { removedIds: [], skipped: [], start: first };
+  if (first.kind === 'started')
+    return { removedIds: [], skipped: [], start: first };
   const current = startBlockersOf(first.error);
   if (!current) return { removedIds: [], skipped: [], start: first };
 
   const shownIds = new Set(shown.map((blocker) => blocker.shipmentId));
   const byShipment = new Map<string, StartBlocker>();
   for (const blocker of current) {
-    if (shownIds.has(blocker.shipmentId) && !byShipment.has(blocker.shipmentId)) byShipment.set(blocker.shipmentId, blocker);
+    if (shownIds.has(blocker.shipmentId) && !byShipment.has(blocker.shipmentId))
+      byShipment.set(blocker.shipmentId, blocker);
   }
-  if (byShipment.size === 0) return { removedIds: [], skipped: [], start: first };
+  if (byShipment.size === 0)
+    return { removedIds: [], skipped: [], start: first };
 
   const removedIds: string[] = [];
   const skipped: SkippedBlocker[] = [];
@@ -170,7 +233,12 @@ export async function excludeBlockedAndStart(
       }
       removedIds.push(blocker.shipmentId);
     } catch (error) {
-      skipped.push({ shipmentId: blocker.shipmentId, label: tracking(blocker), message: errorMessage(error, 'outbound'), uncertain: isOutcomeUnknown(error) });
+      skipped.push({
+        shipmentId: blocker.shipmentId,
+        label: tracking(blocker),
+        message: errorMessage(error, 'outbound'),
+        uncertain: isOutcomeUnknown(error),
+      });
     }
   }
   return { removedIds, skipped, start: await tryStart() };

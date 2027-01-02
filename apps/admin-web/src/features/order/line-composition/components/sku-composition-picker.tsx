@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { findPermission } from '@permission-catalog';
 import { Loader2, Search } from 'lucide-react';
 import {
   Button,
@@ -9,6 +10,7 @@ import {
   FormSelect,
 } from '@/components/common';
 import { useSkuSearch } from '@/lib/services/inventory';
+import { CustomError } from '@/lib/api/customError';
 import { cn } from '@/lib/utils/cn';
 import type { PickedSku } from '../picked-skus';
 
@@ -20,6 +22,9 @@ function useDebounced<T>(value: T, delay = 350) {
   }, [value, delay]);
   return v;
 }
+
+const STOCK_READ_LABEL =
+  findPermission('inventory.stock.read')?.label ?? '재고 조회';
 
 /** 고른 SKU 와 판매 1개당 수량 — 상품매칭 수동 탭과 «이 주문만» 다이얼로그가 같이 쓴다 */
 export function PickedSkuList({
@@ -95,13 +100,23 @@ export function SkuSearchPanel({
 }) {
   const [searchType, setSearchType] = useState('name');
   const debounced = useDebounced(query, 350);
-  const { data: skuResults, isLoading: searching } = useSkuSearch(
-    debounced,
-    1,
-    20
-  );
+  const {
+    data: skuResults,
+    isLoading: searching,
+    isPending,
+    isError,
+    error,
+    refetch,
+  } = useSkuSearch(debounced, 1, 20);
   // 서버가 이미 거른다 — 클라이언트는 추가로 거르지 않는다
   const results = skuResults?.items ?? [];
+  const ready = Boolean(debounced);
+  const waiting = Boolean(query) && (!ready || searching || isPending);
+  const permissionDenied =
+    error instanceof CustomError && error.statusCode === 403;
+  const errorMessage = permissionDenied
+    ? `필요한 권한: ${STOCK_READ_LABEL}. 권한 있는 담당자에게 넘기세요.`
+    : '재고 상품을 검색하지 못했습니다. 잠시 뒤 다시 시도하세요.';
 
   return (
     <div>
@@ -155,13 +170,32 @@ export function SkuSearchPanel({
             </tr>
           </thead>
           <tbody>
-            {searching ? (
+            {waiting ? (
               <tr>
                 <td colSpan={3} className="px-4 py-8 text-center">
                   <Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-400" />
                 </td>
               </tr>
-            ) : results.length > 0 ? (
+            ) : ready && isError ? (
+              <tr>
+                <td
+                  colSpan={3}
+                  className="px-4 py-8 text-center text-sm text-red-700"
+                >
+                  <p role="alert">{errorMessage}</p>
+                  {!permissionDenied && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="mt-3"
+                      onClick={() => void refetch()}
+                    >
+                      다시 시도
+                    </Button>
+                  )}
+                </td>
+              </tr>
+            ) : ready && results.length > 0 ? (
               results.map((sku) => {
                 const isLinked = picked.some((s) => s.skuId === sku.id);
                 return (
@@ -205,9 +239,7 @@ export function SkuSearchPanel({
                   colSpan={3}
                   className="px-4 py-8 text-center text-sm text-gray-500"
                 >
-                  {debounced
-                    ? '검색 결과가 없습니다.'
-                    : '검색어를 입력해주세요'}
+                  {ready ? '검색 결과가 없습니다.' : '검색어를 입력해주세요'}
                 </td>
               </tr>
             )}

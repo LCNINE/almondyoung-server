@@ -3,6 +3,11 @@ import { completeCartWorkflow } from '@medusajs/medusa/core-flows';
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { ICartModuleService } from '@medusajs/framework/types';
 import { PROMOTION_META_MODULE } from '../../../modules/promotion-meta';
+import {
+  CUSTOMS_CODE_MESSAGE,
+  MEMBERS_ONLY_MESSAGE,
+  WELCOME_LIMIT_MESSAGE,
+} from '../../../modules/almond-payment/order-rejection';
 import PromotionMetaModuleService from '../../../modules/promotion-meta/service';
 import { requiresIssuance, resolveVisibility } from '../../../api/admin/promotions/helpers';
 import { isUsable, hasPolicyStarted } from '../../../modules/promotion-meta/validity';
@@ -11,6 +16,7 @@ import { grantsFor, grantsGovernUsage } from '../../../modules/promotion-meta/gr
 import { consumeCouponGrantsForCart, restoreConsumedCouponGrants, type ConsumeRequest } from './consume-coupon-grants';
 import type { CouponGrantRow } from '../../../modules/promotion-meta/service';
 import { findPromotionCapViolations } from './enforce-promotion-cap';
+import { assertNoStackedShippingAdjustments } from './shipping-discount-stacking';
 import { isOverseasProduct, requiresMembershipToPurchase, type MembershipProduct } from '../../../utils/membership-filter';
 // import { getInventoryValidationFailures } from '../../../utils/validate-inventory';
 
@@ -90,6 +96,9 @@ completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
     );
   }
 
+  // 한 배송 방법에 할인이 둘이면 주문으로 바꾸는 단계가 DB 인덱스에 걸린다 — 사유를 주고 여기서 멈춘다 (#1215).
+  await assertNoStackedShippingAdjustments(container, cart.id);
+
   // cart.email이 없고 customer_id가 있으면 customer.email로 자동 채우기
   if (!cart.email && customerId) {
     const { data: customers } = await query.graph({
@@ -141,7 +150,7 @@ completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
     }
 
     if (!isMember) {
-      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, '멤버십 회원만 구매할 수 있는 상품입니다.');
+      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, MEMBERS_ONLY_MESSAGE);
     }
   }
 
@@ -158,14 +167,14 @@ completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
     if (!code) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
-        '해외직구 상품이 포함되어 있어 개인통관고유부호가 필요합니다.',
+        CUSTOMS_CODE_MESSAGE,
       );
     }
 
     if (!PERSONAL_CUSTOMS_CODE_PATTERN.test(code)) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
-        '해외직구 상품이 포함되어 있어 개인통관고유부호가 필요합니다.',
+        CUSTOMS_CODE_MESSAGE,
       );
     }
   }
@@ -206,7 +215,7 @@ completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
     if (hasOpenWelcomeOrder) {
       throw new MedusaError(
         MedusaError.Types.NOT_ALLOWED,
-        '이미 웰컴 멤버십 상품을 주문하셨습니다. 웰컴 상품은 1인당 1개만 구매 가능합니다.',
+        WELCOME_LIMIT_MESSAGE,
       );
     }
   }

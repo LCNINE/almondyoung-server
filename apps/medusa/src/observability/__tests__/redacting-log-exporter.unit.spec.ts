@@ -7,7 +7,7 @@ import { RedactingLogExporter, type LogRecordExporterLike } from '../redacting-l
  * 이 된다. exporter 는 항상 그 시점 *이후* 에 실행되므로, `target.body = ...` 같은 평범한
  * 대입은 버려진다. 이걸 잡으려면 평범한 객체가 아니라 실제 `BatchLogRecordProcessor` 를
  * 통과한(즉 readonly 가 된) `LogRecord` 를 exporter 에 흘려야 한다 — 그래서 실제
- * `@opentelemetry/sdk-logs`/`@opentelemetry/api-logs` 로 파이프라인을 조립한다.
+ * `@opentelemetry/sdk-logs` 로 파이프라인을 조립한다.
  */
 
 interface CapturedExport {
@@ -34,14 +34,10 @@ class CapturingExporter implements LogRecordExporterLike {
 describe('RedactingLogExporter (wrapper regression)', () => {
   it('실제 readonly LogRecord 를 통과시켜도 body 의 접속 문자열이 마스킹된다', async () => {
     const inner = new CapturingExporter();
-    const processor = new BatchLogRecordProcessor(
-      new RedactingLogExporter(inner) as unknown as ConstructorParameters<
-        typeof BatchLogRecordProcessor
-      >[0],
-    );
+    // instrumentation.ts 와 같은 모양으로 조립한다 — 그 파일은 tsc 범위(src) 밖이라 여기가 유일한 검증이다
+    const processor = new BatchLogRecordProcessor({ exporter: new RedactingLogExporter(inner) });
 
-    const provider = new LoggerProvider();
-    provider.addLogRecordProcessor(processor);
+    const provider = new LoggerProvider({ processors: [processor] });
     const logger = provider.getLogger('redacting-log-exporter.unit.spec');
 
     logger.emit({

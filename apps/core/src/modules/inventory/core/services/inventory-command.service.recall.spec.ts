@@ -1,5 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { InventoryCommandService } from './inventory-command.service';
+import { withStockEventEdits } from './stock-event-edits';
+
+jest.mock('./stock-event-edits', () => ({ withStockEventEdits: jest.fn() }));
 
 function queuedTx(rows: unknown[]) {
   return {
@@ -81,6 +84,13 @@ describe('InventoryCommandService shipment dispatch reversal', () => {
         reversalEventId: '10000000-0000-4000-8000-000000000052',
       });
 
+    let stockLocksBeforeEvents = -1;
+    jest.mocked(withStockEventEdits).mockImplementation((_tx, _input, fn) => {
+      stockLocksBeforeEvents = tx.execute.mock.calls.length;
+
+      return fn();
+    });
+
     const result = await service.reverseShipmentDispatch(
       {
         dispatchAttemptId: attemptId,
@@ -109,6 +119,13 @@ describe('InventoryCommandService shipment dispatch reversal', () => {
       }),
       tx,
     );
+    expect(withStockEventEdits).toHaveBeenCalledWith(
+      tx,
+      { eventIds: [sourceEvent1, sourceEvent2], work: '출고 회수', actorId },
+      expect.any(Function),
+    );
+    expect(stockLocksBeforeEvents).toBe(0);
+    expect(tx.execute).toHaveBeenCalled();
     expect(result.affectedSkuIds).toEqual(['10000000-0000-4000-8000-000000000041']);
     expect(result.sources).toHaveLength(2);
   });

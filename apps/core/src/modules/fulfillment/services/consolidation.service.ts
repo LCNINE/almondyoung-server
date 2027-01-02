@@ -17,7 +17,7 @@ import { AuditService } from '../../inventory/shared/services/audit.service';
 import { ConsolidationActor, ConsolidationSourceDto, CreateConsolidationDto } from '../dto/consolidation.dto';
 import { WAYBILL_TERMINAL_STATUSES } from '../waybill/waybill.constants';
 import { loadNotOursShipmentIds } from './sellmate-handed-over-shipments';
-import { linesAreInHouse, supportsInHouse } from './consolidation-eligibility';
+import { linesShipFromWarehouse, profileSupportsLines } from './consolidation-eligibility';
 import { canonicalConsolidationRecipient, consolidationCustomerKey } from './consolidation-options';
 import { CONSOLIDATION_RECOVERY_CODE } from './consolidation-recovery';
 import { selectEntrancePasswordForMerge } from './entrance-password.selection';
@@ -145,6 +145,7 @@ export function consolidationCompatibilityKey(input: {
   shippingProfileId: string;
   customerKey: string;
   recipientSnapshot: unknown;
+  fulfillmentMode?: string | null;
 }): string | null {
   const recipient = canonicalConsolidationRecipient(input.recipientSnapshot);
   if (!recipient || !input.customerKey) return null;
@@ -155,6 +156,10 @@ export function consolidationCompatibilityKey(input: {
         shippingProfileId: input.shippingProfileId,
         customerKey: input.customerKey,
         recipient,
+        // 자사 키는 그대로 두고 위탁만 모드를 더해, 한 프로필이 두 모드를 지원해도 모드가 다른 상자를 한 묶음으로 내지 않는다
+        ...(input.fulfillmentMode && input.fulfillmentMode !== 'in_house'
+          ? { fulfillmentMode: input.fulfillmentMode }
+          : {}),
       }),
     )
     .digest('hex');
@@ -199,7 +204,7 @@ export class ConsolidationService {
           }
         }
         if (!aggregate || !aggregate.shipment.shippingProfileId) continue;
-        if (!(await this.isCompatibleInHouseAggregate(aggregate, trx))) continue;
+        if (!(await this.isCompatibleWarehouseAggregate(aggregate, trx))) continue;
         if ((await this.loadBlockers(aggregate, trx)).length > 0) continue;
         const customerKey = this.customerKey(aggregate);
         if (!customerKey) continue;
@@ -208,6 +213,7 @@ export class ConsolidationService {
           shippingProfileId: aggregate.shipment.shippingProfileId,
           customerKey,
           recipientSnapshot: aggregate.shipment.recipientSnapshot,
+          fulfillmentMode: aggregate.lines[0]?.fulfillmentMode,
         });
         if (!compatibilityKey) continue;
         candidates.push({ aggregate, compatibilityKey, customerKey });
@@ -943,38 +949,44 @@ export class ConsolidationService {
         'Source shipments must have the same non-null shipping profile',
       );
     }
-    if (aggregates.some((aggregate) => !this.aggregateIsInHouse(aggregate))) {
+    if (aggregates.some((aggregate) => !this.aggregateShipsFromWarehouse(aggregate))) {
       throw this.conflict(
         'CONSOLIDATION_DROP_SHIP_NOT_SUPPORTED',
-        'Only in-house, non-drop-ship source shipments can be consolidated',
+        'Only warehouse-shipped (in-house or 3pl), non-drop-ship source shipments can be consolidated',
       );
     }
-    if (!(await this.profileSupportsInHouse(profiles[0], tx))) {
+    const modes = new Set(aggregates.flatMap((aggregate) => aggregate.lines.map((line) => line.fulfillmentMode)));
+    if (modes.size !== 1) {
+      throw this.conflict('CONSOLIDATION_MODE_MISMATCH', 'Source shipments must share one fulfillment mode');
+    }
+    if (!profileSupportsLines(await this.profileModes(profiles[0], tx), aggregates[0].lines)) {
       throw this.conflict(
         'CONSOLIDATION_PROFILE_INCOMPATIBLE',
-        'Shipping profile does not support in-house fulfillment',
+        "Shipping profile does not support the shipments' fulfillment mode",
       );
     }
   }
 
-  private async isCompatibleInHouseAggregate(aggregate: ShipmentAggregate, tx: DbTx): Promise<boolean> {
+  private async isCompatibleWarehouseAggregate(aggregate: ShipmentAggregate, tx: DbTx): Promise<boolean> {
     const profileId = aggregate.shipment.shippingProfileId;
     return Boolean(
-      profileId && this.aggregateIsInHouse(aggregate) && (await this.profileSupportsInHouse(profileId, tx)),
+      profileId &&
+      this.aggregateShipsFromWarehouse(aggregate) &&
+      profileSupportsLines(await this.profileModes(profileId, tx), aggregate.lines),
     );
   }
 
-  private aggregateIsInHouse(aggregate: ShipmentAggregate): boolean {
-    return linesAreInHouse(aggregate.lines, aggregate.shipment.shippingProfileId);
+  private aggregateShipsFromWarehouse(aggregate: ShipmentAggregate): boolean {
+    return linesShipFromWarehouse(aggregate.lines, aggregate.shipment.shippingProfileId);
   }
 
-  private async profileSupportsInHouse(profileId: string, tx: DbTx): Promise<boolean> {
+  private async profileModes(profileId: string, tx: DbTx): Promise<string[] | undefined> {
     const [profile] = await tx
       .select({ modes: wmsTables.deliveryProfiles.supportedFulfillmentModes })
       .from(wmsTables.deliveryProfiles)
       .where(eq(wmsTables.deliveryProfiles.id, profileId))
       .limit(1);
-    return supportsInHouse(profile?.modes);
+    return profile?.modes ?? undefined;
   }
 
   private resolveRecipient(dto: CreateConsolidationDto, aggregates: ShipmentAggregate[]): Record<string, unknown> {
@@ -988,7 +1000,7 @@ export class ConsolidationService {
   }
 
   private customerKey(aggregate: ShipmentAggregate): string | null {
-    return consolidationCustomerKey(aggregate.lines);
+    return consolidationCustomerKey(aggregate.lines, aggregate.shipment.recipientSnapshot);
   }
 
   private async collectBlockers(

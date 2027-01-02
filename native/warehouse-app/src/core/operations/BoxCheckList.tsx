@@ -168,11 +168,15 @@ export function BoxChecks({
         type="button"
         onClick={() => setOpen(true)}
         className={cn(
-          'rounded bg-[#FFF1C7] px-2 font-semibold text-[#5E3B00]',
-          compact ? '' : 'py-1',
+          compact
+            ? 'flex h-11 items-center gap-2 rounded-[10px] border-0 bg-transparent px-4 text-base font-medium whitespace-nowrap text-[#1d1d1f] hover:bg-black/5'
+            : 'rounded-[10px] border border-[#d4d4d8] px-3 py-1 font-bold text-[#18181b]',
           className
         )}
       >
+        {compact ? (
+          <span className="h-2 w-2 rounded-full bg-[#ef4444]" aria-hidden />
+        ) : null}
         확인할 일 {count}
       </button>
       {open ? (

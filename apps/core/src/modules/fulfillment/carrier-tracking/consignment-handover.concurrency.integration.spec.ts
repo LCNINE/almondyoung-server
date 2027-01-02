@@ -97,7 +97,7 @@ describeIfDb('위탁 송장 전달 기록 — 동시성 (DB integration)', () =>
   }
 
   const record = (tx: DbTx, s: Seeded, actor: typeof first, key: string, at: Date) =>
-    manager.record({ holderId: s.holderId, dispatchAttemptIds: [s.attemptId] }, key, actor, at, tx);
+    manager.record({ holderId: s.holderId, dispatchAttemptIds: [s.attemptId], method: 'excel' }, key, actor, at, tx);
 
   async function stateNow(s: Seeded) {
     return observer.db.transaction(async (raw) => {

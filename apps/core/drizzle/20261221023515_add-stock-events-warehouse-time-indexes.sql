@@ -1,0 +1,2 @@
+CREATE INDEX "ix_stock_events_from_warehouse_time" ON "stock_events" USING btree ("from_warehouse_id","occurred_at");--> statement-breakpoint
+CREATE INDEX "ix_stock_events_to_warehouse_time" ON "stock_events" USING btree ("to_warehouse_id","occurred_at");

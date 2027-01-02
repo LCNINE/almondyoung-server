@@ -14,6 +14,7 @@ import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.sch
 import { LineCompositionManager } from '../../product-matching/line-composition/line-composition.manager';
 import { enqueueSalesOrderClaimProgress } from '../common/claim-progress';
 import { transitionCustomerReturn } from './customer-return-transition';
+import { eligibleReturnWarehouse } from './customer-return-destination';
 import { ACTIVE_PICKUP_STATUSES, mayHoldReservation, newPickupRow } from './customer-return-pickup.types';
 
 /** 교환 줄의 원본 — 원래 판매 줄에서 옮기는 칸(N12). */
@@ -65,6 +66,15 @@ export class CustomerReturnManager {
       // 교환 줄은 원래 줄의 굳은 구성을 복사한다 — 안 굳은 줄이 있으면 역시 쓰기 전에 거절한다(N12)
       const exchangeSources = kind === 'exchange' ? await this.loadExchangeSources(trx, lines) : null;
 
+      // 접수 때 반품 목적지를 고정한다. 순수 공급처 주문의 FO 창고는 NULL 이므로
+      // 직원이 목적지를 지정하기 전까지 미정으로 남긴다.
+      // 판매주문당 FO 는 하나다(uq_fulfillment_orders_sales_order).
+      const [fulfillmentOrder] = await trx
+        .select({ warehouseId: wmsTables.fulfillmentOrders.warehouseId })
+        .from(wmsTables.fulfillmentOrders)
+        .where(eq(wmsTables.fulfillmentOrders.salesOrderId, salesOrderId))
+        .limit(1);
+
       const [inserted] = await trx
         .insert(wmsTables.customerReturns)
         .values({
@@ -78,6 +88,7 @@ export class CustomerReturnManager {
           windowOverrideReason: fact.windowOverrideReason ?? null,
           requestedAt: new Date(fact.requestedAt),
           kind,
+          destinationWarehouseId: fulfillmentOrder?.warehouseId ?? null,
         })
         .onConflictDoNothing({ target: wmsTables.customerReturns.channelReturnId })
         .returning({ id: wmsTables.customerReturns.id });
@@ -129,6 +140,53 @@ export class CustomerReturnManager {
         occurredAt: new Date(fact.requestedAt),
       });
       return { customerReturnId: inserted.id, created: true };
+    }, tx);
+  }
+
+  /** 목적지가 없는 공급처 반품에 우리 창고를 한 번 지정한다. 도착 뒤에는 바꾸지 않는다. */
+  async assignDestination(
+    customerReturnId: string,
+    warehouseId: string,
+    tx?: DbTx,
+  ): Promise<{ destinationWarehouseId: string }> {
+    return this.dbService.run(async (trx) => {
+      const [record] = await trx
+        .select({
+          salesOrderId: wmsTables.customerReturns.salesOrderId,
+          status: wmsTables.customerReturns.status,
+          destinationWarehouseId: wmsTables.customerReturns.destinationWarehouseId,
+        })
+        .from(wmsTables.customerReturns)
+        .where(eq(wmsTables.customerReturns.id, customerReturnId))
+        .for('update');
+      if (!record) throw new NotFoundError(`Customer return ${customerReturnId} not found`);
+      if (record.status !== 'expected') throw new ConflictError('도착 전인 반품의 목적지만 지정할 수 있습니다.');
+      if (record.destinationWarehouseId) {
+        if (record.destinationWarehouseId !== warehouseId) {
+          throw new ConflictError('이 반품은 이미 다른 창고로 받기로 되어 있습니다.');
+        }
+        return { destinationWarehouseId: warehouseId };
+      }
+
+      const [fulfillmentOrder] = await trx
+        .select({ warehouseId: wmsTables.fulfillmentOrders.warehouseId })
+        .from(wmsTables.fulfillmentOrders)
+        .where(eq(wmsTables.fulfillmentOrders.salesOrderId, record.salesOrderId));
+      if (!fulfillmentOrder || fulfillmentOrder.warehouseId) {
+        throw new ConflictError('목적지가 없는 공급처 반품만 지정할 수 있습니다.');
+      }
+
+      const [warehouse] = await trx
+        .select({ id: wmsTables.warehouses.id })
+        .from(wmsTables.warehouses)
+        .where(and(eq(wmsTables.warehouses.id, warehouseId), eligibleReturnWarehouse));
+      if (!warehouse) throw new BadRequestError('반품을 받도록 설정된 창고를 골라 주세요.');
+
+      await trx
+        .update(wmsTables.customerReturns)
+        .set({ destinationWarehouseId: warehouseId })
+        .where(eq(wmsTables.customerReturns.id, customerReturnId));
+      return { destinationWarehouseId: warehouseId };
     }, tx);
   }
 

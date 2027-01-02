@@ -62,6 +62,15 @@ export const CART_CONTEXT_ATTRIBUTES: readonly string[] = [
   'subtotal',
 ];
 
+/**
+ * 엔진이 노출하지만 발급 시점에 **아직 평가하지 않는** 속성. 분류표 밖과 똑같이 fail-closed 다.
+ *
+ * `customer.id` 는 Medusa 2.24 에서 엔진이 새로 노출했다. 우리 폼은 만들지 않는다. 고객 고유라
+ * 평가할 수는 있지만, 폼이 만들기 시작할 때 `CUSTOMER_SCOPED_RULES` 로 옮기며 함께 구현한다.
+ * 여기 적는 것은 «봤고, 거절하기로 했다»는 기록이다 — 드리프트 가드가 그 결정을 요구한다.
+ */
+export const KNOWN_UNSUPPORTED_ATTRIBUTES: readonly string[] = ['customer.id'];
+
 export type IssuanceEligibility =
   | { eligible: true }
   | { eligible: false; reason: 'group_mismatch' }

@@ -15,6 +15,7 @@ import {
   isSplitQtyAllowed,
   shortageKindsText,
   splitUnreservedErrorText,
+  toOrderShortage,
   SPLIT_QTY_ERROR,
   STALL_BOARD_RESERVE_HREF,
   STALL_BOARD_AWAITING_MATCHING_HREF,
@@ -144,23 +145,28 @@ describe('order-progress shape', () => {
   });
 
   it('반품 단계 세부 상태는 반품 예정 기록의 상태 이름이다 (K8 PR 10)', () => {
-    for (const status of ['expected', 'arrived', 'inspected', 'held', 'refund_pending'] as const) {
+    for (const status of ['expected', 'arrived', 'inspected', 'held'] as const) {
       expect(stateLabel(`return:${status}`)).toBe(`반품 ${RETURN_STATUS_LABELS[status]}`);
     }
     expect(stateLabel('return:zzz')).toBe('반품 zzz');
     expect(stateLabel('return:held')).toBe('반품 환불 보류');
+    expect(stateLabel('return:refund_pending')).toBe('반품 환불 안 끝남');
   });
 
   it('교환 단계 세부 상태는 교환 상태 이름이다 (K8 PR11b)', () => {
     expect(stateLabel('exchange:expected')).toBe('교환 도착 대기');
     expect(stateLabel('exchange:held')).toBe('교환 보류');
-    expect(stateLabel('exchange:refund_pending')).toBe('교환 정산 실패');
+    expect(stateLabel('exchange:refund_pending')).toBe('교환 정산 안 끝남');
     expect(stateLabel('exchange:zzz')).toBe('교환 zzz');
     expect(stateLabel('exchange:toString')).toBe('교환 toString');
   });
 
   it('세부 상태 한국어 이름, 모르는 값은 그대로', () => {
     expect(stateLabel('awaiting_matching')).toBe('매칭 대기');
+    expect(stateLabel('wallet_check_wait')).toBe('결제 확인 대기');
+    expect(stateLabel('wallet_review_required')).toBe('결제 확인 대기 — 담당자가 다시 확인');
+    expect(stateLabel('wallet_refund_pending')).toBe('환불 진행 중 — 출고 보류');
+    expect(stateLabel('wallet_refunded_cancel_check')).toBe('전액 환불 — 주문 취소 확인');
     expect(stateLabel('return:collection_pending')).toBe('반품 collection_pending');
     expect(stateLabel('SOMETHING_NEW')).toBe('SOMETHING_NEW');
     expect(stateLabel(null)).toBe('');
@@ -177,25 +183,47 @@ describe('자동 멈춤 표시 (#1016 12번)', () => {
     expect(cardAlertText(1200, 2)).toBe('갇힘 1,200 · 자동 멈춤 2');
   });
 
-  it('행 배지 — 없으면 null, 여럿이면 행 번호를 잇고 마지막 오류를 title 에', () => {
+  const mark = (rule: string, lastError: string | null = null) => ({
+    rule,
+    row: 1,
+    since: '2026-10-08T00:00:00.000Z',
+    lastError,
+  });
+
+  it('행 배지 — 없으면 null', () => {
     expect(gaveUpBadge(undefined)).toBeNull();
     expect(gaveUpBadge([])).toBeNull();
-    expect(
-      gaveUpBadge([
-        {
-          rule: 'wake-awaiting-matching',
-          row: 12,
-          since: '2026-10-08T00:00:00.000Z',
-          lastError: 'boom',
-        },
-        {
-          rule: 'x',
-          row: 16,
-          since: '2026-10-08T00:00:00.000Z',
-          lastError: null,
-        },
-      ])
-    ).toEqual({ text: '자동 멈춤 · #12 #16', title: '#12 boom' });
+  });
+
+  it.each([
+    ['wake-awaiting-matching', '출고주문이 안 만들어짐'],
+    ['resume-pending-consolidation', '상자가 안 합쳐짐'],
+    ['resume-pending-cancellation', '취소한 상자 정리가 안 끝남'],
+  ])('%s — 안 끝난 일을 말로 적고 개발팀에 알리게 한다', (rule, label) => {
+    expect(gaveUpBadge([mark(rule, 'boom')])).toEqual({
+      text: `자동 멈춤 · ${label}`,
+      todo: '개발팀에 주문번호를 알려 주세요',
+      title: `${label}: boom`,
+    });
+  });
+
+  it('환불은 다시 시도할 수 있어 그것부터 하게 한다', () => {
+    expect(gaveUpBadge([mark('retry-channel-settlement')])).toEqual({
+      text: '자동 멈춤 · 환불이 안 끝남',
+      todo: '다시 시도해도 안 되면 개발팀에 주문번호를 알려 주세요',
+      title: '',
+    });
+  });
+
+  it('여럿이면 겹치지 않게 잇고, 모르는 규칙은 화면 글에 번호도 이름도 내지 않는다', () => {
+    const badge = gaveUpBadge([
+      mark('resume-pending-consolidation', 'a'),
+      mark('resume-pending-consolidation'),
+      mark('new-rule', 'b'),
+    ]);
+    expect(badge?.text).toBe('자동 멈춤 · 상자가 안 합쳐짐');
+    expect(badge?.title).toBe('상자가 안 합쳐짐: a\nnew-rule: b');
+    expect(gaveUpBadge([mark('new-rule')])?.text).toBe('자동 멈춤');
   });
 
   it('옛 core 응답(gaveUp 없음)도 그대로 받는다', () => {
@@ -453,4 +481,28 @@ describe('정체 보드 묶음', () => {
     expect(defaultStageOf('ship', [cell('plan', 0, 0), cell('track', 0, 0)])).toBe('plan');
     expect(defaultStageOf('cs', [cell('cancel', null, 0)])).toBe('cancel_request');
   });
+});
+
+describe('toOrderShortage', () => {
+  const shortage = {
+    shipmentId: 'box-1',
+    manifestVersion: 2,
+    consolidated: false,
+    splittable: true,
+    skuKinds: 1,
+    shortSkuKinds: 1,
+    items: [{ skuId: 'sku-1', skuName: '집게', shortQty: 1, expectedArrival: null }],
+  };
+
+  it('부족과 «부족 없음»을 그대로 읽는다', () => {
+    expect(toOrderShortage({ shortage })).toEqual(shortage);
+    expect(toOrderShortage({ success: true, data: { shortage: null } })).toBeNull();
+  });
+
+  it.each([[{}], [null], [{ shortage: { ...shortage, items: [] } }]])(
+    '못 읽은 응답 %j 는 «부족 없음»이 아니라 오류다',
+    (body) => {
+      expect(() => toOrderShortage(body)).toThrow();
+    }
+  );
 });

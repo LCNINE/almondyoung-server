@@ -396,7 +396,8 @@ function createdAtParam(fromDay: string, toDay: string) {
 type CsColumn = {
   key: string;
   label: string;
-  href: (fromDay: string, toDay: string) => string;
+  /** 같은 조건으로 거를 수 있는 목록이 없으면 null */
+  href: ((fromDay: string, toDay: string) => string) | null;
   counts: Map<string, number> | null;
   isLoading: boolean;
   /** 권한이 없어 가린 열이면 그 이유 */
@@ -450,8 +451,7 @@ export function CsBoard() {
     {
       key: 'returns',
       label: '반품 신청',
-      // 반품 목록(K8 PR 7)은 날짜 조건이 없다 — 날짜 링크 대신 목록으로 보낸다(K8 PR 10 N7)
-      href: () => '/cs/return-exchange',
+      href: null,
       counts: claimMap('return'),
       isLoading: claimGate.pending || claims.isLoading,
       hiddenReason: claimGate.hiddenReason,
@@ -484,22 +484,34 @@ export function CsBoard() {
     ? columns.reduce((total, column) => total + sumOf(column), 0)
     : null;
 
-  const cell = (column: CsColumn, value: number, fromDay: string, toDay: string, bold: boolean) =>
-    column.hiddenReason ? (
-      <span title={column.hiddenReason} className="text-[#BDBDBD]">
-        가림
-      </span>
-    ) : column.counts == null ? (
-      <span className="text-[#BDBDBD]">-</span>
-    ) : (
+  const cell = (column: CsColumn, value: number, fromDay: string, toDay: string, bold: boolean) => {
+    if (column.hiddenReason) {
+      return (
+        <span title={column.hiddenReason} className="text-[#BDBDBD]">
+          가림
+        </span>
+      );
+    }
+
+    if (column.counts == null) {
+      return <span className="text-[#BDBDBD]">-</span>;
+    }
+
+    const text = value.toLocaleString('ko-KR');
+    const tone = bold || value > 0 ? 'font-bold text-[#2B2B2B]' : 'text-[#9E9E9E]';
+
+    return column.href ? (
       <Link
         href={column.href(fromDay, toDay)}
         aria-label={`${column.label} ${value}건 목록 보기`}
-        className={cn('hover:underline', bold || value > 0 ? 'font-bold text-[#2B2B2B]' : 'text-[#9E9E9E]')}
+        className={cn('hover:underline', tone)}
       >
-        {value.toLocaleString('ko-KR')}
+        {text}
       </Link>
+    ) : (
+      <span className={tone}>{text}</span>
     );
+  };
 
   return (
     <div className="space-y-2">

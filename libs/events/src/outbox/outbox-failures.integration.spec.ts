@@ -3,6 +3,7 @@ import * as postgres from 'postgres';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
+import { singleDatabase } from '@app/db/testing/single-database';
 import { event, stream } from '@packages/event-contracts/types';
 import type { MessageEnvelope } from '@packages/event-contracts/types';
 import { StreamPublisher } from '../publishers/stream-publisher.service';
@@ -63,7 +64,7 @@ describeIfDb('OutboxFailuresService (PostgreSQL 통합)', () => {
           HARNESS,
           'outbox-failures-spec',
         );
-        const dbService = { db: tx } as never;
+        const dbService = singleDatabase({ db: tx }) as never;
         const dispatcher = new OutboxDispatcher(dbService, new Map([[HARNESS.topic.topic, publisher]]), {
           sequencedTopics: [HARNESS.topic.topic],
           maxRetries: 8,

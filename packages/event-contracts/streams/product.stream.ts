@@ -100,6 +100,7 @@ export interface ProductInfo {
   dimensions?: string;
   origin?: string;
   capacity?: string;
+  composition?: string;
   expirationDate?: string;
   manufacturer?: string;
   material?: string;
@@ -399,6 +400,7 @@ const ProductInfoSchema = z.object({
   dimensions: z.string().optional(),
   origin: z.string().optional(),
   capacity: z.string().optional(),
+  composition: z.string().optional(),
   expirationDate: z.string().optional(),
   manufacturer: z.string().optional(),
   material: z.string().optional(),

@@ -18,8 +18,8 @@ export function register() {
     return;
   }
 
-  // Medusa v2.13.4 는 HTTP span 에 요청 헤더를 통째로 스프레드한다. redaction 래퍼가
-  // 내보내기 직전에 걸러낸다 — 자세한 근거는
+  // Medusa 는 HTTP span 에 요청 헤더를 점 없는 이름 그대로 펼친다(2.24 는 자격증명처럼 보이는 이름만 뺀다).
+  // redaction 래퍼가 내보내기 직전에 헤더 전부를 걸러낸다 — 자세한 근거는
   // docs/superpowers/specs/2026-08-14-medusa-otel-credential-redaction-design.md
   const exporter = new RedactingSpanExporter(
     new OTLPTraceExporter({
@@ -35,7 +35,8 @@ export function register() {
   registerOtel({
     serviceName: process.env.OTEL_SERVICE_NAME ?? 'almond-young-medusa',
     exporter,
-    logRecordProcessors: [new BatchLogRecordProcessor(logExporter)],
+    // SDK 3 부터 처리기는 exporter 를 옵션 객체로 받는다. 그대로 넘기면 오류 없이 로그가 안 나간다.
+    logRecordProcessors: [new BatchLogRecordProcessor({ exporter: logExporter })],
     // 샘플링은 기본값(전량)에 기대지 않고 명시한다 — 정책·비율·근거는 src/observability/trace-sampler.ts (#710).
     sampler: createTraceSampler(),
     instrument: {

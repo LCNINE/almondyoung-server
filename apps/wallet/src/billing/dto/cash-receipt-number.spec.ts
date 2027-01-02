@@ -1,7 +1,7 @@
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { CmsBankAccountDto } from './index';
-import { cmsReceiptFields } from '../../cms/cms-receipt-fields';
+import { cashReceiptNumberUpdate } from '../../cms/cms-receipt-fields';
 
 const account = {
   paymentCompany: '088',
@@ -35,8 +35,8 @@ describe('CmsBankAccountDto.cashReceiptNumber', () => {
   });
 });
 
-describe('cmsReceiptFields 에 null 이 와도', () => {
-  it('수정 때 기존 설정을 끄지 않는다', () => {
-    expect(cmsReceiptFields(null, 'keep')).toEqual({});
+describe('cashReceiptNumberUpdate 에 null 이 와도', () => {
+  it('번호를 지우는 것으로 본다', () => {
+    expect(cashReceiptNumberUpdate(null)).toEqual({ cashReceiptNumber: null });
   });
 });

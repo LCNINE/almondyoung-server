@@ -98,6 +98,7 @@ async function withFoLabels<T extends { id: string; salesOrderId: string | null;
         .select({
           id: wmsTables.salesOrders.id,
           displayOrderNo: wmsTables.salesOrders.displayOrderNo,
+          channelOrderId: wmsTables.salesOrders.channelOrderId,
           salesChannel: wmsTables.salesOrders.salesChannel,
         })
         .from(wmsTables.salesOrders)
@@ -115,7 +116,7 @@ async function withFoLabels<T extends { id: string; salesOrderId: string | null;
     const order = row.salesOrderId ? orderById.get(row.salesOrderId) : undefined;
     return {
       ...row,
-      displayOrderNo: order?.displayOrderNo ?? null,
+      displayOrderNo: order?.displayOrderNo ?? order?.channelOrderId ?? null,
       salesChannel: order?.salesChannel ?? null,
       warehouseName: row.warehouseId ? (warehouseNameById.get(row.warehouseId) ?? null) : null,
       consolidation: consolidations.get(row.id) ?? null,

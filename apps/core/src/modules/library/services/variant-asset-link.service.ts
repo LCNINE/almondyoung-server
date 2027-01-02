@@ -10,6 +10,10 @@ import {
   digitalAssetFileVersions,
 } from '../schema/library.schema';
 import {
+  assertDraftOnlyVariantsEditor,
+  lockMastersOfVariants,
+} from '../../catalog/core/products/services/draft-owner';
+import {
   DigitalAssetFileVersionDto,
   DigitalAssetResponseDto,
 } from '../dto/digital-asset-response.dto';
@@ -69,8 +73,11 @@ export class VariantAssetLinkService {
     assetIds: string[],
     operatorId: string | undefined,
     tx?: LibraryTx,
+    editorId?: string,
   ): Promise<void> {
     return this.dbService.run(async (trx) => {
+      await this.lockForEdit(trx, variantId, editorId);
+
       const unique = Array.from(new Set(assetIds));
       if (unique.length > 0) {
         const existing = await trx
@@ -105,8 +112,11 @@ export class VariantAssetLinkService {
     assetId: string,
     operatorId: string | undefined,
     tx?: LibraryTx,
+    editorId?: string,
   ): Promise<void> {
     return this.dbService.run(async (trx) => {
+      await this.lockForEdit(trx, variantId, editorId);
+
       const [asset] = await trx
         .select({ id: digitalAssets.id, deletedAt: digitalAssets.deletedAt })
         .from(digitalAssets)
@@ -121,8 +131,10 @@ export class VariantAssetLinkService {
     }, tx);
   }
 
-  async removeLink(variantId: string, assetId: string, tx?: LibraryTx): Promise<void> {
+  async removeLink(variantId: string, assetId: string, tx?: LibraryTx, editorId?: string): Promise<void> {
     return this.dbService.run(async (trx) => {
+      await this.lockForEdit(trx, variantId, editorId);
+
       await trx
         .delete(productVariantDigitalAssetLinks)
         .where(
@@ -202,6 +214,11 @@ export class VariantAssetLinkService {
   }
 
   // ── private ────────────────────────────────────────────────────────────────
+
+  private async lockForEdit(trx: LibraryTx, variantId: string, editorId: string | undefined): Promise<void> {
+    await lockMastersOfVariants(trx, [variantId]);
+    await assertDraftOnlyVariantsEditor(trx, [variantId], editorId);
+  }
 
   private async _loadFileVersions(
     versionIds: string[],

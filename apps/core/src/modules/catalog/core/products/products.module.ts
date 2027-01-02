@@ -24,6 +24,7 @@ import { ProductAddonController } from '../addons/product-addon.controller';
 import { ProductAddonService } from '../addons/product-addon.service';
 import { ProductAddonManager } from '../addons/product-addon.manager';
 import { ProductAddonReader } from '../addons/product-addon.reader';
+import { ProductAddonRecommendationReader } from '../addons/product-addon-recommendation.reader';
 import { ProductSellableQuantityModule } from '../../../inventory/product-sellable-quantity/product-sellable-quantity.module';
 
 @Module({
@@ -51,6 +52,7 @@ import { ProductSellableQuantityModule } from '../../../inventory/product-sellab
     ProductModel3dProjection,
     VariantDisplayNameReader,
     ProductAddonReader,
+    ProductAddonRecommendationReader,
     ProductAddonManager,
     ProductAddonService,
   ],

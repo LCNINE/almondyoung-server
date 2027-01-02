@@ -56,3 +56,24 @@ describe("재고 관련 실패", () => {
     expect(toCheckoutErrorCode(new Error("payment declined"))).toBeNull()
   })
 })
+
+describe("쿠폰 관련 실패", () => {
+  it("만료된 쿠폰은 코드로 잡는다", () => {
+    expect(toCheckoutErrorCode(new Error("COUPON_EXPIRED"))).toBe(
+      CHECKOUT_ERROR_CODES.couponExpired
+    )
+  })
+
+  // Medusa 2.24 는 꺼진 프로모션이 붙은 카트를 주문으로 바꾸지 않는다(원문은 Medusa 의 것).
+  it("결제 도중 꺼진 쿠폰은 코드로 잡는다", () => {
+    expect(
+      toCheckoutErrorCode(new Error("Promotion SUMMER-10 is not active."))
+    ).toBe(CHECKOUT_ERROR_CODES.couponInactive)
+  })
+
+  it("배송비 쿠폰이 겹친 카트는 코드로 잡는다", () => {
+    expect(toCheckoutErrorCode("SHIPPING_COUPON_STACKED")).toBe(
+      CHECKOUT_ERROR_CODES.shippingCouponStacked
+    )
+  })
+})

@@ -1,0 +1,1 @@
+ALTER TABLE "product_sellable_quantity_projections" ADD COLUMN "unlimited_stock" boolean DEFAULT false NOT NULL;

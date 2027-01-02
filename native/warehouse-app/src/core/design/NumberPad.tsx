@@ -44,7 +44,9 @@ export function NumberPad({
 
   return (
     <div className="grid grid-cols-3 gap-2">
-      {keyboard && <PadKeys onDigit={pressDigit} onBackspace={pressBackspace} />}
+      {keyboard && (
+        <PadKeys onDigit={pressDigit} onBackspace={pressBackspace} />
+      )}
       {DIGITS.map((d) => (
         <button
           key={d}
@@ -89,7 +91,13 @@ export function NumberPad({
   );
 }
 
-function PadKeys({ onDigit, onBackspace }: { onDigit: (d: string) => void; onBackspace: () => void }) {
+function PadKeys({
+  onDigit,
+  onBackspace,
+}: {
+  onDigit: (d: string) => void;
+  onBackspace: () => void;
+}) {
   useHumanKeys((key: string) => {
     if (/^\d$/.test(key)) {
       onDigit(key);

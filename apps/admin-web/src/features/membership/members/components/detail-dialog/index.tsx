@@ -529,8 +529,13 @@ function AdjustForm({ userId }: { userId: string }) {
       toast.success('구독 기간이 조정되었습니다.');
       setDays('');
       setReason('');
-    } catch {
-      toast.error('구독 기간 조정에 실패했습니다.');
+    } catch (error) {
+      const { response } = error as {
+        response?: { data?: { message?: string } };
+      };
+      toast.error(
+        response?.data?.message ?? '구독 기간 조정에 실패했습니다.'
+      );
     }
   };
 

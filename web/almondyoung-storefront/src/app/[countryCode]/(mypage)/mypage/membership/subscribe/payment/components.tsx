@@ -34,6 +34,7 @@ import {
   subscribeWithBillingMethod,
   createMembershipCheckoutIntent,
   recordMembershipTermsAgreement,
+  getCurrentSubscription,
   getMyArrears,
 } from "@lib/api/membership"
 import { setPendingPaymentMode } from "@lib/utils/checkout-intent-map"
@@ -343,13 +344,20 @@ export function MembershipForm({
           router.push(`/${countryCode}/mypage/membership`)
           return
         }
-        if (error instanceof HttpApiError) {
-          toast.error(error.message)
-        } else {
-          toast.error(
-            error instanceof Error ? error.message : tPm("membershipJoinFailed")
-          )
+        // 화면을 연 뒤에 가입이 끝났으면 서버가 409 로 거절한다. 미납과 같은 이유로 다시 물어 본다.
+        const current = await getCurrentSubscription().catch(() => null)
+        if (current && !current.adminGrant) {
+          toast.success(tPm("alreadyMemberToast"))
+          router.push(`/${countryCode}/mypage/membership`)
+          return
         }
+
+        // 서버 액션 경계를 넘은 오류는 Next 가 영어 안내문으로 바꿔 놓으므로 그대로 보여 주지 않는다.
+        toast.error(
+          error instanceof HttpApiError
+            ? error.message
+            : tPm("membershipJoinFailed")
+        )
         console.error(error)
       }
     })

@@ -59,9 +59,13 @@ type WithSelection<T> = BaseProps<T> & {
      * false를 반환하면 체크박스가 비활성화됩니다.
      */
     isRowSelectable?: (row: T) => boolean;
+    unselectableLabel?: (row: T) => string | undefined;
+    /** 체크박스를 읽을 때 쓸 줄 이름. 넘기면 이름 선택, 못 고르는 까닭으로 읽힌다 */
+    rowLabel?: (row: T) => string;
     selectedRowClassName?: string;
     /** 체크박스 아래에 그릴 것(행 번호 등) */
     renderUnderCheckbox?: (row: T) => React.ReactNode;
+    selectAllDisabled?: boolean;
 };
 
 type WithoutSelection<T> = BaseProps<T> & {
@@ -70,8 +74,11 @@ type WithoutSelection<T> = BaseProps<T> & {
     selectedRowKeys?: never;
     onSelectedRowKeysChange?: never;
     isRowSelectable?: never;
+    unselectableLabel?: never;
+    rowLabel?: never;
     selectedRowClassName?: never;
     renderUnderCheckbox?: never;
+    selectAllDisabled?: never;
 };
 
 export type MergedDataTableProps<T> = WithSelection<T> | WithoutSelection<T>;
@@ -93,6 +100,12 @@ export function isRowClickIgnored(e: React.MouseEvent<HTMLElement>): boolean {
     if (target.closest(ROW_CLICK_IGNORED)) return true;
 
     return Boolean(window.getSelection()?.toString());
+}
+
+function checkboxLabel(name: string | undefined, blocked: string | undefined): string {
+    if (!name) return blocked || '행 선택';
+
+    return blocked ? `${name} 선택, ${blocked}` : `${name} 선택`;
 }
 
 type RowMeta<T> = {
@@ -130,8 +143,11 @@ export function MergedDataTable<T extends Record<string, unknown>>(
         selectedRowKeys,
         onSelectedRowKeysChange,
         isRowSelectable,
+        unselectableLabel,
+        rowLabel,
         selectedRowClassName = 'bg-[#d6e8fb]',
         renderUnderCheckbox,
+        selectAllDisabled = false,
     } = props as WithSelection<T>;
 
     const [sortConfig, setSortConfig] = useState<{
@@ -276,6 +292,7 @@ export function MergedDataTable<T extends Record<string, unknown>>(
                                             : false
                                         }
                                         onCheckedChange={(v) => handleSelectAll(!!v)}
+                                        disabled={selectAllDisabled}
                                         aria-label="모두 선택"
                                     />
                                 </div>
@@ -375,7 +392,12 @@ export function MergedDataTable<T extends Record<string, unknown>>(
                                                     onCheckedChange={() =>
                                                         handleToggleRow(groupId, rowId, canSelect)
                                                     }
-                                                    aria-label="행 선택"
+                                                    aria-label={
+                                                        checkboxLabel(
+                                                            rowLabel?.(row),
+                                                            canSelect ? undefined : unselectableLabel?.(row),
+                                                        )
+                                                    }
                                                 />
                                             </div>
                                             {renderUnderCheckbox?.(row)}

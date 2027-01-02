@@ -8,6 +8,8 @@ export const channelQueryKeys = {
   summary: ['order-collection-failures', 'summary'] as const,
   failuresList: (query: Record<string, unknown>) =>
     [...channelQueryKeys.failures, 'list', query] as const,
+  failuresCount: (query: Record<string, unknown>) =>
+    [...channelQueryKeys.failures, 'count', query] as const,
   failure: (id: string) => [...channelQueryKeys.failures, id] as const,
 
   orderCollection: ['order-collection', 'status'] as const,
@@ -17,6 +19,9 @@ export const channelQueryKeys = {
   mismatchSummary: ['order-reconcile-findings', 'summary'] as const,
   // 예약 대사 멈춘 회차(#1247) — 화면 하나, 키 하나
   reservationRuns: ['reservation-reconcile-runs'] as const,
+
+  // 마켓 재고 전송 문제(#1246)
+  marketStockIssues: ['market-stock-issues'] as const,
 
   mismatchList: (scope: MismatchListScope) =>
     ['order-reconcile-findings', 'list', scope] as const,

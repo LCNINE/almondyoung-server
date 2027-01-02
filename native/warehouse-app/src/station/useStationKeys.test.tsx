@@ -9,7 +9,13 @@ function Layer({ actions }: { actions: readonly StationAction[] }) {
   return <input aria-label="입력" />;
 }
 
-function Harness({ actions, onRejected }: { actions: readonly StationAction[]; onRejected: () => void }) {
+function Harness({
+  actions,
+  onRejected,
+}: {
+  actions: readonly StationAction[];
+  onRejected: () => void;
+}) {
   useStationKeyCapture(onRejected);
   return <Layer actions={actions} />;
 }
@@ -27,7 +33,13 @@ function setup(actions: readonly StationAction[], extra?: React.ReactNode) {
 
 const make = (key: StationAction['key'], enabled = true) => {
   const run = vi.fn();
-  const action: StationAction = { id: `a-${key}`, key, label: key, enabled, run };
+  const action: StationAction = {
+    id: `a-${key}`,
+    key,
+    label: key,
+    enabled,
+    run,
+  };
   return { action, run };
 };
 
@@ -58,13 +70,16 @@ describe('useStationKeyCapture', () => {
     ['F5', { ctrlKey: true }],
     ['F5', { shiftKey: true }],
     ['F10', { shiftKey: true }],
-  ] as const)('%s + 수식키 %o 는 기본 동작(강력 새로고침 등)만 막고 아무것도 돌리지 않는다', (key, mods) => {
-    const target = make(key);
-    const { onRejected } = setup([target.action]);
-    expect(fireEvent.keyDown(window, { key, ...mods })).toBe(false);
-    expect(target.run).not.toHaveBeenCalled();
-    expect(onRejected).not.toHaveBeenCalled();
-  });
+  ] as const)(
+    '%s + 수식키 %o 는 기본 동작(강력 새로고침 등)만 막고 아무것도 돌리지 않는다',
+    (key, mods) => {
+      const target = make(key);
+      const { onRejected } = setup([target.action]);
+      expect(fireEvent.keyDown(window, { key, ...mods })).toBe(false);
+      expect(target.run).not.toHaveBeenCalled();
+      expect(onRejected).not.toHaveBeenCalled();
+    }
+  );
 
   it('Alt+F4 는 건드리지 않는다(창이 닫혀야 한다)', () => {
     const f4 = make('F4');
@@ -96,7 +111,10 @@ describe('useStationKeyCapture', () => {
   it('확인창이 열려 있으면 Esc 는 확인창 몫, 기능키는 막고 돌리지 않고 거절을 알린다', () => {
     const esc = make('Escape');
     const f10 = make('F10');
-    const { onRejected } = setup([esc.action, f10.action], <div role="dialog" aria-modal="true" />);
+    const { onRejected } = setup(
+      [esc.action, f10.action],
+      <div role="dialog" aria-modal="true" />
+    );
     expect(fireEvent.keyDown(window, { key: 'Escape' })).toBe(true);
     expect(esc.run).not.toHaveBeenCalled();
     expect(fireEvent.keyDown(window, { key: 'F10' })).toBe(false);

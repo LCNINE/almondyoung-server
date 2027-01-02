@@ -403,8 +403,12 @@ describe('VarianceReviewScreen 버튼 배치', () => {
 
   it('핸드헬드에서는 두 버튼 모두 폭을 꽉 채운다', async () => {
     renderScreen([]);
-    expect(await screen.findByRole('button', { name: /실사 완료/ })).toHaveClass('w-full');
-    expect(screen.getByRole('button', { name: '조정 미리보기' })).toHaveClass('w-full');
+    expect(
+      await screen.findByRole('button', { name: /실사 완료/ })
+    ).toHaveClass('w-full');
+    expect(screen.getByRole('button', { name: '조정 미리보기' })).toHaveClass(
+      'w-full'
+    );
   });
 
   it('스테이션에서는 두 버튼 모두 오른쪽 정렬한 보통 크기다', async () => {

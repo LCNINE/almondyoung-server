@@ -19,8 +19,10 @@ import { FulfillmentsService } from '../../modules/fulfillment/services/fulfillm
 import { ShipmentPlanningService } from '../../modules/fulfillment/services/shipment-planning.service';
 import { ChannelCancelRequestService } from '../../modules/sales-order/channel-cancel-request/channel-cancel-request.service';
 import { SalesOrdersController } from '../../modules/sales-order/controllers/sales-orders.controller';
+import { RelatedOrdersService } from '../../modules/sales-order/related-orders/related-orders.service';
 import { SalesOrderAmendmentsService } from '../../modules/sales-order/services/sales-order-amendments.service';
 import { SalesOrderListViewService } from '../../modules/sales-order/services/sales-order-list-view.service';
+import { SalesOrderSearchAccessService } from '../../modules/sales-order/services/sales-order-search-access.service';
 import { SalesOrderShipmentOperationsService } from '../../modules/sales-order/services/sales-order-shipment-operations.service';
 import { SalesOrdersService } from '../../modules/sales-order/services/sales-orders.service';
 import { StoreSalesOrdersService } from '../../modules/sales-order/services/store-sales-orders.service';
@@ -73,7 +75,12 @@ class TestTenantStatusSource extends TenantStatusSource {
   }
 
   fetch(): Promise<ReadonlyMap<string, TenantStatus>> {
-    return Promise.resolve(new Map<string, TenantStatus>([['1', 'active'], ['2', 'active']]));
+    return Promise.resolve(
+      new Map<string, TenantStatus>([
+        ['1', 'active'],
+        ['2', 'active'],
+      ]),
+    );
   }
 }
 
@@ -125,6 +132,8 @@ describe('Core 주문·출고 배송지 PII HTTP 경계', () => {
           },
         },
         { provide: SalesOrderListViewService, useValue: { list: () => ({ data: [order('1')] }) } },
+        { provide: RelatedOrdersService, useValue: {} },
+        { provide: SalesOrderSearchAccessService, useValue: { list: () => ({ data: [order('1')] }) } },
         { provide: SalesOrderAmendmentsService, useValue: {} },
         { provide: StoreSalesOrdersService, useValue: {} },
         { provide: ChannelCancelRequestService, useValue: {} },

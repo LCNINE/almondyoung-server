@@ -3,9 +3,11 @@
 import { walletApi } from '@/lib/api/domains/wallet';
 import type { RefundKind } from '@/lib/api/domains/wallet/refund-kind';
 import { salesOrders } from '@/lib/api/domains/orders';
+import type { RefundWait } from '@/lib/api/domains/orders/refund-wait.shape';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { walletQueryKeys } from './query-keys';
 import type {
+  CashReceiptAttentionItem,
   CreateFeeRatePayload,
   CreateRegionPayload,
   PutRegionMethodItem,
@@ -73,6 +75,33 @@ export const useRefundIntent = (intentId: string) => {
 };
 useRefundIntent.permission = ['payment.refund.execute'] as const satisfies PermissionRequirement;
 
+const useRefundWaitMutation = (
+  intentId: string,
+  mutationFn: (intentId: string) => Promise<RefundWait | null>
+) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => mutationFn(intentId),
+    onSuccess: (wait) =>
+      queryClient.setQueryData(walletQueryKeys.refundWait(intentId), wait),
+  });
+};
+
+/** 전액 환불을 보내기 전에 출고를 멈춘다 */
+export const useStartRefundWait = (intentId: string) =>
+  useRefundWaitMutation(intentId, salesOrders.startRefundWait);
+useStartRefundWait.permission = ['order.order.cancel'] as const satisfies PermissionRequirement;
+
+/** 환불이 끝났는지 지금 확인해 주문 취소까지 잇는다 */
+export const useCheckRefundWait = (intentId: string) =>
+  useRefundWaitMutation(intentId, salesOrders.checkRefundWait);
+useCheckRefundWait.permission = ['order.order.cancel'] as const satisfies PermissionRequirement;
+
+/** 환불하지 않기로 하고 출고 보류를 푼다 */
+export const useReleaseRefundWait = (intentId: string) =>
+  useRefundWaitMutation(intentId, salesOrders.releaseRefundWait);
+useReleaseRefundWait.permission = ['order.order.cancel'] as const satisfies PermissionRequirement;
+
 export const useApproveRefundRequest = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -105,6 +134,30 @@ export const useRejectRefundRequest = () => {
   });
 };
 useRejectRefundRequest.permission = ['payment.refund.execute'] as const satisfies PermissionRequirement;
+
+export const useRetryCashReceipt = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (item: Pick<CashReceiptAttentionItem, 'source' | 'receiptId' | 'providerReceiptId'>) => {
+      if (item.source === 'AUDIT' || !item.receiptId) {
+        const result = await walletApi.retryCashReceiptAudit(item.providerReceiptId);
+
+        return { outcome: result.resolved ? 'done' : 'not-resolved' } as const;
+      }
+
+      const result = await walletApi.retryCashReceipt(item.receiptId);
+
+      if (result.status === 'PENDING') return { outcome: 'pending' } as const;
+
+      return { outcome: result.attentionReason === null ? 'done' : 'not-resolved' } as const;
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: walletQueryKeys.cashReceiptAttention() });
+    },
+  });
+};
+useRetryCashReceipt.permission = ['payment.payment.write'] as const satisfies PermissionRequirement;
 
 export const useConfirmBankTransfer = () => {
   const queryClient = useQueryClient();

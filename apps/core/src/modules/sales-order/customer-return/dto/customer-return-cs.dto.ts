@@ -1,6 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
 
+export class AssignCustomerReturnDestinationDto {
+  @ApiProperty({ description: '반품을 받을 우리 창고 ID' })
+  @IsString({ message: '올바른 창고를 골라 주세요.' })
+  @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, {
+    message: '올바른 창고를 골라 주세요.',
+  })
+  warehouseId: string;
+}
+
 /** 반품 미도착 닫기 — 온전히 도착한 벌만 남기고 나머지를 닫는다(K8 PR6b N8) */
 export class CloseCustomerReturnMissingDto {
   @ApiProperty({ maxLength: 500, description: 'CS 가 남기는 사유' })
@@ -12,7 +21,10 @@ export class CloseCustomerReturnMissingDto {
 
 /** 보류 정산 — 보류 차감(원)을 정해 정산을 연다. 0 이면 차감 없이(K8 PR6b N2) */
 export class SettleHeldCustomerReturnDto {
-  @ApiProperty({ minimum: 0, description: '보류 차감(원). 남은 돈보다 크면 Medusa 가 남은 만큼만 뺀다(N3)' })
+  @ApiProperty({
+    minimum: 0,
+    description: '보류 차감(원). 상품값을 넘으면 400. 택배비를 뺀 남은 돈보다 크면 Medusa 가 남은 만큼만 뺀다(N3)',
+  })
   @IsInt()
   @Min(0)
   deduction: number;

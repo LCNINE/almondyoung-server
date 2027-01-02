@@ -4,7 +4,10 @@ import { Printer } from 'lucide-react';
 import { Button } from '../../core/design/Button';
 import { ConfirmDialog } from '../../core/design/ConfirmDialog';
 import { useApiClient } from '../../core/data/ApiClientProvider';
-import { localStoragePrefs, type DevicePrefs } from '../../core/data/devicePrefs';
+import {
+  localStoragePrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
 import { errorMessage } from '../../core/data/errorMessage';
 import { cn } from '../../core/design/cn';
 import { PrinterFailureDetail } from '../../core/hardware/print/PrinterFailureDetail';
@@ -31,9 +34,12 @@ import {
   type BatchPrintResult,
 } from './waybillLabel';
 
-const PRINTER_BUSY_MESSAGE = '다른 송장을 인쇄하고 있어요. 그 인쇄가 끝나면 이어서 인쇄해요.';
-const SECONDARY = 'border border-gray-300 bg-white text-gray-700 hover:bg-gray-50';
-const OUTLINE = 'gap-2 border border-[#e4e4e7] bg-white text-[#27272a] hover:bg-[#eff6ff] hover:brightness-100';
+const PRINTER_BUSY_MESSAGE =
+  '다른 송장을 인쇄하고 있어요. 그 인쇄가 끝나면 이어서 인쇄해요.';
+const SECONDARY =
+  'border border-gray-300 bg-white text-gray-700 hover:bg-gray-50';
+const OUTLINE =
+  'gap-2 border border-[#e4e4e7] bg-white text-[#27272a] hover:bg-[#eff6ff] hover:brightness-100';
 
 type Phase =
   | { kind: 'idle' }
@@ -52,7 +58,8 @@ type Phase =
   | { kind: 'done'; result: BatchPrintResult };
 
 /** 서버 판정상 한 번이라도 나간 송장 */
-const wasPrinted = (state: BatchLabelState) => state.state === 'current' || state.state === 'reprint_required';
+const wasPrinted = (state: BatchLabelState) =>
+  state.state === 'current' || state.state === 'reprint_required';
 
 function formatPrintedAt(iso: string): string {
   return new Date(iso).toLocaleString('ko-KR', {
@@ -67,7 +74,8 @@ function formatPrintedAt(iso: string): string {
 /** 같은 사유를 한 줄로 — 실패한 박스의 shipmentId 는 현장이 읽을 수 있는 값이 아니다. */
 function groupSkipped(result: BatchPrintResult): Array<[string, number]> {
   const counts = new Map<string, number>();
-  for (const s of result.skipped) counts.set(s.message, (counts.get(s.message) ?? 0) + 1);
+  for (const s of result.skipped)
+    counts.set(s.message, (counts.get(s.message) ?? 0) + 1);
   return [...counts.entries()];
 }
 
@@ -159,7 +167,14 @@ export function BatchLabelPrintButton({
           setNotice('다시 인쇄할 송장이 없어요.');
           return;
         }
-        setPhase({ kind: 'confirm', shipmentIds: fresh, last: lastResult, retry: true, alreadyPrinted: 0, retryable: true });
+        setPhase({
+          kind: 'confirm',
+          shipmentIds: fresh,
+          last: lastResult,
+          retry: true,
+          alreadyPrinted: 0,
+          retryable: true,
+        });
         return;
       }
       // 판정도 새로 받는다 — 화면을 연 뒤 다른 기기가 뽑았으면 확인창이 알리고, «다시» 단추도 그 판정으로 나타난다.
@@ -173,12 +188,25 @@ export function BatchLabelPrintButton({
         setNotice('인쇄할 상자가 없어요.');
         return;
       }
-      const printed = states ? new Set(states.filter(wasPrinted).map((state) => state.shipmentId)) : null;
-      const alreadyPrinted = printed ? shipmentIds.filter((id) => printed.has(id)).length : null;
+      const printed = states
+        ? new Set(states.filter(wasPrinted).map((state) => state.shipmentId))
+        : null;
+      const alreadyPrinted = printed
+        ? shipmentIds.filter((id) => printed.has(id)).length
+        : null;
       const retryable = states !== null && reprintTargets(states).length > 0;
       // 방금 시작한 배치라도 다른 기기가 뽑았거나 판정을 못 받았으면 묻는다 — 같은 번호 송장이 두 장 나오지 않게
-      if (auto && alreadyPrinted === 0 && !readBatchPrintedAt(prefs, batchId)) direct = shipmentIds;
-      else setPhase({ kind: 'confirm', shipmentIds, last: lastResult, retry: false, alreadyPrinted, retryable });
+      if (auto && alreadyPrinted === 0 && !readBatchPrintedAt(prefs, batchId))
+        direct = shipmentIds;
+      else
+        setPhase({
+          kind: 'confirm',
+          shipmentIds,
+          last: lastResult,
+          retry: false,
+          alreadyPrinted,
+          retryable,
+        });
     } catch (error) {
       setNotice(errorMessage(error));
     } finally {
@@ -215,7 +243,8 @@ export function BatchLabelPrintButton({
         shouldStop: () => stopRequested.current,
       });
       // 한 장도 안 나왔으면 기록하지 않는다 — 다음 확인창이 「이미 인쇄」라고 거짓말하게 된다.
-      if (result.printed.length > 0) writeBatchPrintedAt(prefs, batchId, now().toISOString());
+      if (result.printed.length > 0)
+        writeBatchPrintedAt(prefs, batchId, now().toISOString());
       setPhase({ kind: 'done', result });
     } catch (error) {
       // 여기서 새면 phase 가 running 에 남아 화면 이동이 영영 막힌다.
@@ -257,7 +286,10 @@ export function BatchLabelPrintButton({
   const printedAt = readBatchPrintedAt(prefs, batchId);
   const reprintCount = states ? reprintTargets(states).length : 0;
   // 아직 한 장도 안 나간 배치면 «다시» 는 «송장 인쇄» 와 같은 일이다 — 주 버튼을 하나로 둔다
-  const showRetry = reprintCount > 0 && (states ?? []).some(wasPrinted) && phase.kind !== 'running';
+  const showRetry =
+    reprintCount > 0 &&
+    (states ?? []).some(wasPrinted) &&
+    phase.kind !== 'running';
   const skippedGroups = lastResult ? groupSkipped(lastResult) : [];
   const confirmMessage =
     phase.kind !== 'confirm'
@@ -266,7 +298,9 @@ export function BatchLabelPrintButton({
         ? `바뀌었거나 인쇄되지 않은 ${phase.shipmentIds.length}건만 다시 보내요. 인쇄가 끝날 때까지 이 화면을 떠나지 마세요.`
         : phase.alreadyPrinted !== null && phase.alreadyPrinted > 0
           ? `이미 인쇄한 송장이 ${phase.alreadyPrinted}건 있어요. 같은 번호의 송장이 한 번 더 나와요.` +
-            (phase.retryable ? ' 안 나온 것만 뽑으려면 취소하고 «바뀐·미출력 송장만 다시»를 눌러 주세요.' : '')
+            (phase.retryable
+              ? ' 안 나온 것만 뽑으려면 취소하고 «바뀐·미출력 송장만 다시»를 눌러 주세요.'
+              : '')
           : printedAt
             ? `이 기기에서 ${formatPrintedAt(printedAt)} 에 이미 인쇄했어요. 같은 번호의 송장이 한 번 더 나와요.`
             : phase.alreadyPrinted === null
@@ -283,7 +317,9 @@ export function BatchLabelPrintButton({
           onClick={() => void prepare()}
         >
           {outline ? <Printer className="h-4 w-4" aria-hidden /> : null}
-          {phase.kind === 'running' ? `인쇄 중 ${phase.done}/${phase.total}` : label}
+          {phase.kind === 'running'
+            ? `인쇄 중 ${phase.done}/${phase.total}`
+            : label}
         </Button>
         {phase.kind === 'running' && (
           <Button
@@ -301,12 +337,18 @@ export function BatchLabelPrintButton({
         {/* 서버 판정(바뀐 송장·안 나온 송장)이 있으면 이 기기에서 인쇄한 적이 없어도 보인다 — 다른 PC 의 출력,
             작업 중 바뀐 송장도 여기서 다시 뽑는다(스펙 §10.5). 대상은 누를 때 서버에서 새로 받는다. */}
         {showRetry && (
-          <Button type="button" disabled={disabled} onClick={() => void prepare(true)}>
+          <Button
+            type="button"
+            disabled={disabled}
+            onClick={() => void prepare(true)}
+          >
             바뀐·미출력 송장만 다시
           </Button>
         )}
         {showRetry && (
-          <span className="self-center text-sm text-red-600">재출력 필요 {reprintCount}</span>
+          <span className="self-center text-sm text-red-600">
+            재출력 필요 {reprintCount}
+          </span>
         )}
       </div>
 
@@ -319,22 +361,27 @@ export function BatchLabelPrintButton({
       {phase.kind === 'done' && (
         <div className="space-y-1 text-sm">
           <p role="status">
-            프린터로 보냄 {phase.result.printed.length} · 실패 {phase.result.skipped.length} · 미인쇄{' '}
+            프린터로 보냄 {phase.result.printed.length} · 실패{' '}
+            {phase.result.skipped.length} · 미인쇄{' '}
             {phase.result.notAttempted.length}
           </p>
           {/* 스풀러가 받았다는 뜻일 뿐이다 — 꺼지거나 걸린 USB 프린터도 대개 작업을 받아 준다. */}
           {phase.result.printed.length > 0 && (
             <p className="text-xs text-gray-500">
-              «보냄»은 인쇄 대기열이 받았다는 뜻이에요. 종이 {phase.result.sheets}장이 나왔는지 프린터에서 확인해 주세요.
+              «보냄»은 인쇄 대기열이 받았다는 뜻이에요. 종이{' '}
+              {phase.result.sheets}장이 나왔는지 프린터에서 확인해 주세요.
             </p>
           )}
           {/* 확인 기록만 실패한 송장도 종이는 나갔다(sheets 에 센다) */}
           {phase.result.sheets > 0 && afterPrinted !== undefined && (
-            <p className="text-base font-semibold text-blue-700">{afterPrinted}</p>
+            <p className="text-base font-semibold text-blue-700">
+              {afterPrinted}
+            </p>
           )}
           {phase.result.printerError !== undefined && (
             <p role="alert">
-              {driverRefusalText(phase.result.printerError) === null && PRINTER_FAILURE_MESSAGE}
+              {driverRefusalText(phase.result.printerError) === null &&
+                PRINTER_FAILURE_MESSAGE}
               <PrinterFailureDetail detail={phase.result.printerError} />
             </p>
           )}
@@ -352,7 +399,11 @@ export function BatchLabelPrintButton({
 
       <ConfirmDialog
         open={phase.kind === 'confirm'}
-        title={phase.kind === 'confirm' ? `송장 ${phase.shipmentIds.length}건을 인쇄할까요?` : ''}
+        title={
+          phase.kind === 'confirm'
+            ? `송장 ${phase.shipmentIds.length}건을 인쇄할까요?`
+            : ''
+        }
         message={confirmMessage}
         confirmLabel="인쇄"
         onCancel={() =>

@@ -1,7 +1,12 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useMutation,
+  useQueryClient,
+  type NetworkMode,
+} from '@tanstack/react-query';
 import { matchingQueryKeys } from './query-keys';
+import { inventoryQueryKeys } from '@/lib/services/inventory/query-keys';
 import { productQueryKeys } from '@/lib/services/products/query-keys';
 import { matchingClient } from '@/lib/api/domains/matching';
 import type {
@@ -12,6 +17,7 @@ import type {
   StockPolicyDto,
   VariantMatchingDto,
   UpsertMatchingDto,
+  BulkUpsertMatchingDto,
   UpdateVariantStockPolicyDto,
 } from '@/lib/types/dto/matching';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
@@ -138,9 +144,12 @@ useUpdateMatchingStockPolicy.permission = [
   'order.matching.write',
 ] as const satisfies PermissionRequirement;
 
-export const useUpdateVariantStockPolicy = () => {
+export const useUpdateVariantStockPolicy = (options?: {
+  networkMode?: NetworkMode;
+}) => {
   const queryClient = useQueryClient();
   return useMutation({
+    ...options,
     mutationFn: ({
       variantId,
       data,
@@ -238,6 +247,34 @@ export const useUpsertVariantMatching = () => {
   });
 };
 useUpsertVariantMatching.permission = [
+  'order.matching.write',
+] as const satisfies PermissionRequirement;
+
+export const useBulkUpsertVariantMatching = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: BulkUpsertMatchingDto) =>
+      matchingClient.bulkUpsertVariantMatching(data),
+    onSettled: (_data, _error, { items, newStocks }) => {
+      if (
+        (newStocks?.length ?? 0) > 0 ||
+        items.some((item) => item.links.some((link) => link.newSku))
+      ) {
+        queryClient.invalidateQueries({
+          queryKey: inventoryQueryKeys.skusRoot,
+        });
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: matchingQueryKeys.all });
+      queryClient.invalidateQueries({
+        queryKey: productQueryKeys.mastersSummaryLists(),
+      });
+    },
+  });
+};
+useBulkUpsertVariantMatching.permission = [
   'order.matching.write',
 ] as const satisfies PermissionRequirement;
 

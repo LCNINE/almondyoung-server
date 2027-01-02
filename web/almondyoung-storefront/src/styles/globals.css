@@ -557,6 +557,28 @@ input[type="search"]::-webkit-search-results-decoration {
   }
 }
 
+@keyframes kakao-typing-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-22px);
+  }
+}
+
+.kakao-typing-dot {
+  transform-box: fill-box;
+  animation: kakao-typing-dot 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kakao-typing-dot {
+    animation: none;
+  }
+}
+
 @keyframes spin-glow {
   to {
     transform: rotate(1turn);
@@ -572,6 +594,11 @@ input[type="search"]::-webkit-search-results-decoration {
 
   * {
     @apply border-border outline-ring/50;
+  }
+
+  /* 아이폰은 화면이 확대된 상태에서 두 번 탭 확대를 기다리느라 탭마다 약 0.35초 늦는다. 두 손가락 확대는 그대로 된다 */
+  html {
+    touch-action: manipulation;
   }
 
   body {

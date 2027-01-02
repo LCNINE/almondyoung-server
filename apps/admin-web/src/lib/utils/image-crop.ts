@@ -26,7 +26,7 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
 export function coversWholeImage(
   area: CropArea,
   sourceWidth: number,
-  sourceHeight: number,
+  sourceHeight: number
 ): boolean {
   return (
     area.x <= 1 &&
@@ -38,19 +38,81 @@ export function coversWholeImage(
 
 const CROP_QUALITY = 0.92;
 
+export type CropOptions = {
+  maxSide?: number;
+  background?: string;
+  isStrict?: boolean;
+};
+
+function isWholeImage(
+  area: CropArea,
+  { naturalWidth, naturalHeight }: HTMLImageElement,
+  isStrict = false
+): boolean {
+  return isStrict
+    ? area.x === 0 &&
+        area.y === 0 &&
+        area.width === naturalWidth &&
+        area.height === naturalHeight
+    : coversWholeImage(area, naturalWidth, naturalHeight);
+}
+
+function keepOriginal(file: File, isStrict = false): File {
+  if (isStrict) {
+    throw new Error('사진을 자르지 못했어요.');
+  }
+
+  return file;
+}
+
+export function outputSize(
+  area: CropArea,
+  maxSide?: number
+): { width: number; height: number } {
+  const longSide = Math.max(area.width, area.height);
+
+  if (!maxSide || longSide <= maxSide) {
+    return { width: Math.round(area.width), height: Math.round(area.height) };
+  }
+
+  const scale = maxSide / longSide;
+
+  return {
+    width: Math.round(area.width * scale),
+    height: Math.round(area.height * scale),
+  };
+}
+
 /** 잘라낸 영역만 담은 새 File. 잘라낼 게 없으면 원본을 그대로 돌려준다. */
-export async function cropImageToArea(file: File, area: CropArea): Promise<File> {
+export async function cropImageToArea(
+  file: File,
+  area: CropArea,
+  options?: CropOptions
+): Promise<File> {
   const url = URL.createObjectURL(file);
   try {
     const img = await loadImage(url);
 
-    if (coversWholeImage(area, img.naturalWidth, img.naturalHeight)) return file;
+    const size = outputSize(area, options?.maxSide);
+    const needsResize =
+      Math.max(img.naturalWidth, img.naturalHeight) >
+      (options?.maxSide ?? Infinity);
+
+    // 전체를 덮어도 줄여야 하면 원본을 돌려주지 않는다
+    if (isWholeImage(area, img, options?.isStrict) && !needsResize) {
+      return file;
+    }
 
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(area.width);
-    canvas.height = Math.round(area.height);
+    canvas.width = size.width;
+    canvas.height = size.height;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return file;
+    if (!ctx) return keepOriginal(file, options?.isStrict);
+
+    if (options?.background) {
+      ctx.fillStyle = options.background;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
 
     ctx.drawImage(
       img,
@@ -61,13 +123,13 @@ export async function cropImageToArea(file: File, area: CropArea): Promise<File>
       0,
       0,
       canvas.width,
-      canvas.height,
+      canvas.height
     );
 
     const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/jpeg', CROP_QUALITY),
+      canvas.toBlob(resolve, 'image/jpeg', CROP_QUALITY)
     );
-    if (!blob) return file;
+    if (!blob) return keepOriginal(file, options?.isStrict);
 
     return new File([blob], file.name.replace(/\.[^./\\]+$/, '') + '.jpg', {
       type: 'image/jpeg',

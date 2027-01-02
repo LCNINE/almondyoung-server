@@ -196,9 +196,11 @@
     "optionLine": "{value} | {quantity}点",
     "shippingFee": "送料 {amount}ウォン",
     "shippingFeeLine": "{name} {amount}ウォン",
+    "separateFree": "{group}の商品は送料無料です。\n他の商品の送料無料の金額には含まれません。",
     "amountWon": "{amount}ウォン",
     "timeSaleBadge": "タイムセール",
-    "timeSaleMembershipBadge": "タイムセール会員特価"
+    "timeSaleMembershipBadge": "タイムセール会員特価",
+    "quantitySaved": "まとめ買い割引で<b>{amount}ウォン</b>お得になりました"
   },
   "discount": {
     "title": "割引・付加決済",
@@ -207,14 +209,10 @@
     "amountMinusWon": "-{amount}ウォン",
     "couponLabel": "クーポン",
     "notApplicable": "適用条件を満たしていません",
-    "available": "利用可能",
-    "availableCount": "利用可能 ({count})",
     "percentDiscount": "{value}% 割引",
     "amountDiscount": "{amount}ウォン 割引",
     "applying": "クーポン適用中...",
     "noCoupons": "利用可能なクーポンがありません",
-    "selectPlaceholder": "クーポンを選択してください ({count})",
-    "removeAria": "クーポン削除",
     "membershipDiscount": "メンバーシップ割引",
     "couponDiscount": "クーポン割引",
     "directInput": {
@@ -249,10 +247,17 @@
       "couponNotAssigned": "このクーポンは発行済みのお客様のみご利用いただけます。",
       "couponExpired": "有効期限が切れたクーポンです。",
       "couponNotStarted": "まだご利用期間ではないクーポンです。",
+      "shippingCouponStacked": "送料割引クーポンは1枚のみご利用いただけます。",
       "couponRemoveFailed": "クーポンの削除に失敗しました。しばらくしてから再度お試しください。",
       "claimAndApplyFailed": "クーポンの発行に失敗しました。しばらくしてから再度お試しください。",
       "claimSuccessApplyFailed": "クーポンは発行されましたが、現在のカートに適用できませんでした。クーポン一覧でご確認のうえご利用ください。"
     },
+    "minOrder": "{amount}ウォン以上のご注文時",
+    "minOrderRemaining": "{minimum}ウォンまであと{amount}ウォンです",
+    "noCondition": "条件なし",
+    "usableCount": "使えるクーポン {count}枚",
+    "showAll": "すべてのクーポンを見る ({count})",
+    "selectTitle": "クーポンを選択",
     "maxCap": "最大{amount}ウォン",
     "quantityDiscount": "まとめ買い割引"
   },
@@ -265,7 +270,8 @@
     "discount": "割引",
     "couponEtc": "(クーポン・その他)",
     "totalAmount": "注文金額合計",
-    "quantityDiscount": "まとめ買い割引"
+    "quantityDiscount": "まとめ買い割引",
+    "orderSaved": "今回の注文で<b>{amount}</b>お得になりました"
   },
   "mobileSummary": {
     "title": "注文概要",
@@ -283,7 +289,9 @@
     "free": "無料",
     "membershipDiscount": "メンバーシップ割引",
     "discount": "割引",
-    "total": "お支払い合計"
+    "total": "お支払い合計",
+    "quantityDiscount": "まとめ買い割引",
+    "orderSaved": "今回の注文で<b>{amount}</b>お得になりました"
   },
   "process": {
     "shippingFallback": "配送",
@@ -297,7 +305,8 @@
       "selectMemo": "配送メモを選択してください。",
       "enterEntrancePw": "共同玄関の暗証番号を入力してください。",
       "noItems": "決済する商品がありません。カートに戻って商品を選択してください。",
-      "paymentInitFailed": "決済セッションの初期化に失敗しました。",
+      "paymentInitFailed": "決済を開始できませんでした。しばらくしてからもう一度お試しください。",
+      "alreadyOrdered": "すでにご注文を受け付けています。入金口座とご注文状況は注文履歴でご確認ください。",
       "unknownError": "不明なエラー",
       "enterCustomMemo": "配送リクエストを入力してください。"
     },
@@ -383,6 +392,9 @@
     "shippingMethodNone": "配送方法が設定されていません。カートに戻ってもう一度お試しください。",
     "insufficientInventory": "決済中に在庫が不足したため、決済は行われませんでした。",
     "variantUnavailable": "カートの商品が販売終了となったため、決済は行われませんでした。",
+    "couponExpired": "適用したクーポンの有効期限が切れたため、注文を完了できませんでした。クーポンを外してもう一度お試しください。",
+    "couponInactive": "適用したクーポンは現在ご利用いただけないため、注文を完了できませんでした。クーポンを外してもう一度お試しください。",
+    "shippingCouponStacked": "送料割引クーポンは1枚のみご利用いただけます。1枚だけ残してもう一度お試しください。",
     "stock": {
       "notCharged": "料金は請求されておらず、注文も作成されていません。",
       "goToCart": "カートを確認する",

@@ -211,6 +211,32 @@ describe('ShipmentDispatchInboxWorker routing', () => {
       expect(factory.getAdapter).not.toHaveBeenCalled();
     });
 
+    it.each(['LOTTE', 'LOGEN'] as const)('쿠팡 코드를 확인하지 못한 %s 는 manual 로 간다 (#1136)', async (carrier) => {
+      const { worker, factory } = makeWorker();
+
+      const result = await (worker as any).executeOperation(
+        operationFor(withCarrier(SHIPPED, carrier), makeOrder('coupang')),
+      );
+
+      expect(result).toEqual(expect.objectContaining({ manual: true, reason: expect.stringContaining(carrier) }));
+      expect(factory.getAdapter).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['naver', 'LOTTE'],
+      ['naver', 'KDEXP'],
+      ['coupang', 'CJGLS'],
+    ] as const)('%s 의 %s 상자는 어댑터로 보낸다 (#1136)', async (channel, carrier) => {
+      const { worker, factory } = makeWorker();
+
+      const result = await (worker as any).executeOperation(
+        operationFor(withCarrier(SHIPPED, carrier), makeOrder(channel)),
+      );
+
+      expect(result).toEqual(expect.objectContaining({ manual: false }));
+      expect(factory.getAdapter).toHaveBeenCalledTimes(1);
+    });
+
     it('still dispatches a HANJIN warehouse shipment through the adapter', async () => {
       const { worker, naverExecute } = makeWorker();
 

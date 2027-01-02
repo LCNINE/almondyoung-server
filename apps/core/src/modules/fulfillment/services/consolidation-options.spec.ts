@@ -72,6 +72,27 @@ describe('consolidationCustomerKey', () => {
     ).toBe('contact:김알몬:01012345678'));
   it('전화가 없으면 모른다', () =>
     expect(consolidationCustomerKey([line('o1', { customerName: '김알몬' })])).toBeNull());
+  it('주문자 이름·전화가 다 비었으면 받는 분 이름·전화로 맺는다', () => {
+    const recipient = {
+      recipientName: '합포 테스트',
+      phone: '010-1334-1334',
+      postalCode: '14502',
+      roadAddress: '경기도 부천시 길주로 1',
+      detailAddress: '101호',
+    };
+
+    expect(consolidationCustomerKey([line('o1', {}), line('o2', {})], recipient)).toBe(
+      'contact:합포 테스트:01013341334',
+    );
+    expect(
+      consolidationCustomerKey(
+        [line('o1', {}), line('o2', { customerName: '합포 테스트', customerPhone: '01013341334' })],
+        recipient,
+      ),
+    ).toBe('contact:합포 테스트:01013341334');
+  });
+  it('주문자가 비었는데 받는 분도 모르면 모른다', () =>
+    expect(consolidationCustomerKey([line('o1', {})])).toBeNull());
   it('판매주문 없는 라인이 있으면 모른다', () =>
     expect(consolidationCustomerKey([line('o1', { customerId: 'c1' }), line(null, {})])).toBeNull());
 });

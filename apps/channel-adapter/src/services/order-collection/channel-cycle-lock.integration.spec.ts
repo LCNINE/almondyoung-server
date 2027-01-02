@@ -1,6 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- postgres publishes `export =`; Jest compiles CJS.
 import postgres = require('postgres');
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { MARKET_STOCK_LOCK, startWithCycleLock } from '../cycle-lock';
 import { findRunningChannelCycles, startWithChannelCycleLock } from './channel-cycle-lock';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -43,6 +44,19 @@ describeIfDb('채널 수집 주기 잠금 (PostgreSQL integration)', () => {
     const again = await startWithChannelCycleLock(taskB, channelA, blocked);
     await again?.finished;
     expect(blocked).toHaveBeenCalledTimes(1);
+  });
+
+  it('마켓 재고 잠금은 한 곳에서만 잡히고, 같은 이름의 채널 잠금과는 겹치지 않는다', async () => {
+    const { opened, open } = gate();
+    const first = await startWithCycleLock(taskA, MARKET_STOCK_LOCK, () => opened);
+
+    await expect(startWithCycleLock(taskB, MARKET_STOCK_LOCK, () => Promise.resolve())).resolves.toBeNull();
+    const sameName = await startWithChannelCycleLock(taskB, MARKET_STOCK_LOCK.key, () => Promise.resolve());
+    expect(sameName).not.toBeNull();
+    await sameName?.finished;
+
+    open();
+    await first?.finished;
   });
 
   it('본문이 던지면 그 에러를 주고 잠금을 푼다', async () => {

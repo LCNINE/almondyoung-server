@@ -21,6 +21,7 @@ import { CHANNEL_ADAPTER_SERVICE_BASE_URL } from '@/const';
 import { client } from '../../client';
 import {
   QUARANTINE_LIST_LIMIT,
+  toFailureCount,
   toFailureDetail,
   toFailureListResult,
   toReplayResult,
@@ -42,6 +43,16 @@ export type {
 } from './order-collection-failures.shape';
 export { QUARANTINE_LIST_LIMIT } from './order-collection-failures.shape';
 
+export type FailureListFilter = {
+  channel?: string;
+  /** 쉼표로 구분한 사유 목록 */
+  reasons?: string;
+  status?: string;
+  createdFrom?: string;
+  createdTo?: string;
+  externalOrderId?: string;
+};
+
 export const orderCollectionFailuresClient = {
   summary: async (): Promise<QuarantineSummary> => {
     const response = await client.get(
@@ -50,13 +61,9 @@ export const orderCollectionFailuresClient = {
     return toQuarantineSummary(response.data);
   },
 
-  list: async (params: {
-    channel?: string;
-    reason?: string;
-    status?: string;
-    limit?: number;
-    offset?: number;
-  }): Promise<FailureListResult> => {
+  list: async (
+    params: FailureListFilter & { limit?: number; offset?: number }
+  ): Promise<FailureListResult> => {
     // 서버 기본값은 50 이다. 개통 직후엔 수백 건이 격리될 수 있으므로 명시적으로 올려 보내고,
     // 그래도 상한에 닿으면 `truncated` 로 화면에 알린다.
     const limit = params.limit ?? QUARANTINE_LIST_LIMIT;
@@ -67,6 +74,14 @@ export const orderCollectionFailuresClient = {
       }
     );
     return toFailureListResult(response.data, limit);
+  },
+
+  count: async (params: FailureListFilter): Promise<number> => {
+    const response = await client.get(
+      `${CHANNEL_ADAPTER_SERVICE_BASE_URL}/adapter/order-collection-failures/count`,
+      { params }
+    );
+    return toFailureCount(response.data);
   },
 
   get: async (id: string): Promise<OrderCollectionFailureDto | null> => {

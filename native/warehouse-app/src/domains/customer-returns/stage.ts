@@ -5,7 +5,7 @@ export type ReceivingStage =
   | { kind: 'inspect' }
   | { kind: 'closed'; reason: 'cancelled' | 'inspected' };
 
-/** N8 — 열린 반품이 소포 세기인지 검수인지, 이미 끝났는지. */
+/** 열린 반품이 아직 받을 것인지 검수만 남았는지, 이미 끝났는지. */
 export function receivingStageOf(view: ReturnView): ReceivingStage {
   if (view.status === 'cancelled')
     return { kind: 'closed', reason: 'cancelled' };

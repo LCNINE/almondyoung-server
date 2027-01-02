@@ -29,6 +29,7 @@ import {
 } from '@/lib/services/inventory';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { useStaffNames } from '@/lib/services/users/queries';
+import { lineDiscrepancyText } from '../../discrepancy';
 
 const LINE_STATUS_LABELS: Record<PurchaseOrderLineStatus, string> = {
   requested: '요청됨',
@@ -48,7 +49,9 @@ const LINE_STATUS_VARIANTS: Record<
 type LineAction = 'order' | 'unavailable' | 'short-close' | 'expected-arrival';
 
 export function PurchaseOrderLineList({ po }: { po: PurchaseOrderDto }) {
-  const [activeLine, setActiveLine] = useState<PurchaseOrderLineDto | null>(null);
+  const [activeLine, setActiveLine] = useState<PurchaseOrderLineDto | null>(
+    null
+  );
   const [activeAction, setActiveAction] = useState<LineAction | null>(null);
   const { can, canRun } = usePermissionCheck();
   const { data: staffNames, isLoading: staffNamesLoading } = useStaffNames(
@@ -75,7 +78,8 @@ export function PurchaseOrderLineList({ po }: { po: PurchaseOrderDto }) {
   // 상태별로 문구를 가른다 — cancelled 에는 "입고가 완료된 발주라" 가 맞지 않는다
   // (최종 전체 리뷰 발견 I1 덤).
   const showClosedNotice =
-    !canExecuteLines(po.status) && po.lines.some((line) => line.status === 'requested');
+    !canExecuteLines(po.status) &&
+    po.lines.some((line) => line.status === 'requested');
 
   return (
     <>
@@ -92,8 +96,13 @@ export function PurchaseOrderLineList({ po }: { po: PurchaseOrderDto }) {
             <div className="flex items-start justify-between gap-2">
               <div className="flex flex-col gap-1">
                 <div className="flex items-center gap-2">
-                  <span className="font-medium">{line.sku?.name ?? line.skuId}</span>
-                  <Badge variant={LINE_STATUS_VARIANTS[line.status]} className="text-xs">
+                  <span className="font-medium">
+                    {line.sku?.name ?? line.skuId}
+                  </span>
+                  <Badge
+                    variant={LINE_STATUS_VARIANTS[line.status]}
+                    className="text-xs"
+                  >
                     {LINE_STATUS_LABELS[line.status]}
                   </Badge>
                 </div>
@@ -102,16 +111,32 @@ export function PurchaseOrderLineList({ po }: { po: PurchaseOrderDto }) {
                   <span>
                     요청 {line.quantity}
                     {line.orderedQty != null && ` → 실발주 ${line.orderedQty}`}
-                    {formatLineReceiving(line) && ` · ${formatLineReceiving(line)}`}
-                    {line.expectedArrival && ` · 도착예정 ${toCalendarDate(line.expectedArrival)}`}
+                    {formatLineReceiving(line) &&
+                      ` · ${formatLineReceiving(line)}`}
+                    {line.expectedArrival &&
+                      ` · 도착예정 ${toCalendarDate(line.expectedArrival)}`}
                   </span>
                   {line.unitPrice != null && (
                     <span>단가 {line.unitPrice.toLocaleString('ko-KR')}원</span>
                   )}
                 </div>
 
+                {lineDiscrepancyText(
+                  line.skuId,
+                  po.discrepancySummary?.current
+                ) && (
+                  <span className="text-xs text-destructive">
+                    검수 차이:{' '}
+                    {lineDiscrepancyText(
+                      line.skuId,
+                      po.discrepancySummary?.current
+                    )}
+                  </span>
+                )}
                 {line.unavailableReason && (
-                  <span className="text-xs text-destructive">사유: {line.unavailableReason}</span>
+                  <span className="text-xs text-destructive">
+                    사유: {line.unavailableReason}
+                  </span>
                 )}
                 {line.orderedAt && (
                   <span className="text-xs text-muted-foreground">
@@ -123,20 +148,48 @@ export function PurchaseOrderLineList({ po }: { po: PurchaseOrderDto }) {
               </div>
 
               <div className="flex shrink-0 flex-wrap justify-end gap-1">
-                {isLineExecutable(po.status, line) && (<>
-                  {canRun(useOrderPurchaseOrderLine) && (
-                    <Button size="sm" variant="outline" onClick={() => openAction(line, 'order')}>실행</Button>
-                  )}
-                  {canRun(useMarkPurchaseOrderLineUnavailable) && (
-                    <Button size="sm" variant="ghost" onClick={() => openAction(line, 'unavailable')}>불가</Button>
-                  )}
-                </>)}
-                {canEditExpectedArrival(po.status, line) && canRun(useUpdatePurchaseOrderLineExpectedArrival) && (
-                  <Button size="sm" variant="outline" onClick={() => openAction(line, 'expected-arrival')}>예정일 수정</Button>
+                {isLineExecutable(po.status, line) && (
+                  <>
+                    {canRun(useOrderPurchaseOrderLine) && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => openAction(line, 'order')}
+                      >
+                        실행
+                      </Button>
+                    )}
+                    {canRun(useMarkPurchaseOrderLineUnavailable) && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => openAction(line, 'unavailable')}
+                      >
+                        불가
+                      </Button>
+                    )}
+                  </>
                 )}
-                {canShortClose(po.status, line) && canRun(useShortClosePurchaseOrderLine) && (
-                  <Button size="sm" variant="ghost" onClick={() => openAction(line, 'short-close')}>잔량 포기</Button>
-                )}
+                {canEditExpectedArrival(po.status, line) &&
+                  canRun(useUpdatePurchaseOrderLineExpectedArrival) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openAction(line, 'expected-arrival')}
+                    >
+                      예정일 수정
+                    </Button>
+                  )}
+                {canShortClose(po.status, line) &&
+                  canRun(useShortClosePurchaseOrderLine) && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => openAction(line, 'short-close')}
+                    >
+                      잔량 포기
+                    </Button>
+                  )}
               </div>
             </div>
           </div>
@@ -159,8 +212,22 @@ export function PurchaseOrderLineList({ po }: { po: PurchaseOrderDto }) {
           if (!o) closeAction();
         }}
       />
-      <ExpectedArrivalDialog po={po} line={activeLine} open={activeAction === 'expected-arrival'} onOpenChange={(o) => { if (!o) closeAction(); }} />
-      <ShortCloseLineDialog po={po} line={activeLine} open={activeAction === 'short-close'} onOpenChange={(o) => { if (!o) closeAction(); }} />
+      <ExpectedArrivalDialog
+        po={po}
+        line={activeLine}
+        open={activeAction === 'expected-arrival'}
+        onOpenChange={(o) => {
+          if (!o) closeAction();
+        }}
+      />
+      <ShortCloseLineDialog
+        po={po}
+        line={activeLine}
+        open={activeAction === 'short-close'}
+        onOpenChange={(o) => {
+          if (!o) closeAction();
+        }}
+      />
     </>
   );
 }

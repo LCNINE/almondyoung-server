@@ -58,9 +58,16 @@ export const ORDER_EDIT_REFUSALS = [
   'ORDER_EDIT_ORDER_CLOSED', // 취소·타임아웃된 주문
   'ORDER_EDIT_TARGET_NOT_IN_ORDER', // 다른 주문의 상자·라인·항목
   'ORDER_EDIT_BOX_NOT_DRAFT', // 작성 중이 아닌 상자 — «빼기로 되돌린 뒤 다시»
+  'ORDER_EDIT_BOX_DISPATCHED', // 이미 나간 상자 — 배송 상태와 반품·교환 가능 여부 확인
+  'ORDER_EDIT_BOX_UNAVAILABLE', // 실패·복구 중인 상자 — 작업 기록 확인
   'ORDER_EDIT_NOTHING_TO_CHANGE', // 적용해도 바뀌는 것이 없다
+  'LINE_COMPOSITION_NO_REMAINING', // 취소되어 바꿀 판매 수량이 없는 줄
   'ORDER_EDIT_BOX_IN_WORK', // 송장 살아 있음·배치 작업 중·집품 수량 있음
   'ORDER_EDIT_BLOCKED', // 셀메이트에 넘긴 주문·입점사 상자 등 커널이 막는 대상
+  'ORDER_EDIT_SELLMATE_SHIPPED', // 셀메이트 송장에 담긴 상품의 취소 — 회수는 셀메이트, 환불은 결제 상세
+  'SEND_EXTRA_NO_REMAINING', // 처음 산 줄의 취소되지 않은 수량이 모두 0
+  'SEND_EXTRA_RESEND_LIMIT',
+  'SEND_EXTRA_SOURCE_CANCELLED',
   'ORDER_EDIT_NOT_PERMITTED', // 이 편집(또는 지금 상태)에 필요한 권한이 없다
 ] as const;
 export type OrderEditRefusalCode = (typeof ORDER_EDIT_REFUSALS)[number];

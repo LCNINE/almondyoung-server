@@ -17,6 +17,14 @@ const ERROR_WINDOW_MS = 5000;
 const ERROR_BURST = 8;
 const ERROR_BURST_PAUSE_MS = 600_000;
 
+/** 제한기가 멈춰 있어 호출하지 않았다. */
+export class CoupangPausedError extends Error {
+  constructor(readonly resumeAt: Date) {
+    super(`쿠팡 호출 멈춤: ${resumeAt.toISOString()} 까지`);
+    this.name = 'CoupangPausedError';
+  }
+}
+
 export class CoupangRateLimiter {
   private readonly perSecond: number;
   private readonly now: () => number;
@@ -32,10 +40,12 @@ export class CoupangRateLimiter {
     this.sleep = opts.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
-  async acquire(): Promise<void> {
+  /** `waitWhilePaused: false` 면 멈춘 동안 기다리지 않고 던진다 — DB 잠금을 쥔 호출자용. 초당 한도는 늘 기다린다. */
+  async acquire({ waitWhilePaused = true }: { waitWhilePaused?: boolean } = {}): Promise<void> {
     for (;;) {
       const now = this.now();
       if (now < this.pausedUntil) {
+        if (!waitWhilePaused) throw new CoupangPausedError(new Date(this.pausedUntil));
         await this.sleep(this.pausedUntil - now);
         continue;
       }

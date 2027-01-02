@@ -1,8 +1,12 @@
+import { Select } from '../../core/design/Select';
 import {
   CancelReceiptDialog,
   type CancelReceiptTarget,
 } from './CancelReceiptDialog';
-import { useWorkCapabilities } from '../../core/operations/useWorkCapabilities';
+import {
+  useWorkCapabilities,
+  useWorkPermissions,
+} from '../../core/operations/useWorkCapabilities';
 import { useWorkRuntime } from '../../core/operations/OperationContext';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
@@ -22,6 +26,7 @@ import {
   recentReceiptDates,
   useReceiptHistory,
   type ReceiptHistoryResult,
+  type ReceiptMethodFilter,
   type ReceiptStatus,
   type ReceiptHistoryLine,
 } from './receiptHistory';
@@ -35,6 +40,12 @@ const SOURCE: Record<ReceiptSource, string> = {
   purchase_order: '발주입고',
   inbound_shipment: '선적입고',
 };
+
+const METHODS: Array<[ReceiptMethodFilter | undefined, string]> = [
+  [undefined, '전체'],
+  ['simple', '간편 입고'],
+  ['planned', '예정 입고'],
+];
 
 const TH = 'px-5 py-3 max-[900px]:px-2.5';
 const TD = 'px-5 py-3.5 align-middle max-[900px]:px-2.5';
@@ -76,11 +87,15 @@ function receiptTime(iso: string) {
   };
 }
 
+const isAllCanceled = (line: ReceiptHistoryLine) =>
+  line.canceledQty > 0 && line.canceledQty >= line.quantity;
+
 function lineState(line: ReceiptHistoryLine) {
   const open = line.quantity - line.canceledQty - line.returnedQty;
 
-  if (line.canceledQty > 0 && line.canceledQty >= line.quantity)
+  if (isAllCanceled(line)) {
     return '취소 완료';
+  }
 
   if (line.putawayFromOriginQty > 0 && line.putawayFromOriginQty >= open)
     return '적치 완료';
@@ -118,6 +133,8 @@ function HistoryContent({
   warehouseName: string;
 }) {
   const capabilities = useWorkCapabilities();
+  const permissions = useWorkPermissions();
+  const canCancel = permissions.data?.inboundShipmentOperate === true;
   const runtime = useWorkRuntime();
   const supported =
     !!runtime &&
@@ -125,12 +142,14 @@ function HistoryContent({
     capabilities.data.inboundWorkflowConsistency === true;
   const [dates, setDates] = useState(() => recentReceiptDates());
   const [status, setStatus] = useState<ReceiptStatus>('all');
+  const [method, setMethod] = useState<ReceiptMethodFilter | undefined>();
   const [sku, setSku] = useState<SelectedSku | null>(null);
   const [offset, setOffset] = useState(0);
   const params = {
     warehouseId,
     ...dates,
     status,
+    method,
     skuId: sku?.id,
     limit: 20,
     offset,
@@ -184,8 +203,29 @@ function HistoryContent({
       )}
       <fieldset
         disabled={!!selection}
-        className="space-y-3 rounded-xl border border-[#e4e4e7] bg-white px-[22px] py-[18px]"
+        className="space-y-3 rounded-2xl border border-[#e3e6ea] bg-white px-[22px] py-[18px]"
       >
+        <div className="flex flex-wrap gap-1.5">
+          {METHODS.map(([value, label]) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={method === value}
+              onClick={() => {
+                setMethod(value);
+                setOffset(0);
+              }}
+              className={cn(
+                'h-9 rounded-full px-4 text-[13px] font-semibold',
+                method === value
+                  ? 'bg-[#18181b] text-white'
+                  : 'bg-[#f5f6f8] text-[#52525b] hover:bg-[#eceef1]'
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
           <label className={FILTER_LABEL}>
             시작일
@@ -217,19 +257,19 @@ function HistoryContent({
           </label>
           <label className={FILTER_LABEL}>
             상태
-            <select
-              aria-label="입고 상태"
+            <Select<ReceiptStatus>
+              label="입고 상태"
               value={status}
-              className={FILTER_INPUT}
-              onChange={(e) => {
-                setStatus(e.target.value as ReceiptStatus);
+              options={[
+                { value: 'all', name: '전체' },
+                { value: 'posted', name: '입고 완료' },
+                { value: 'voided', name: '취소됨' },
+              ]}
+              onChange={(next) => {
+                setStatus(next);
                 setOffset(0);
               }}
-            >
-              <option value="all">전체</option>
-              <option value="posted">입고 완료</option>
-              <option value="voided">취소됨</option>
-            </select>
+            />
           </label>
           <span className="ml-auto text-xs text-[#71717a]">
             {warehouseName} · 서울 기준 {dates.startDate} ~ {dates.endDate} ·{' '}
@@ -273,7 +313,10 @@ function HistoryContent({
         </p>
       )}
       {query.isError && (
-        <p role="alert" className={`flex flex-wrap items-center gap-2 ${ERROR_BOX}`}>
+        <p
+          role="alert"
+          className={`flex flex-wrap items-center gap-2 ${ERROR_BOX}`}
+        >
           입고내역을 불러오지 못했어요.{' '}
           {query.error instanceof ReceiptHistoryError
             ? query.error.message
@@ -289,7 +332,7 @@ function HistoryContent({
             {data.total}건 · {Math.floor((shown?.offset ?? 0) / 20) + 1}페이지
           </p>
           {data.items.length === 0 && !query.isError ? (
-            <p className="rounded-xl border border-[#e4e4e7] bg-white p-11 text-center text-[13px] text-[#71717a]">
+            <p className="rounded-2xl border border-[#e3e6ea] bg-white p-11 text-center text-[13px] text-[#71717a]">
               입고내역이 없어요.
             </p>
           ) : (
@@ -315,7 +358,7 @@ function HistoryContent({
                   <li
                     key={receipt.id}
                     aria-label={`${when.date} ${when.time} 입고내역`}
-                    className="overflow-hidden rounded-xl border border-[#e4e4e7] bg-white"
+                    className="overflow-hidden rounded-2xl border border-[#e3e6ea] bg-white"
                   >
                     <header className="flex flex-wrap items-center justify-between gap-[18px] border-b border-[#e4e4e7] px-[22px] py-[18px] max-[900px]:p-4">
                       <div>
@@ -375,14 +418,14 @@ function HistoryContent({
                               key={line.id}
                               className={cn(
                                 'border-t border-[#e4e4e7]',
-                                line.canceledQty > 0 && 'bg-[#fafafa]'
+                                isAllCanceled(line) && 'bg-[#fafafa]'
                               )}
                             >
                               <td className={TD}>
                                 <strong
                                   className={cn(
                                     'block text-[13px] leading-[1.5] font-semibold',
-                                    line.canceledQty > 0
+                                    isAllCanceled(line)
                                       ? 'text-[#8b8b95]'
                                       : 'text-[#27272a]'
                                   )}
@@ -399,10 +442,10 @@ function HistoryContent({
                               <td className={`${TD} text-xs whitespace-nowrap`}>
                                 {line.originLocationCode ?? '확인 필요'}
                               </td>
-                              <td className={numCell(line.canceledQty > 0)}>
+                              <td className={numCell(isAllCanceled(line))}>
                                 {line.quantity}
                               </td>
-                              <td className={numCell(line.canceledQty > 0)}>
+                              <td className={numCell(isAllCanceled(line))}>
                                 {line.putawayFromOriginQty}
                               </td>
                               <td
@@ -414,10 +457,12 @@ function HistoryContent({
                               >
                                 {line.canceledQty}
                               </td>
-                              <td className={numCell(line.canceledQty > 0)}>
+                              <td className={numCell(isAllCanceled(line))}>
                                 {line.returnedQty}
                               </td>
-                              <td className={`${TD} text-[11px] whitespace-nowrap`}>
+                              <td
+                                className={`${TD} text-[11px] whitespace-nowrap`}
+                              >
                                 {lineState(line)}
                               </td>
                               <td className={TD}>
@@ -447,10 +492,7 @@ function HistoryContent({
                                         </p>
                                       ) : (
                                         <p className="text-[11px]">
-                                          {
-                                            line.inboundShipmentBox
-                                              .shipmentName
-                                          }{' '}
+                                          {line.inboundShipmentBox.shipmentName}{' '}
                                           · 상자{' '}
                                           {line.inboundShipmentBox.boxLabel}
                                         </p>
@@ -461,6 +503,12 @@ function HistoryContent({
                                       </p>
                                     )}
                                   </>
+                                ) : line.canCancel && !canCancel ? (
+                                  permissions.data && (
+                                    <p className={UNAVAILABLE}>
+                                      취소 권한 없음
+                                    </p>
+                                  )
                                 ) : line.canCancel && current ? (
                                   <Button
                                     aria-label={`${line.skuName} 입고 취소`}
@@ -471,9 +519,7 @@ function HistoryContent({
                                         lineId: line.id,
                                         source: line.source,
                                         skuName: line.skuName,
-                                        originLocationCode:
-                                          line.originLocationCode,
-                                        receivedAt: receipt.occurredAt,
+                                        groupName: line.groupName,
                                       })
                                     }
                                   >
@@ -525,7 +571,7 @@ function HistoryContent({
             </Button>
           </div>
           <p className="text-[11px] text-[#71717a]">
-            적치한 상품은 입고 취소할 수 없습니다. 취소한 내역도 목록에 남습니다.
+            선반에 넣은 수량은 취소할 수 없어요. 취소한 내역도 목록에 남아요.
           </p>
         </>
       )}
@@ -535,7 +581,8 @@ function HistoryContent({
           warehouseId={warehouseId}
           onClose={() => setSelection(null)}
           onFinished={(outcome) => {
-            if (outcome.ok) toast.show({ kind: 'cancelled', detail: outcome.detail });
+            if (outcome.ok)
+              toast.show({ kind: 'cancelled', detail: outcome.detail });
             else setNotice(outcome.notice);
             setSelection(null);
             void query.refetch();

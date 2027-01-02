@@ -298,6 +298,7 @@ describeIfDb('evening-reconcile (DB integration)', () => {
       expect(await onHand(A.sku)).toBe(8);
       expect(await onHand(B.sku)).toBe(5);
       expect(out.touchedSkuIds).toEqual([A.sku]);
+      expect(out.increases).toEqual([]);
       expect((await runs()).map((r) => [r.kind, r.status])).toEqual([
         ['init', 'closed'],
         ['apply', 'awaiting_close'],
@@ -455,6 +456,7 @@ describeIfDb('evening-reconcile (DB integration)', () => {
       const out = await runApply(d, stock('20261117_180000', [row(A, 6, 0), row(B, 4, 1)]), true);
       expect(out.exitCode).toBe(0);
       expect(await reconcileEvents()).toEqual([{ sku_id: A.sku, transition_type: 'ADJUST_UP', quantity: 1 }]);
+      expect(out.increases).toEqual([{ skuId: A.sku, warehouseId: BUCHEON_WAREHOUSE_ID, delta: 1 }]);
       const locs = await sql`SELECT l.is_system FROM stock_ledgers sl JOIN locations l ON l.id = sl.location_id
         WHERE sl.sku_id = ${A.sku} AND sl.qty > 0`;
       expect(locs.map((r) => r.is_system)).toEqual([false]);

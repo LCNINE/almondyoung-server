@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery, ApiBody } from '@nestjs/swagger';
 import { User, RequirePermission, PiiResponse } from '@app/authorization';
+import { ApplicationException } from '@app/shared';
 import { ProductMatchingService } from '../services/product-matching.service';
 import { ResolveLegacyIgnoredMatchingDto, ResolveMatchingDto, StockPolicyDto } from '../dto/resolve-matching.dto';
 import { SetMatchingPriorityDto } from '../dto/set-matching-priority.dto';
@@ -192,7 +193,10 @@ export class ProductMatchingController {
     try {
       return await this.productMatchingService.resolveMatchingPending(matchingId, resolveDto);
     } catch (e: any) {
-      if (e instanceof HttpException) throw e;
+      if (e instanceof HttpException || e instanceof ApplicationException) {
+        throw e;
+      }
+
       const msg = (e?.message ?? '').toLowerCase();
       if (msg.includes('not found')) throw new NotFoundException(e.message);
       if (msg.match(/already|invalid|failed|required|exceed/)) throw new BadRequestException(e.message);

@@ -116,7 +116,7 @@ function fail(w: Work, code: SupplierRowErrorCode): void {
 
 /**
  * 행 키의 살아 있는 입점사 라인과 그 상자를 붙인다. 상자 단계는 `supplierShipmentStage` 로 — 입점사 상자가 타지 않는
- * 상태(planned·in_transit·delivered·failed)는 거기서 Error 로 던진다. 살아 있는 라인 로더가 canceled·superseded 를
+ * 상태(planned·failed)는 거기서 Error 로 던진다. 살아 있는 라인 로더가 canceled·superseded 를
  * 빼므로 단계 null 도 프로그래밍 오류다.
  */
 function locate(w: Work, ctx: JudgeContext, key: string): { line: JudgeLine; box: JudgeBox } | null {
@@ -128,7 +128,7 @@ function locate(w: Work, ctx: JudgeContext, key: string): { line: JudgeLine; box
   if (stage === null) throw new Error(`Supplier sheet judge: shipment ${box.id} (${box.status}) is not a live box`);
   w.line = line;
   w.box = box;
-  w.shipped = stage === 'shipped';
+  w.shipped = stage === 'shipped' || stage === 'in_transit' || stage === 'delivered';
   return { line, box };
 }
 

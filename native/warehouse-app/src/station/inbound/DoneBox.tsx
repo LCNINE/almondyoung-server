@@ -1,6 +1,9 @@
 import { Check } from 'lucide-react';
 import { cn } from '../../core/design/cn';
-import type { BoxView, ReceiveBoxResult } from '../../domains/inbound-shipment/types';
+import type {
+  BoxView,
+  ReceiveBoxResult,
+} from '../../domains/inbound-shipment/types';
 import { useStationActions } from '../ActionRegistry';
 import type { StationAction } from '../actions';
 import { INBOUND_BOX_ACTIONS } from './inboundBoxActions';
@@ -21,12 +24,26 @@ export function DoneBox({
   onCanceled(next: BoxView): void;
   onStillReceived(latest: BoxView, notice: string): void;
 }) {
-  const cancel = useBoxCancel({ box, countIds: result.countIds, onCanceled, onStillReceived });
+  const cancel = useBoxCancel({
+    box,
+    countIds: result.countIds,
+    onCanceled,
+    onStillReceived,
+  });
   const actions: StationAction[] = cancel.action
     ? [
         cancel.action,
         // 한 번 누른 F11 은 Esc 로 거둔다 — 아니면 화면의 Esc(대기)
-        ...(cancel.armed ? [{ ...INBOUND_BOX_ACTIONS.back, label: '돌아가기', enabled: true, run: cancel.disarm }] : []),
+        ...(cancel.armed
+          ? [
+              {
+                ...INBOUND_BOX_ACTIONS.back,
+                label: '돌아가기',
+                enabled: true,
+                run: cancel.disarm,
+              },
+            ]
+          : []),
       ]
     : [];
   useStationActions(actions);
@@ -43,9 +60,18 @@ export function DoneBox({
         </span>
         <span className="text-2xl font-semibold text-[#145232]">{`${box.label} 확정 — 적치 대기로 갔어요`}</span>
       </div>
-      {result.shipmentStatus === 'closed' ? <p className="text-lg font-semibold text-[#145232]">이 선적의 상자를 다 받았어요</p> : null}
+      {result.shipmentStatus === 'closed' ? (
+        <p className="text-lg font-semibold text-[#145232]">
+          이 선적의 상자를 다 받았어요
+        </p>
+      ) : null}
       {cancel.status ? (
-        <p className={cn('text-lg font-semibold', cancel.status.tone === 'alert' ? 'text-[#aa4037]' : 'text-[#5E3B00]')}>
+        <p
+          className={cn(
+            'text-lg font-semibold',
+            cancel.status.tone === 'alert' ? 'text-[#aa4037]' : 'text-[#5E3B00]'
+          )}
+        >
           {cancel.status.text}
         </p>
       ) : null}

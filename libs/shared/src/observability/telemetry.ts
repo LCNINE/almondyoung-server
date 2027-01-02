@@ -10,6 +10,8 @@ import { createTraceSampler } from './trace-sampler';
 export interface StartTelemetryOptions {
   /** OTEL_SERVICE_NAME 미설정 시 사용할 기본 서비스명. */
   serviceName: string;
+  /** 검색어가 담길 수 있는 수신 URL query를 trace 속성에서 제거한다. */
+  redactIncomingQuery?: boolean;
 }
 
 /**
@@ -19,6 +21,17 @@ export interface StartTelemetryOptions {
  */
 export function shouldIgnoreIncomingRequest(url: string | undefined): boolean {
   return (url ?? '').split('?')[0] === '/metrics';
+}
+
+export function queryFreeIncomingAttributes(url: string | undefined) {
+  const path = (url ?? '').split('?')[0] || '/';
+
+  return {
+    'http.target': path,
+    'http.url': '',
+    'url.full': '',
+    'url.query': '',
+  };
 }
 
 /**
@@ -76,6 +89,9 @@ export function startTelemetry(options: StartTelemetryOptions): void {
         '@opentelemetry/instrumentation-fs': { enabled: false },
         '@opentelemetry/instrumentation-http': {
           ignoreIncomingRequestHook: (req) => shouldIgnoreIncomingRequest(req.url),
+          ...(options.redactIncomingQuery
+            ? { startIncomingSpanHook: (req: { url?: string }) => queryFreeIncomingAttributes(req.url) }
+            : {}),
         },
       }),
     ],

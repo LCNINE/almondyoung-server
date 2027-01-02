@@ -27,14 +27,25 @@ export interface PutawayResult {
   items: ReturnBinItem[];
 }
 
-export function fetchMyReturnBin(api: ApiClient, warehouseId: string): Promise<ReturnBinContents> {
+export function fetchMyReturnBin(
+  api: ApiClient,
+  warehouseId: string
+): Promise<ReturnBinContents> {
   const qs = new URLSearchParams({ warehouseId });
-  return api.request<ReturnBinContents>({ path: `/return-bins/mine?${qs.toString()}` });
+  return api.request<ReturnBinContents>({
+    path: `/return-bins/mine?${qs.toString()}`,
+  });
 }
 
 export function putawayReturn(
   api: ApiClient,
-  input: { binBarcode: string; warehouseId: string; productBarcode: string; locationCode?: string; idempotencyKey: string },
+  input: {
+    binBarcode: string;
+    warehouseId: string;
+    productBarcode: string;
+    locationCode?: string;
+    idempotencyKey: string;
+  }
 ): Promise<PutawayResult> {
   return api.request({
     method: 'POST',
@@ -42,7 +53,9 @@ export function putawayReturn(
     body: {
       warehouseId: input.warehouseId,
       barcode: input.productBarcode,
-      ...(input.locationCode === undefined ? {} : { locationCode: input.locationCode }),
+      ...(input.locationCode === undefined
+        ? {}
+        : { locationCode: input.locationCode }),
       quantity: 1,
     },
     idempotencyKey: input.idempotencyKey,

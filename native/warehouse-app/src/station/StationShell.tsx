@@ -1,49 +1,80 @@
-import { useCallback, useEffect, useMemo } from 'react';
-import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
-import { ArrowLeftRight, ChevronDown, Download, LayoutGrid, ListChecks, ScanBarcode, Search, Undo2, Warehouse, Wrench, type LucideIcon } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
+import {
+  Link,
+  Outlet,
+  useNavigate,
+  useRouterState,
+} from '@tanstack/react-router';
+import { Wrench } from 'lucide-react';
 import { useWarehouse } from '../app/warehouse-context';
 import { useWorkerIdentity } from '../app/useWorkerIdentity';
 import { cn } from '../core/design/cn';
-import { ShellChromeContext } from '../core/design/shellChrome';
+import {
+  ShellChromeContext,
+  ShellHoldContext,
+} from '../core/design/shellChrome';
 import { useDeveloperMode } from '../core/diagnostics/DeveloperModeProvider';
-import { useCommandScans } from '../core/hardware/scan/useScanner';
-import { ActionRegistryProvider, useRegistryApi, useStationActions } from './ActionRegistry';
-import { NewBatchNotice } from './batches/NewBatchNotice';
+import {
+  useCommandScans,
+  useScanObserver,
+} from '../core/hardware/scan/useScanner';
+import { BoxChecks } from '../core/operations/BoxCheckList';
+import { useHostBoxChecks } from '../core/operations/boxChecks';
+import {
+  ActionRegistryProvider,
+  useRegistryApi,
+  useStationActions,
+} from './ActionRegistry';
 import { TAB_ACTION_PREFIX, type StationAction } from './actions';
 import { parseCommand } from './commandCode';
-import { FeedbackProvider, useFeedback, useFlash } from './feedback/FeedbackProvider';
+import {
+  FeedbackProvider,
+  useFeedback,
+  useFlash,
+} from './feedback/FeedbackProvider';
 import type { ToneSink } from './feedback/soundPlayer';
 import { FunctionKeyBar } from './FunctionKeyBar';
-import { Kbd } from './Kbd';
 import { BatchProgressProvider } from './status/batchProgress';
-import { StatusBar } from './status/StatusBar';
-import type { TabKey } from './keys';
-import { STATION_TABS, activeSectionOf, activeTabOf } from './tabs';
+import { BottomBar, type BarPanelKey } from './BottomBar';
+import { MobileTabBar, MobileTopRow } from './MobileTabBar';
+import { AttentionPanel } from './panels/AttentionPanel';
+import { BarPanel } from './panels/BarPanel';
+import { MorePanel } from './panels/MorePanel';
+import { AccountPanel } from './account/AccountPanel';
+import { STATION_TABS } from './tabs';
+import { useWorkCounts } from './work/useWorkCounts';
 import { modalOpen, useStationKeyCapture } from './useStationKeys';
 
-const STATION_CHROME = { hidesHomeBack: true };
-
-const TAB_ICONS: Record<TabKey, LucideIcon> = {
-  F1: ScanBarcode,
-  F2: LayoutGrid,
-  F3: Download,
-  F4: ArrowLeftRight,
-  F5: ListChecks,
-  F6: Search,
-  F7: Undo2,
-};
+const STATION_CHROME = { hidesHomeBack: true, mobile: false };
+const MOBILE_CHROME = { hidesHomeBack: true, mobile: true };
 
 /**
  * 스테이션 셸(스펙 §5) — 탭 바 70px · (하위 탭) · 작업 영역 · 기능키 바 56px · 상태바 28px.
  * 라우트 레이아웃이다: 작업 화면은 <Outlet/> 으로 그 안에 그려진다.
  */
-export function StationShell({ sink }: { sink?: ToneSink | null }) {
+export function StationShell({
+  sink,
+  mobile = false,
+}: {
+  sink?: ToneSink | null;
+  mobile?: boolean;
+}) {
   return (
     <ActionRegistryProvider>
       <FeedbackProvider sink={sink}>
         <BatchProgressProvider>
-          <ShellChromeContext.Provider value={STATION_CHROME}>
-            <ShellFrame />
+          <ShellChromeContext.Provider
+            value={mobile ? MOBILE_CHROME : STATION_CHROME}
+          >
+            <ShellFrame mobile={mobile} />
           </ShellChromeContext.Provider>
         </BatchProgressProvider>
       </FeedbackProvider>
@@ -51,13 +82,42 @@ export function StationShell({ sink }: { sink?: ToneSink | null }) {
   );
 }
 
-function ShellFrame() {
+function ShellFrame({ mobile }: { mobile: boolean }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const tab = activeTabOf(pathname);
-  const section = tab ? activeSectionOf(tab, pathname) : null;
   const navigate = useNavigate();
-  const { warehouseName } = useWarehouse();
+  const { warehouseId, warehouseName } = useWarehouse();
   const worker = useWorkerIdentity();
+  const workerName = worker.status === 'ready' ? worker.identity.name : null;
+  const counts = useWorkCounts(warehouseId);
+  const [panel, setPanel] = useState<BarPanelKey | null>(null);
+  const closePanel = useCallback(() => setPanel(null), []);
+
+  const [holds, setHolds] = useState(0);
+  const holdShell = useCallback(() => {
+    setHolds((n) => n + 1);
+    setPanel(null);
+
+    return () => setHolds((n) => n - 1);
+  }, []);
+
+  const inert = holds > 0 || undefined;
+
+  const barRef = useRef<HTMLDivElement>(null);
+  const [barHeight, setBarHeight] = useState(64);
+
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+
+    const measure = () => setBarHeight(bar.offsetHeight);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+
+    return () => observer.disconnect();
+  }, []);
   const developer = useDeveloperMode();
   const { signal, clearFlash } = useFeedback();
   const flash = useFlash();
@@ -79,6 +139,9 @@ function ShellFrame() {
 
   // 오류·완료 테두리는 탭을 옮기면 사라진다 — 스캔이 없는 화면에서 영영 남지 않게
   useEffect(() => clearFlash(), [pathname, clearFlash]);
+  useEffect(() => setPanel(null), [pathname]);
+  useScanObserver(closePanel);
+  useHostBoxChecks();
 
   const reject = useCallback(() => signal('error'), [signal]);
   useStationKeyCapture(reject);
@@ -87,6 +150,15 @@ function ShellFrame() {
     useCallback(
       (code: string) => {
         const command = parseCommand(code);
+        if (panel !== null) {
+          setPanel(null);
+
+          if (command.kind === 'key' && command.key === 'Escape') {
+            signal('command');
+            return;
+          }
+        }
+
         if (command.kind === 'key') {
           // 키 명령은 그 키를 누른 것과 같다 — 열린 확인창 뒤의 화면 액션은 돌리지 않는다
           if (modalOpen()) {
@@ -110,101 +182,103 @@ function ShellFrame() {
         // 모르는 명령·지금 꺼진 명령(스펙 §5.3)
         signal('error');
       },
-      [registry, signal]
+      [registry, signal, panel]
     )
   );
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#f5f5f5] text-[#27272a] print:h-auto print:overflow-visible print:bg-white">
-      <header className="flex h-[70px] shrink-0 items-center gap-3.5 border-b border-[#e4e4e7] bg-white px-6 min-[701px]:max-[1331px]:px-[18px] print:hidden">
-        <div className="mr-4 text-[21px] font-extrabold tracking-[-1px] min-[701px]:max-[1331px]:text-lg">
-          {import.meta.env.VITE_APP_STAGE === 'demo' ? 'LCNINE 물류 · DEMO' : 'LCNINE 물류'}
+    <div
+      style={{ '--toast-bottom': `${barHeight + 16}px` } as CSSProperties}
+      className="flex h-screen flex-col overflow-hidden bg-[#eceef1] text-[#18181b] print:h-auto print:overflow-visible print:bg-white"
+    >
+      {mobile && (
+        <div className="contents" inert={inert}>
+          <MobileTopRow
+            warehouseName={warehouseName}
+            attention={counts.attention?.length ?? null}
+            open={panel}
+            onToggle={(next) => setPanel((now) => (now === next ? null : next))}
+          />
         </div>
-        <nav aria-label="탭" className="flex gap-1 self-stretch">
-          {STATION_TABS.map((t) => {
-            const active = tab?.key === t.key;
-            const Icon = TAB_ICONS[t.key];
-            return (
-              <Link
-                key={t.key}
-                to={t.to}
-                data-active={String(active)}
-                className={cn(
-                  'relative flex items-center gap-1.5 px-[9px] text-[13px] font-semibold whitespace-nowrap hover:bg-[#eff6ff]',
-                  active
-                    ? 'text-[#2563eb] after:absolute after:inset-x-[9px] after:bottom-0 after:h-[3px] after:rounded-t after:bg-[#2563eb]'
-                    : 'text-[#71717a]'
-                )}
-              >
-                <Icon className="h-[17px] w-[17px] min-[701px]:max-[1331px]:hidden" strokeWidth={1.65} aria-hidden />
-                {t.label}
-                <Kbd tone="outline" className="text-[9px] min-[701px]:max-[1331px]:hidden">{t.key}</Kbd>
-              </Link>
-            );
-          })}
-        </nav>
-        <div className="ml-auto flex items-center gap-2.5 text-xs whitespace-nowrap text-[#71717a]">
-          <NewBatchNotice />
-          {developer.enabled && (
-            <Link to="/diagnostics" aria-label="개발자 진단" className="hover:text-[#27272a]">
-              <Wrench className="h-4 w-4" aria-hidden />
-            </Link>
-          )}
-          {worker.status === 'ready' && (
-            <Link
-              to="/settings"
-              aria-label={`로그인한 작업자 ${worker.identity.name}`}
-              className="flex items-center gap-2 hover:text-[#27272a]"
-            >
-              <span aria-hidden className="grid h-[31px] w-[31px] place-items-center rounded-full bg-[#f4f4f5] text-xs text-[#52525b]">
-                {worker.identity.name.slice(0, 1)}
-              </span>
-              {worker.identity.name}
-            </Link>
-          )}
-          <span aria-hidden className="h-5 w-px bg-[#e4e4e7]" />
-          <Link to="/settings" className="flex items-center gap-1.5 hover:text-[#27272a]">
-            <Warehouse className="h-[17px] w-[17px]" strokeWidth={1.65} aria-hidden />
-            {warehouseName ?? '창고 미설정'}
-            <ChevronDown className="h-3.5 w-3.5" aria-hidden />
-          </Link>
-        </div>
-      </header>
-      {tab !== null && tab.sections.length > 0 && (
-        <nav
-          aria-label="하위 탭"
-          className="mx-[30px] mt-[18px] flex shrink-0 items-center gap-[5px] border-b border-[#e4e4e7] pb-2.5 print:hidden"
-        >
-          {tab.sections.map((s) => {
-            const active = section?.to === s.to;
-            return (
-              <Link
-                key={s.to}
-                to={s.to}
-                data-active={String(active)}
-                className={cn(
-                  'rounded-[5px] px-[13px] py-2 text-xs whitespace-nowrap hover:text-[#27272a]',
-                  active ? 'bg-white font-semibold text-[#27272a] shadow-[0_0_0_1px_#d4d4d8]' : 'font-medium text-[#71717a]'
-                )}
-              >
-                {s.label}
-              </Link>
-            );
-          })}
-        </nav>
       )}
-      <main className="min-h-0 flex-1 overflow-y-auto px-[30px] py-[26px] print:overflow-visible print:p-0">
-        <Outlet />
+      <main
+        className={cn(
+          'min-h-0 flex-1 overflow-y-auto print:overflow-visible print:p-0',
+          mobile ? 'px-4 pt-3 pb-4' : 'px-6 pt-5 pb-4'
+        )}
+      >
+        <ShellHoldContext.Provider value={holdShell}>
+          <Outlet />
+        </ShellHoldContext.Provider>
       </main>
-      <FunctionKeyBar />
-      <StatusBar tab={tab?.key ?? null} />
-      {flash !== null && (
+      <div className="contents" inert={inert}>
+        <FunctionKeyBar />
+        {panel === 'attention' && (
+          <BarPanel
+            bare
+            className="w-[400px]"
+            label="먼저 볼 것"
+            bottom={barHeight + 12}
+            onClose={closePanel}
+          >
+            <AttentionPanel items={counts.attention} onGo={closePanel} />
+          </BarPanel>
+        )}
+        {panel === 'more' && (
+          <BarPanel
+            bare
+            label="더 보기"
+            bottom={barHeight + 12}
+            onClose={closePanel}
+          >
+            <MorePanel onGo={closePanel} />
+          </BarPanel>
+        )}
+        {panel === 'settings' && (
+          <BarPanel
+            bare
+            label="계정과 창고"
+            bottom={barHeight + 12}
+            onClose={closePanel}
+          >
+            <AccountPanel hasStation onGo={closePanel} />
+            {developer.enabled && (
+              <Link
+                to="/diagnostics"
+                onClick={closePanel}
+                className="flex min-h-11 items-center gap-2 px-3 text-sm text-[#3f3f46]"
+              >
+                <Wrench className="h-4 w-4" aria-hidden />
+                개발자 진단
+              </Link>
+            )}
+          </BarPanel>
+        )}
+        {mobile ? (
+          <MobileTabBar barRef={barRef} counts={counts} />
+        ) : (
+          <BottomBar
+            barRef={barRef}
+            counts={counts}
+            open={panel}
+            onToggle={(next) => setPanel((now) => (now === next ? null : next))}
+            warehouseName={warehouseName}
+            workerName={workerName}
+            notice={<BoxChecks compact keys />}
+          />
+        )}
+      </div>
+      {flash !== null && !(flash === 'complete' && pathname === '/ship') && (
         <div
           aria-hidden
           data-flash={flash}
           className={cn(
             'pointer-events-none fixed inset-0 z-[90] border-[6px] print:hidden',
-            flash === 'error' ? 'border-[#C62828]' : flash === 'attention' ? 'border-[#E0A100]' : 'border-[#1E7A46]'
+            flash === 'error'
+              ? 'border-[#C62828]'
+              : flash === 'attention'
+                ? 'border-[#E0A100]'
+                : 'border-[#1E7A46]'
           )}
         />
       )}

@@ -4,7 +4,9 @@ import { DbService } from '@app/db';
 import { and, asc, eq, gte, lte, min, sql } from 'drizzle-orm';
 import { aggChannelDaily, analyticsSchema } from '../../../schema';
 import type { GrowthGranularity } from '../api/growth-query.dto';
-import { bucketLabel, bucketLabels, bucketStart, previousRange } from '../domain/period';
+import { seoulDayStart } from '../../../shared/date.util';
+import { kstWallClock } from '../../../shared/sql-time';
+import { addDays, bucketLabel, bucketLabels, bucketStart, previousRange } from '../domain/period';
 import { OWN_MALL_CHANNEL } from './customer-flow.query';
 
 export interface RevenueTotals {
@@ -144,6 +146,72 @@ export class RevenueAxisQuery {
     return bucketLabels(from, to, 'day').map(
       (date) => byDate.get(date) ?? { date, allChannels: 0, ownMall: 0, ownMallOrders: 0 },
     );
+  }
+
+  /**
+   * 결제 환불 중 순매출에서 이미 빠진 몫(환불일 KST 기준 일별). 화면은 결제 환불에서 이만큼을 덜 뺀다.
+   *
+   * 결제 환불은 결제(intent)로 자사몰 주문에 잇는다. 그 주문의 취소·환불은 주문 이벤트로도 들어와
+   * `agg_channel_daily` 에서 이미 빠진다. 전량 취소된 주문의 결제 환불은 전부 뺀 것으로 본다 — 상품 금액은
+   * 취소로 다 빠졌고, 그보다 많이 돌려준 몫은 순매출에 없는 배송비다. 그 밖의 주문은 환불 이벤트로 뺀
+   * 금액까지만, 환불 순서대로 채운다(부분 취소의 취소액은 세지 않아 덜 반영되는 쪽으로 틀린다).
+   * 취소 뒤에 온 환불 이벤트는 집계가 건너뛰므로(`hasCancellationEnvelope`) 세지 않는다.
+   * 날짜는 analytics 가 받은 환불 시각 기준이라 wallet 생성 시각과 자정을 사이에 두면 하루 어긋날 수 있다.
+   */
+  async getReflectedOrderRefunds(from: string, to: string): Promise<Array<{ day: string; amount: number }>> {
+    const result = await this.db.execute(sql`
+      with refunds as (
+        select w.refund_id, w.amount, w.occurred_at, o.external_order_id as order_key, o.order_id
+        from fact_wallet_refunds w
+        join fact_customer_orders o on o.wallet_intent_id = w.intent_id and o.sales_channel = ${OWN_MALL_CHANNEL}
+        where w.occurred_at < ${seoulDayStart(addDays(to, 1)).toISOString()}::timestamp
+      ),
+      targets as (select distinct order_key, order_id from refunds),
+      refs as (select order_key, order_key as ref from targets union select order_key, order_id from targets),
+      collected as (
+        select distinct r.order_key
+        from fact_order_items i join refs r on r.ref = i.order_key
+        where i.sales_channel = ${OWN_MALL_CHANNEL}
+      ),
+      events as (
+        select r.order_key, e.message_type, e.created_at, e.payload
+        from fact_order_events e join refs r on r.ref = e.order_id
+        where e.message_type in ('OrderCancelled', 'OrderRefundCreated')
+      ),
+      cancels as (
+        select order_key, min(created_at) as first_at,
+          bool_or(coalesce(jsonb_array_length(case when jsonb_typeof(payload -> 'stockRestorationResults') = 'array'
+            then payload -> 'stockRestorationResults' end), 0) = 0) as full_cancel
+        from events where message_type = 'OrderCancelled' group by 1
+      ),
+      refunded as (
+        select e.order_key, sum((e.payload ->> 'amount')::bigint) as amount
+        from events e left join cancels c on c.order_key = e.order_key
+        where e.message_type = 'OrderRefundCreated' and (c.first_at is null or e.created_at < c.first_at)
+        group by 1
+      ),
+      reflected as (
+        select k.order_key, coalesce(c.full_cancel, false) as cancelled, coalesce(r.amount, 0) as amount
+        from collected k
+        left join cancels c on c.order_key = k.order_key
+        left join refunded r on r.order_key = k.order_key
+      ),
+      allocated as (
+        select rf.occurred_at,
+          case when x.cancelled then rf.amount
+            else least(rf.amount, greatest(x.amount - coalesce(sum(rf.amount) over (
+              partition by rf.order_key order by rf.occurred_at, rf.refund_id
+              rows between unbounded preceding and 1 preceding), 0), 0))
+          end as amount
+        from refunds rf join reflected x on x.order_key = rf.order_key
+      )
+      select to_char((${kstWallClock(sql`occurred_at`)})::date, 'YYYY-MM-DD') as day, sum(amount) as amount
+      from allocated
+      where occurred_at >= ${seoulDayStart(from).toISOString()}::timestamp
+      group by 1
+      having sum(amount) > 0
+      order by 1`);
+    return [...result].map((row) => ({ day: String(row.day), amount: Number(row.amount ?? 0) }));
   }
 
   /** 최근 1년 사이 집계에 실제로 들어온 판매채널. 외부 채널이 없으면 «전 채널» 목표는 자사몰과 같은 숫자다. */

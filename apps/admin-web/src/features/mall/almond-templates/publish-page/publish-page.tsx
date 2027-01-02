@@ -54,11 +54,11 @@ import {
   tablePrice,
 } from './kind-defaults';
 import {
-  DESCRIPTION_MAX,
   clearPageDraft,
   fitDescription,
   loadPageDraft,
   savePageDraft,
+  toAiDraftNotice,
   type PageDraft,
   type PageStep,
 } from './page-draft';
@@ -413,17 +413,19 @@ function PublishFlow({
     setAiRunning(true);
     try {
       const fileId = await previewFileId(template.updatedAt);
-      const { markdown } = await generateAiDraft({
+      const { markdown, unplaced } = await generateAiDraft({
         fileIds: [fileId],
         productName: draft.name.trim(),
         hint: AI_HINT,
       });
       const fitted = fitDescription(markdown);
+      const notice = toAiDraftNotice(fitted, unplaced);
+
       update({ description: fitted.text });
-      if (fitted.truncated)
-        toast.info(
-          `AI 초안이 ${DESCRIPTION_MAX}자를 넘어 뒷부분을 잘랐어요. 확인해 주세요.`
-        );
+
+      if (notice) {
+        toast.info(notice);
+      }
     } catch (error) {
       toast.error(
         error instanceof Error && error.message

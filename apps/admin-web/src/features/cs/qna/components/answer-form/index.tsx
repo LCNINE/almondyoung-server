@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Container } from '@/components/admin-ui-experimental/common/container';
 import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,7 @@ import {
   useCreateAnswer,
   useUpdateAnswer,
   useDeleteAnswer,
+  useAnswerRevisions,
 } from '@/lib/services/qna';
 import { useOptionalAdminUser } from '@/lib/services/users';
 import { useNotificationEvents } from '@/lib/services/notification';
@@ -28,6 +29,7 @@ import { toast } from 'sonner';
 import { renderAnswerTemplate } from '../../answer-templates';
 import { Can } from '@/components/auth/can';
 import { PermissionReadOnly } from '@/components/auth/permission-read-only';
+import { useAnswerDraft } from '../answer-draft-context';
 
 function AnswerFormContent({ questionId }: { questionId: string }) {
   const { data: question } = useQuestion(questionId);
@@ -67,6 +69,21 @@ function AnswerEditor({
     question.answer?.content ?? renderAnswerTemplate(customerName)
   );
   const hasAnswer = question.answer !== null;
+  const { data: revisions } = useAnswerRevisions(questionId, hasAnswer);
+  const editCount = revisions?.length ?? 0;
+  const draft = useAnswerDraft();
+
+  useEffect(() => {
+    if (draft.pending === null) {
+      return;
+    }
+
+    setContent(draft.pending);
+    draft.clear();
+    toast.success('답변 칸에 불러왔어요', {
+      description: '답변 수정하기를 눌러야 고객에게 반영돼요',
+    });
+  }, [draft]);
   const [confirmMailOpen, setConfirmMailOpen] = useState(false);
   // 설정을 읽을 권한이 없어 모르면 켜진 쪽으로 보고 묻는다
   const { data: notificationEvents } = useNotificationEvents();
@@ -151,6 +168,7 @@ function AnswerEditor({
               <p className="text-muted-foreground mt-0.5 text-[13px]">
                 {adminUser?.username ?? adminUser?.nickname ?? '관리자'} ·{' '}
                 {new Date(question.answer!.updatedAt).toLocaleString('ko-KR')}
+                {editCount > 0 && ` · ${editCount}번 수정됨`}
               </p>
             )}
           </div>

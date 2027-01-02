@@ -19,9 +19,12 @@ import {
   CreateCsCaseDto,
   CsCaseResponseDto,
   CsCaseSummaryResponseDto,
+  SearchCsCasesQueryDto,
+  SearchCsCasesResponseDto,
   UpdateCsCaseStatusDto,
 } from '../dto';
 import { CsCasesService, type CsCaseListState } from '../services/cs-cases.service';
+import { CsCaseSearchService } from '../services/cs-case-search.service';
 
 type AuthenticatedUser = { id?: string; userId?: string; sub?: string; roles?: readonly string[] } | undefined;
 const CS_CASE_LIST_STATES = { unresolved: 'unresolved', closed: 'closed' } as const;
@@ -33,6 +36,7 @@ export class CsCasesController {
   constructor(
     private readonly service: CsCasesService,
     private readonly checkpoints: PermissionCheckpoints,
+    private readonly searchService: CsCaseSearchService,
   ) {}
 
   @PiiResponse({
@@ -78,6 +82,30 @@ export class CsCasesController {
     @Query('state', new ParseEnumPipe(CS_CASE_LIST_STATES, { optional: true })) state?: CsCaseListState,
   ) {
     return this.service.list({ limit, state });
+  }
+
+  @PiiResponse({
+    fields: {
+      'data[].customerName': 'name',
+      'data[].subject': 'text',
+      'data[].description': 'text',
+      'data[].metadata': 'redact',
+    },
+    subjects: [
+      { path: 'data[].id', type: 'cs_case' },
+      { path: 'data[].customerId', type: 'user' },
+    ],
+  })
+  @RequirePermission('cs.inquiry.read')
+  @Get('search')
+  @ApiOperation({ summary: 'CS Case 전체 검색' })
+  @ApiResponse({ status: 200, type: SearchCsCasesResponseDto })
+  search(@Query() query: SearchCsCasesQueryDto, @User() user: AuthenticatedUser) {
+    const orderLinksAvailable = this.checkpoints.check('cs_case.order_link', { roles: user?.roles ?? [] }, [
+      'order.order.read',
+    ]);
+
+    return this.searchService.search(query, orderLinksAvailable);
   }
 
   @PiiResponse({

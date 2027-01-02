@@ -22,5 +22,11 @@ export function usePurchaseOrdersTableFilters(): Filter[] {
         { label: '해외', value: 'foreign' },
       ],
     },
+    {
+      key: 'hasDiscrepancy',
+      label: '검수 차이',
+      type: 'select',
+      options: [{ label: '검수 차이 있음만', value: 'true' }],
+    },
   ];
 }

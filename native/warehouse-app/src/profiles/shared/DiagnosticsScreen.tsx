@@ -18,7 +18,10 @@ import {
   type PrintRaw,
   type PrinterSlot,
 } from '../../core/hardware/print/labelPrinter';
-import { localStoragePrefs, type DevicePrefs } from '../../core/data/devicePrefs';
+import {
+  localStoragePrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
 import type { ScanEvent } from '../../core/hardware/scan/ScanProvider';
 import { useSession, useIsAuthenticated } from '../../app/session-context';
 
@@ -105,10 +108,15 @@ export function PrinterDiagnostics({
     }
     try {
       await prints[slot](target, testLabelFor(slot, target));
-      onStatus(`${title} 테스트를 인쇄 대기열로 보냈어요. 종이가 나왔는지 프린터에서 확인해 주세요.`);
+      onStatus(
+        `${title} 테스트를 인쇄 대기열로 보냈어요. 종이가 나왔는지 프린터에서 확인해 주세요.`
+      );
     } catch (e) {
       const detail = e instanceof PrinterError ? e.detail : String(e);
-      onStatus(driverRefusalText(detail) ?? `${PRINTER_FAILURE_MESSAGE} ${printerFailureText(detail)}`);
+      onStatus(
+        driverRefusalText(detail) ??
+          `${PRINTER_FAILURE_MESSAGE} ${printerFailureText(detail)}`
+      );
     }
   };
   return (

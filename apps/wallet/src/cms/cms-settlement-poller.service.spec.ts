@@ -34,6 +34,7 @@ function makePoller(intentStatus: string, invoiceId: string | null = null) {
     markPaid: jest.fn().mockResolvedValue(undefined),
     registerAttemptFailure: jest.fn().mockResolvedValue(undefined),
   };
+  const hyosungCashReceipts = { issueForWithdrawal: jest.fn().mockResolvedValue(undefined) };
   const poller = new CmsSettlementPollerService(
     dbService as never,
     cmsApi as never,
@@ -42,8 +43,18 @@ function makePoller(intentStatus: string, invoiceId: string | null = null) {
     autoCaptureService as never,
     paymentIntentsService as never,
     invoiceOutcomeService as never,
+    hyosungCashReceipts as never,
   );
-  return { poller, db, mockTx, chargesService, stateTransitionService, autoCaptureService, invoiceOutcomeService };
+  return {
+    poller,
+    db,
+    mockTx,
+    chargesService,
+    stateTransitionService,
+    autoCaptureService,
+    invoiceOutcomeService,
+    hyosungCashReceipts,
+  };
 }
 
 const withdrawal = {
@@ -104,6 +115,65 @@ describe('CmsSettlementPollerService.handleWithdrawalSuccess (W2 reconcile guard
       .handleWithdrawalSuccess(withdrawal, apiData);
 
     expect(invoiceOutcomeService.markPaid).not.toHaveBeenCalled();
+  });
+});
+
+describe('CmsSettlementPollerService.handleWithdrawalSuccess 효성 현금영수증 발급', () => {
+  const callSuccess = (poller: CmsSettlementPollerService) =>
+    (poller as never as { handleWithdrawalSuccess: (w: unknown, a: unknown) => Promise<void> }).handleWithdrawalSuccess(
+      withdrawal,
+      apiData,
+    );
+
+  it('success path calls issueForWithdrawal after commit', async () => {
+    const { poller, db, hyosungCashReceipts, autoCaptureService } = makePoller('PENDING_SETTLEMENT');
+    const order: string[] = [];
+    db.transaction.mockImplementation(async () => {
+      order.push('commit');
+    });
+    hyosungCashReceipts.issueForWithdrawal.mockImplementation(async () => {
+      order.push('issue');
+    });
+    autoCaptureService.attemptAutoCapture.mockImplementation(async () => {
+      order.push('capture');
+    });
+
+    await callSuccess(poller);
+
+    expect(hyosungCashReceipts.issueForWithdrawal).toHaveBeenCalledWith('wd-1');
+    expect(order).toEqual(['commit', 'issue', 'capture']);
+  });
+
+  it('issue failure does not stop auto-capture', async () => {
+    const { poller, hyosungCashReceipts, autoCaptureService, invoiceOutcomeService } = makePoller(
+      'PENDING_SETTLEMENT',
+      'inv-1',
+    );
+    hyosungCashReceipts.issueForWithdrawal.mockRejectedValue(new Error('hyosung down'));
+
+    await expect(callSuccess(poller)).resolves.toBeUndefined();
+
+    expect(autoCaptureService.attemptAutoCapture).toHaveBeenCalled();
+    expect(invoiceOutcomeService.markPaid).toHaveBeenCalledWith('inv-1', 'intent-1');
+  });
+
+  it('canceled intent branch never issues', async () => {
+    for (const status of ['CANCELED', 'FAILED']) {
+      const { poller, hyosungCashReceipts } = makePoller(status);
+
+      await callSuccess(poller);
+
+      expect(hyosungCashReceipts.issueForWithdrawal).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a failed settlement transaction never issues', async () => {
+    const { poller, db, hyosungCashReceipts } = makePoller('PENDING_SETTLEMENT');
+    db.transaction.mockRejectedValue(new Error('illegal transition'));
+
+    await expect(callSuccess(poller)).rejects.toThrow('illegal transition');
+
+    expect(hyosungCashReceipts.issueForWithdrawal).not.toHaveBeenCalled();
   });
 });
 
@@ -168,6 +238,7 @@ function makePollerFor404(statusCode: number) {
     base.autoCaptureService as never,
     { findById: jest.fn().mockResolvedValue({ id: 'intent-1', status: 'PENDING_SETTLEMENT', metadata: {} }) } as never,
     base.invoiceOutcomeService as never,
+    base.hyosungCashReceipts as never,
   );
   return { poller, chargesService: base.chargesService, stateTransitionService: base.stateTransitionService };
 }
@@ -208,6 +279,7 @@ function makePollerWithResult(payment: unknown) {
     base.autoCaptureService as never,
     { findById: jest.fn().mockResolvedValue({ id: 'intent-1', status: 'PENDING_SETTLEMENT', metadata: {} }) } as never,
     base.invoiceOutcomeService as never,
+    base.hyosungCashReceipts as never,
   );
   const process = (paymentDate: string) =>
     (poller as unknown as { processWithdrawal: (w: unknown) => Promise<void> }).processWithdrawal({

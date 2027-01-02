@@ -179,6 +179,11 @@ function StatusCard({
                     {item.options?.map((option, index) => (
                       <p key={index}>- {option}</p>
                     ))}
+                    {item.shipmentLabel && (
+                      <p className="font-bold text-gray-900">
+                        {item.shipmentLabel}
+                      </p>
+                    )}
                     {item.statusHint && item.statusHint !== group.hint && (
                       <p>{item.statusHint}</p>
                     )}

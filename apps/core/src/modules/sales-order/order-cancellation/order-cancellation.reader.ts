@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { and, eq, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { DbTx, SalesOrder, wmsTables } from '../../inventory/schema/inventory.schema';
 import { isDigitalFulfillmentLine } from '../../product-matching/line-composition/line-composition';
+import { lockSellmateWaybillApplyShared } from '../../fulfillment/services/sellmate-handed-over-shipments';
 import { coreAddedLineSql } from '../lines/core-added-line';
+import { loadUploadedWaybills, type UploadedWaybill } from '../sellmate-waybill/sellmate-shipped-lines';
 import type { SalesChannelName } from './channel-cancellation-capability';
 
 /** 커널이 취소를 시도하기 전·후에 읽는 것. 의존성이 없다 — 호출자의 트랜잭션으로 읽는다 */
@@ -37,6 +39,33 @@ export class OrderCancellationReader {
       .where(eq(t.salesOrderId, salesOrderId))
       .orderBy(t.id);
     return { salesChannel: so.salesChannel, lines };
+  }
+
+  /** 무효가 아닌 셀메이트 업로드 송장. 잠그지 않는다 */
+  uploadedWaybills(salesOrderId: string, tx: DbTx): Promise<UploadedWaybill[]> {
+    return loadUploadedWaybills(tx, salesOrderId);
+  }
+
+  /**
+   * 송장 적용과 이 주문의 다른 취소를 막고 업로드 송장을 읽는다. 적용이 잡는 잠금을 판매주문보다 먼저 잡는다 —
+   * 적용도 그 잠금부터 잡으므로 순서가 뒤집히지 않는다
+   */
+  async lockUploadedWaybills(salesOrderId: string, tx: DbTx): Promise<UploadedWaybill[]> {
+    await lockSellmateWaybillApplyShared(tx);
+    await tx
+      .select({ id: wmsTables.salesOrders.id })
+      .from(wmsTables.salesOrders)
+      .where(eq(wmsTables.salesOrders.id, salesOrderId))
+      .for('update');
+    return loadUploadedWaybills(tx, salesOrderId);
+  }
+
+  async namedLines(salesOrderId: string, tx: DbTx): Promise<{ id: string; productName: string; quantity: number }[]> {
+    const t = wmsTables.salesOrderLines;
+    return tx
+      .select({ id: t.id, productName: t.productName, quantity: t.quantity })
+      .from(t)
+      .where(eq(t.salesOrderId, salesOrderId));
   }
 
   /** 채널 키로 찾은 판매주문과 그 줄의 채널 줄 번호 — 마켓 고객 취소요청 문이 판정 전에 읽는다(잠그지 않는다) */

@@ -149,6 +149,7 @@ describeIfDb('일괄 세션 발행·제외·정리 레인 (실 Postgres + 실 Ne
     const { ConfigModule } = await import('@nestjs/config');
     const { DbModule, DbService } = await import('@app/db');
     const { AuthorizationModule } = await import('@app/authorization');
+    const { appRootStubs } = await import('../../../../../platform/testing/app-root-stubs');
     const { mergedSchema } = await import('../../../../../platform/database/merged-schema');
     const { CatalogModule } = await import('../../../catalog.module');
     const { ProductMastersService } = await import('../../../core/products/services/product-masters.service');
@@ -172,6 +173,7 @@ describeIfDb('일괄 세션 발행·제외·정리 레인 (실 Postgres + 실 Ne
           schema: mergedSchema,
         }),
         AuthorizationModule.forAuthOnly(),
+        appRootStubs(),
         CatalogModule,
       ],
     }).compile();

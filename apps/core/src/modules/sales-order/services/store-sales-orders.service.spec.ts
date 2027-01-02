@@ -37,7 +37,13 @@ function mockClaimable(parcels: Array<{ salesOrderLineId: string; claimable: num
 }
 
 function mockPhase(over: Partial<OrderFulfillmentPhase> = {}) {
-  const phase: OrderFulfillmentPhase = { adminPhase: 'preparing', storePhase: 'preparing', anyShipped: false, ...over };
+  const phase: OrderFulfillmentPhase = {
+    adminPhase: 'preparing',
+    storePhase: 'preparing',
+    anyShipped: false,
+    hasForwarded: false,
+    ...over,
+  };
   readPhases.mockImplementation((_db, ids) => Promise.resolve(new Map(ids.map((id) => [id, phase]))));
 }
 
@@ -47,6 +53,14 @@ function mockPhase(over: Partial<OrderFulfillmentPhase> = {}) {
  */
 function isCoreAddedLinesQuery(condition: SQL | undefined): boolean {
   return condition !== undefined && new PgDialect().sqlToQuery(condition).sql.includes('extra_send_reason');
+}
+
+/** 이 스펙의 주문에는 셀메이트 업로드 송장이 없다 — 있는 주문은 sellmate-shipped-cancel 통합 스펙이 본다 */
+function cancellationReader(): OrderCancellationReader {
+  const reader = new OrderCancellationReader();
+  jest.spyOn(reader, 'uploadedWaybills').mockResolvedValue([]);
+  jest.spyOn(reader, 'lockUploadedWaybills').mockResolvedValue([]);
+  return reader;
 }
 
 // ─── Shared fixtures ─────────────────────────────────────────────────────────
@@ -345,7 +359,7 @@ function makeContext(
     printReader,
     printCancellation,
     {} as never,
-    new OrderCancellationReader(),
+    cancellationReader(),
     refunds,
   );
   const service = new StoreSalesOrdersService(
@@ -398,6 +412,7 @@ describe('StoreSalesOrdersService', () => {
       await expect(service.printStatusByWalletIntent(WALLET_INTENT_ID)).resolves.toEqual({
         hasActivePrint: true,
         channelOrderId: 'medusa-order-001',
+        salesOrderId: SO_ID,
       });
     });
 
@@ -406,6 +421,7 @@ describe('StoreSalesOrdersService', () => {
       await expect(service.printStatusByWalletIntent(WALLET_INTENT_ID)).resolves.toEqual({
         hasActivePrint: true,
         channelOrderId: 'medusa-order-001',
+        salesOrderId: SO_ID,
       });
     });
 
@@ -416,6 +432,7 @@ describe('StoreSalesOrdersService', () => {
       await expect(service.printStatusByWalletIntent(WALLET_INTENT_ID)).resolves.toEqual({
         hasActivePrint: false,
         channelOrderId: 'medusa-order-001',
+        salesOrderId: SO_ID,
       });
     });
 
@@ -424,6 +441,7 @@ describe('StoreSalesOrdersService', () => {
       await expect(service.printStatusByWalletIntent(WALLET_INTENT_ID)).resolves.toEqual({
         hasActivePrint: false,
         channelOrderId: 'medusa-order-001',
+        salesOrderId: SO_ID,
       });
     });
   });
@@ -467,6 +485,16 @@ describe('StoreSalesOrdersService', () => {
       });
       await expect(service.cancelRequestByChannelOrder(CHANNEL_ORDER_ID, CUSTOMER_ID, {})).rejects.toThrow(
         '이미 출고된 주문은 취소할 수 없습니다.',
+      );
+      expect(cancelRequestsMock.request).not.toHaveBeenCalled();
+    });
+
+    it('공급처에 넘기기만 한 주문도 고객 직접 취소를 막는다', async () => {
+      const { service, cancelRequestsMock } = makeContext({
+        phase: { storePhase: 'preparing', anyShipped: false, hasForwarded: true },
+      });
+      await expect(service.cancelRequestByChannelOrder(CHANNEL_ORDER_ID, CUSTOMER_ID, {})).rejects.toThrow(
+        '공급처에서 상품을 준비하고 있어 직접 취소할 수 없습니다.',
       );
       expect(cancelRequestsMock.request).not.toHaveBeenCalled();
     });
@@ -833,7 +861,7 @@ describe('StoreSalesOrdersService', () => {
           printReader,
           printCancellation,
           {} as never,
-          new OrderCancellationReader(),
+          cancellationReader(),
           new CancellationRefundManager(
             dbMock as any,
             salesOrdersServiceMock as any,
@@ -902,7 +930,10 @@ describe('StoreSalesOrdersService', () => {
 
       it('살아 있는 업로드 송장이 있고 배송조회 전체가 unknown 인 주문만 unknown, 업로드 여부는 한 번에 읽는다', async () => {
         const { service, loadLive } = setup(
-          [makeSo({ walletIntentId: null }), makeSo({ id: 'so-002', channelOrderId: 'medusa-order-002', walletIntentId: null })],
+          [
+            makeSo({ walletIntentId: null }),
+            makeSo({ id: 'so-002', channelOrderId: 'medusa-order-002', walletIntentId: null }),
+          ],
           [SO_ID],
           'unknown',
         );
@@ -924,6 +955,52 @@ describe('StoreSalesOrdersService', () => {
         const [result] = await service.getActionsByChannelOrderBatch([CHANNEL_ORDER_ID], CUSTOMER_ID);
         expect(result.fulfillmentStatus).toBe('canceled');
         expect(tracking).not.toHaveBeenCalled();
+      });
+
+      it('일부 상품만 담겼으면 partially_shipping 과 상품별 수량을 낸다', async () => {
+        const { service } = setup([makeSo({ walletIntentId: null, status: 'shipped' })], [SO_ID], 'unknown');
+        mockPhase({ storePhase: 'shipping', anyShipped: true });
+        const partial = [{ channelOrderItemId: 'item-1', orderedQuantity: 1, shippedQuantity: 0 }];
+        jest.spyOn(service as any, 'loadUploadedParcels').mockResolvedValue({ itemsByWaybill: new Map(), partial });
+        const [result] = await service.getActionsByChannelOrderBatch([CHANNEL_ORDER_ID], CUSTOMER_ID);
+        expect(result.fulfillmentStatus).toBe('partially_shipping');
+        expect(result.shippedItems).toEqual(partial);
+        expect(result.cancelUnavailableReason).toBe('already_shipped');
+        expect(result.availableActions).toContain('track');
+      });
+
+      describe('출고로 처리했는데 송장이 없는 주문', () => {
+        const actionsOf = async (over: Record<string, unknown>, shipments: Array<{ trackingNumber: string }> = []) => {
+          const { service, tracking } = setup(
+            [makeSo({ walletIntentId: null, status: 'shipped', createdAt: new Date('2026-12-20T00:00:00Z'), ...over })],
+            [],
+            'shipping',
+          );
+          tracking.mockResolvedValue({ status: 'shipping', shipments });
+          mockPhase({ storePhase: 'shipping', anyShipped: true });
+          const [result] = await service.getActionsByChannelOrderBatch([CHANNEL_ORDER_ID], CUSTOMER_ID);
+
+          return result;
+        };
+
+        it('상품 준비 중으로 보여 주고, 취소는 막고, 배송 조회는 뺀다', async () => {
+          const result = await actionsOf({}, [{ trackingNumber: '' }]);
+          expect(result.fulfillmentStatus).toBe('preparing');
+          expect(result.cancelUnavailableReason).toBe('already_processing');
+          expect(result.availableActions).not.toContain('cancel');
+          expect(result.availableActions).not.toContain('track');
+        });
+
+        it('다른 경로의 송장번호가 있으면 배송 중이다', async () => {
+          const result = await actionsOf({}, [{ trackingNumber: '1234567890' }]);
+          expect(result.fulfillmentStatus).toBe('shipping');
+          expect(result.cancelUnavailableReason).toBe('already_shipped');
+        });
+
+        it('송장 업로드를 시작하기 전 주문과 다른 채널 주문은 배송 중이다', async () => {
+          expect((await actionsOf({ createdAt: new Date('2026-12-03T14:59:59Z') })).fulfillmentStatus).toBe('shipping');
+          expect((await actionsOf({ salesChannel: 'naver' })).fulfillmentStatus).toBe('shipping');
+        });
       });
 
       it('업로드 송장이 없으면 배송조회를 읽지 않는다', async () => {
@@ -1195,7 +1272,7 @@ describe('StoreSalesOrdersService', () => {
 
     it('배송중(shipped, FO=shipped)이면 return/exchange 불가', async () => {
       const { service } = makeContext({
-        so: makeSo({ status: 'shipped' }),
+        so: makeSo({ status: 'shipped', createdAt: new Date('2026-12-01T00:00:00Z') }),
         fos: [{ status: 'shipped' }],
         activeShipmentStatuses: ['shipped'],
         phase: { adminPhase: 'external_shipped', storePhase: 'shipping', anyShipped: true },
@@ -1463,17 +1540,18 @@ describe('StoreSalesOrdersService', () => {
         expect(r.cancelUnavailableReason).toBe('already_processing');
       });
       it('넘긴 입점사 상자 → 취소 버튼 없음', async () => {
-        // 사다리: 'forwarded drop-ship moves but is not shipped'
+        // 사다리: 'forwarded drop-ship is preparing and not shipped'
         const { service } = makeContext({
           fos: [{ status: 'ready' }],
           supplierShipments: [{ status: 'draft', supplierHandoffId: 'ho-1' }],
-          phase: shipping,
+          phase: { storePhase: 'preparing', anyShipped: false, hasForwarded: true },
         });
         const r = await service.getActionsByChannelOrder(CHANNEL_ORDER_ID, CUSTOMER_ID);
         expect(r.availableActions).not.toContain('cancel');
-        expect(r.shipmentProgress).toEqual({ total: 1, shipped: 1, delivered: 0 });
+        expect(r.cancelUnavailableReason).toBe('already_processing');
+        expect(r.shipmentProgress).toEqual({ total: 1, shipped: 0, delivered: 0 });
       });
-      it('발송된 입점사 상자 → 진행 요약 배송완료', async () => {
+      it('발송된 입점사 상자 → 진행 요약 배송 중', async () => {
         // 사다리: 'completed drop-ship shows delivered'
         const { service } = makeContext({
           fos: [{ status: 'ready' }],
@@ -1482,9 +1560,9 @@ describe('StoreSalesOrdersService', () => {
         });
         const r = await service.getActionsByChannelOrder(CHANNEL_ORDER_ID, CUSTOMER_ID);
         expect(r.cancelUnavailableReason).toBe('already_shipped');
-        expect(r.shipmentProgress).toEqual({ total: 1, shipped: 1, delivered: 1 });
+        expect(r.shipmentProgress).toEqual({ total: 1, shipped: 1, delivered: 0 });
       });
-      it('입점사 상자 pending·forwarded·shipped + 창고 상자 delivered → {4,3,2}, 입점사 상자는 창고 상자 목록에 없다', async () => {
+      it('입점사 상자 pending·forwarded·shipped + 창고 상자 delivered → {4,2,1}, 입점사 상자는 창고 상자 목록에 없다', async () => {
         // 통합: order-fulfillment-phase.integration.spec.ts 'customer progress counts supplier boxes once by their stage'
         const { service, executedSql } = makeContext({
           fos: [{ status: 'partially_shipped' }],
@@ -1497,7 +1575,7 @@ describe('StoreSalesOrdersService', () => {
           phase: shipping,
         });
         const r = await service.getActionsByChannelOrder(CHANNEL_ORDER_ID, CUSTOMER_ID);
-        expect(r.shipmentProgress).toEqual({ total: 4, shipped: 3, delivered: 2 });
+        expect(r.shipmentProgress).toEqual({ total: 4, shipped: 2, delivered: 1 });
         expect(executedSql.filter((q) => q.includes('s.warehouse_id IS NOT NULL'))).toHaveLength(1);
         expect(executedSql.filter((q) => q.includes('s.supplier_id IS NOT NULL'))).toHaveLength(1);
       });
@@ -1607,7 +1685,7 @@ describe('StoreSalesOrdersService', () => {
       printReader,
       printCancellation,
       {} as never,
-      new OrderCancellationReader(),
+      cancellationReader(),
       refunds,
     );
     const service = new StoreSalesOrdersService(
@@ -1834,14 +1912,17 @@ describe('StoreSalesOrdersService', () => {
         reasonCode: 'CUSTOMER_REQUEST',
         fulfillmentCommandContext: { idempotencyKey: 'k-9', actorId: 'admin-1', actorRoles: ['admin'] },
       });
-      expect(cancelRequestsMock.request).toHaveBeenCalledWith({
-        salesOrderId: SO_ID,
-        lines,
-        requester: { kind: 'operator', actorId: 'admin-1' },
-        sourceKey: 'k-9',
-        reasonCode: 'CUSTOMER_REQUEST',
-        reasonDetail: undefined,
-      });
+      expect(cancelRequestsMock.request).toHaveBeenCalledWith(
+        {
+          salesOrderId: SO_ID,
+          lines,
+          requester: { kind: 'operator', actorId: 'admin-1' },
+          sourceKey: 'k-9',
+          reasonCode: 'CUSTOMER_REQUEST',
+          reasonDetail: undefined,
+        },
+        expect.anything(),
+      );
       expect(result).toEqual({ requestId: 'req-1', status: 'requested', scope: 'full', convertedFromFull: false });
       expect(salesOrdersServiceMock.cancel).not.toHaveBeenCalled();
       expect(walletClientMock.refundByIntent).not.toHaveBeenCalled();
@@ -1995,6 +2076,8 @@ describe('StoreSalesOrdersService', () => {
         db: {
           select: jest.fn().mockImplementation(() => ({
             from: jest.fn().mockImplementation((table: Parameters<typeof getTableName>[0]) => ({
+              // 업로드 송장에 담긴 상품 — 이 묶음의 송장은 담긴 상품을 모른다
+              innerJoin: jest.fn().mockReturnValue({ where: jest.fn().mockResolvedValue([]) }),
               where: jest.fn().mockImplementation((condition: SQL) => {
                 const given = rowsBySelect[call++] ?? [];
                 // 상자 select 는 «id 목록 안 + 이 상태들 제외» 조건이다. 가짜가 WHERE 를 무시하면 상태 필터가 보이지 않으므로
@@ -2028,7 +2111,7 @@ describe('StoreSalesOrdersService', () => {
           printReader,
           printCancellation,
           {} as never,
-          new OrderCancellationReader(),
+          cancellationReader(),
           new CancellationRefundManager(dbMock as never, salesOrdersServiceMock as never, {} as WalletRefundClient),
         ),
         new CancellationRefundManager(dbMock as never, salesOrdersServiceMock as never, {} as WalletRefundClient),

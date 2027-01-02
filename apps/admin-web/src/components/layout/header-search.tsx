@@ -6,6 +6,7 @@ import { Command } from 'cmdk';
 import { Search, X } from 'lucide-react';
 import { usePermissions } from '@/hooks/use-permission';
 import { isMenuItemVisible } from '@/lib/auth/screen-access';
+import { guardedNavigate, navigateTo } from '@/lib/navigation-guard';
 import { mainMenus, menuLabel, type MenuItem } from '@/lib/utils/menu';
 
 interface MenuEntry {
@@ -64,7 +65,7 @@ export function HeaderSearch() {
     setQuery('');
     setOpen(false);
     inputRef.current?.blur();
-    router.push(path);
+    guardedNavigate(() => navigateTo(router, path), path);
   };
 
   return (

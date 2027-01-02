@@ -44,14 +44,24 @@ const VariantStockBadge = ({
         </span>
       )
     }
-    return <span className="text-[13px] font-medium text-red-500">품절</span>
+    return (
+      <span className="text-[13px] font-medium text-red-500">
+        {t("stock.soldOut")}
+      </span>
+    )
   }
   if (stock <= LOW_STOCK_THRESHOLD) {
     return (
-      <span className="text-[13px] font-medium text-red-500">{stock}개</span>
+      <span className="text-[13px] font-medium text-red-500">
+        {t("stock.low", { count: stock })}
+      </span>
     )
   }
-  return <span className="text-[13px] text-gray-700">{stock}개</span>
+  return (
+    <span className="text-[13px] text-gray-700">
+      {t("stock.option", { count: stock })}
+    </span>
+  )
 }
 
 const VariantStockList = ({
@@ -98,7 +108,7 @@ const VariantStockList = ({
 interface Props {
   product: HttpTypes.StoreProduct
   variants: HttpTypes.StoreProductVariant[]
-  total: number
+  total: number | null
 }
 
 export function PartialSoldOutDialog({ product, variants, total }: Props) {
@@ -134,8 +144,10 @@ export function PartialSoldOutDialog({ product, variants, total }: Props) {
             </Badge>
           )}
 
-          {total > 0 && total <= LOW_STOCK_THRESHOLD && (
-            <span className="text-[12px] text-red-500">{total}개 남음</span>
+          {total !== null && total > 0 && total <= LOW_STOCK_THRESHOLD && (
+            <span className="text-[12px] text-red-500">
+              {t("stock.low", { count: total })}
+            </span>
           )}
         </button>
       </DialogTrigger>

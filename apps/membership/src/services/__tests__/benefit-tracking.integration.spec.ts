@@ -213,11 +213,8 @@ describeIfDb('BenefitTrackingService (Integration)', () => {
       expect(events).toHaveLength(0);
     });
 
-    it('존재하지 않는 orderId를 취소하면 에러를 던져야 한다', async () => {
-      const nonExistentOrderId = 'non-existent-order';
-
-      // DB에 없는 주문 취소 시 에러
-      await expect(service.cancelDiscount(nonExistentOrderId)).rejects.toThrow();
+    it('할인 기록이 없는 주문을 취소하면 아무것도 바꾸지 않고 끝난다', async () => {
+      await expect(service.cancelDiscount('non-existent-order')).resolves.toBeUndefined();
     });
 
     it('이미 취소된 주문을 다시 취소하면 멱등성이 보장되어야 한다', async () => {

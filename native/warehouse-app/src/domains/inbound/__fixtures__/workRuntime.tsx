@@ -4,7 +4,10 @@ import 'fake-indexeddb/auto';
 import type { ReactNode } from 'react';
 import { ApiClientProvider } from '../../../core/data/ApiClientProvider';
 import type { ApiClient } from '../../../core/data/httpClient';
-import { OperationContext } from '../../../core/operations/OperationContext';
+import {
+  OperationContext,
+  type WorkPermissions,
+} from '../../../core/operations/OperationContext';
 import { createOperationRunner } from '../../../core/operations/operationRunner';
 import { createOperationStore } from '../../../core/operations/operationStore';
 import type { ReceiptLineState } from '../receiptState';
@@ -35,12 +38,21 @@ export function receiptFixture(
     ...patch,
   };
 }
-export function createTestWorkRuntime(api: ApiClient) {
-  const store = createOperationStore(crypto.randomUUID());
+export function createTestWorkRuntime(
+  api: ApiClient,
+  /** 같은 이름으로 다시 만들면 앱을 다시 켠 것과 같다 */
+  storeName: string = crypto.randomUUID(),
+  permissions: WorkPermissions = {
+    stockAdjust: true,
+    inboundShipmentOperate: true,
+  }
+) {
+  const store = createOperationStore(storeName);
   return {
     store,
     getScope: async () => 'fixture',
     getCapabilities: async () => ({ inboundWorkflowConsistency: true }),
+    getPermissions: async () => permissions,
     runner: createOperationRunner({
       api,
       store,

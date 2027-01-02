@@ -20,6 +20,7 @@ export interface ProductVersionDetailResponseDto {
   seoDescription: string | null;
   seoKeywords: string[] | null;
   descriptionHtml: string | null;
+  descriptionLayout: 'photo' | null;
   isWholesaleOnly: boolean;
   hideMembershipPriceForNonMembers: boolean;
   isVisibleToMembersOnly: boolean;
@@ -86,6 +87,7 @@ export class ProductVersionMapper {
       seoDescription: detail.seoDescription,
       seoKeywords: detail.seoKeywords,
       descriptionHtml: detail.descriptionHtml,
+      descriptionLayout: detail.descriptionLayout ?? null,
       isWholesaleOnly: detail.isWholesaleOnly,
       hideMembershipPriceForNonMembers: detail.hideMembershipPriceForNonMembers ?? detail.isMembershipOnly ?? false,
       isVisibleToMembersOnly: detail.isVisibleToMembersOnly ?? false,

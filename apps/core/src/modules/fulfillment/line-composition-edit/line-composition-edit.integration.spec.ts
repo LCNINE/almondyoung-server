@@ -315,6 +315,7 @@ describeIfDb('주문별 라인 구성 지정 (#1063 스펙 §7.1)', () => {
         .set({ supplierId: supplier.id, warehouseId: null })
         .where(eq(wmsTables.shipments.id, fx.shipmentId));
       expect(await w.edit.reader.lineInSupplierShipment(tx, fx.lineIds[0])).toBe(true);
+      expect(await w.edit.reader.linesInSupplierShipment(tx, fx.lineIds)).toEqual(new Set(fx.lineIds));
       await expect(
         w.edit.manager.assignToLine(fx.salesOrderId, fx.lineIds[0], [{ skuId: spare, qtyPerUnit: 1 }], null, actor, tx),
       ).rejects.toMatchObject({ response: { code: 'DROP_SHIP_NOT_SUPPORTED' } });
@@ -322,6 +323,7 @@ describeIfDb('주문별 라인 구성 지정 (#1063 스펙 §7.1)', () => {
       // 취소된 입점사 상자는 «열린» 것이 아니다
       await tx.update(wmsTables.shipments).set({ status: 'canceled' }).where(eq(wmsTables.shipments.id, fx.shipmentId));
       expect(await w.edit.reader.lineInSupplierShipment(tx, fx.lineIds[0])).toBe(false);
+      expect(await w.edit.reader.linesInSupplierShipment(tx, fx.lineIds)).toEqual(new Set());
     });
   });
 

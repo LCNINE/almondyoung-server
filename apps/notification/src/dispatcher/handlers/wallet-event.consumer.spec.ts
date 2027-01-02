@@ -333,3 +333,42 @@ describe('WalletEventConsumer — 무통장 입금 안내', () => {
     expect(await templateKeyFor(undefined)).toBe('CMS_MEMBER_REJECTED_EMAIL');
   });
 });
+
+describe('WalletEventConsumer — 주문이 거절된 무통장 결제 (#1937)', () => {
+  async function cancelWith(extra: Record<string, unknown>) {
+    const { consumer, dispatcher } = makeConsumer();
+    await consumer.onIntentCanceled(
+      { correlationId: 'corr-1', messageId: 'm-1' } as never,
+      {
+        intentId: 'pi-1',
+        userId: 'user-1',
+        status: 'CANCELED',
+        email: 'a@b.com',
+        customerName: '구매자',
+        bankName: '신한은행',
+        accountNumber: '110-1',
+        occurredAt: '2027-01-01T00:00:00.000Z',
+        ...extra,
+      } as never,
+    );
+    return dispatcher.send.mock.calls;
+  }
+
+  it('닫힌 계좌와 이유를 알린다', async () => {
+    const [[dto]] = await cancelWith({ orderRejection: 'OUT_OF_STOCK' });
+    expect(dto.variables).toEqual({
+      name: '구매자',
+      reason: expect.stringContaining('재고'),
+      account: '신한은행 110-1',
+    });
+  });
+
+  it('고객이 취소했거나 기한이 지난 취소에는 보내지 않는다', async () => {
+    expect(await cancelWith({})).toHaveLength(0);
+  });
+
+  it('모르는 이유가 와도 빈 문장을 보내지 않는다', async () => {
+    const [[dto]] = await cancelWith({ orderRejection: 'SOMETHING_NEW' });
+    expect(dto.variables.reason.length).toBeGreaterThan(0);
+  });
+});

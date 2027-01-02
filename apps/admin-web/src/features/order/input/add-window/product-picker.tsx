@@ -24,15 +24,24 @@ import {
 const won = (price: number | null) =>
   price === null ? '가격 없음' : price.toLocaleString();
 
+export type RecommendedPick = AddItemPick & {
+  thumbnail: string | null;
+  reason: string;
+};
+
 /** 상품검색(하나)과 복수상품선택(여러 개) */
 export function ProductPicker({
   multi,
   initialKeyword,
+  recommended,
+  linkedVariantIds = [],
   onPick,
   onClose,
 }: {
   multi: boolean;
   initialKeyword: string;
+  recommended?: { heading: string; items: RecommendedPick[] };
+  linkedVariantIds?: string[];
   onPick: (picks: AddItemPick[]) => void;
   onClose: () => void;
 }) {
@@ -174,6 +183,15 @@ export function ProductPicker({
       </form>
 
       <div className="mt-3 space-y-3 border-t-2 border-t-[#066d9b] pt-3">
+        {!keyword && recommended && recommended.items.length > 0 && (
+          <RecommendedTable
+            heading={recommended.heading}
+            items={recommended.items}
+            picked={picked}
+            linkedVariantIds={linkedVariantIds}
+            onChoose={choose}
+          />
+        )}
         {masters.isError ? (
           <p role="alert" className="py-6 text-center text-[#c20000]">
             상품을 불러오지 못했습니다.{' '}
@@ -233,6 +251,83 @@ export function ProductPicker({
         )}
       </div>
     </ListDialog>
+  );
+}
+
+function RecommendedTable({
+  heading,
+  items,
+  picked,
+  linkedVariantIds,
+  onChoose,
+}: {
+  heading: string;
+  items: RecommendedPick[];
+  picked: AddItemPick[];
+  linkedVariantIds: string[];
+  onChoose: (pick: AddItemPick) => void;
+}) {
+  return (
+    <section aria-label={heading}>
+      <p className="mb-1 text-[#666]">{heading}</p>
+      <table className={LIST_TABLE}>
+        <thead>
+          <tr>
+            <th className="w-[70px]">사진</th>
+            <th>상품명</th>
+            <th className="w-[100px]">추천 이유</th>
+            <th className="w-[80px]">판매가</th>
+            <th className="w-[80px]">옵션선택</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => {
+            const linked = linkedVariantIds.includes(item.variantId);
+            const chosen = picked.some((p) => p.variantId === item.variantId);
+
+            return (
+              <tr key={item.variantId}>
+                <td>
+                  <ProductThumbnailCell thumbnail={item.thumbnail} />
+                </td>
+                <td>
+                  <b>{item.name}</b>
+                  <span className="block text-[#666]">
+                    {item.optionText || '단일상품'}
+                  </span>
+                </td>
+                <td className="text-center">{item.reason}</td>
+                <td className="text-center">{won(item.price)}</td>
+                <td className="text-center">
+                  {linked ? (
+                    <span className="text-[#666]">이미 연결됨</span>
+                  ) : chosen ? (
+                    <span className="text-[#666]">선택됨</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className={LIST_SMALL_PRIMARY}
+                      aria-label={`${item.name} 선택하기`}
+                      onClick={() =>
+                        onChoose({
+                          variantId: item.variantId,
+                          masterId: item.masterId,
+                          name: item.name,
+                          optionText: item.optionText,
+                          price: item.price,
+                        })
+                      }
+                    >
+                      선택하기
+                    </button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
   );
 }
 

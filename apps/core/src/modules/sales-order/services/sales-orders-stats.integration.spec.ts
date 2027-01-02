@@ -303,7 +303,7 @@ describeIfDb('주문 현황 통계 (실 Postgres)', () => {
   it('넘기기만 한 직배는 어느 쪽도 아니다', async () => {
     const delta = await withFixtures(async ({ trx }) => {
       const w = await f.seedWorld(trx);
-      // 직배는 입점사 상자다(K3 PR4) — 넘긴 입점사 상자는 «배송 중»이지만 나간 수량이 없다
+      // 직배는 입점사 상자다(K3 PR4) — 넘긴 입점사 상자는 «준비 중»이고 나간 수량이 없다
       const o = await f.seedOrder(trx, { createdAt: kstDaysAgoNoon(1), quantity: 2 });
       await seedSupplierShare(trx, w, o, { stage: 'forwarded', qty: 2 });
     });

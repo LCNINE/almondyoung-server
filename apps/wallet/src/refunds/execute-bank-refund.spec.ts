@@ -97,7 +97,7 @@ function fixture(overrides: Partial<Refund> = {}, methodType = 'BANK_TRANSFER') 
     }),
     transitionCharge: jest.fn(),
   };
-  const receipts = { cancelForRefund: jest.fn() };
+  const receipts = { cancelForRefund: jest.fn(), markHyosungReconcile: jest.fn() };
   const service = new RefundsService(
     { db: { ...db, transaction } } as never,
     {

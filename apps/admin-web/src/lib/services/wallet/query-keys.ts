@@ -11,6 +11,8 @@ export const walletQueryKeys = {
   intentList: (query: PaymentIntentListQuery) =>
     [...walletQueryKeys.intents(), 'list', query] as const,
   intentDetail: (id: string) => [...walletQueryKeys.intents(), id] as const,
+  refundWait: (id: string) =>
+    [...walletQueryKeys.intentDetail(id), 'refund-wait'] as const,
   stateTransitions: (id: string) =>
     [...walletQueryKeys.intents(), id, 'state-transitions'] as const,
 
@@ -23,6 +25,14 @@ export const walletQueryKeys = {
   refundRequests: () => [...walletQueryKeys.all, 'refund-requests'] as const,
   refundRequestList: (page?: number, limit?: number) =>
     [...walletQueryKeys.refundRequests(), 'list', { page, limit }] as const,
+
+  // 효성 현금영수증 확인 필요
+  cashReceiptAttention: () =>
+    [...walletQueryKeys.all, 'cash-receipt-attention'] as const,
+  cashReceiptAttentionList: () =>
+    [...walletQueryKeys.cashReceiptAttention(), 'list'] as const,
+  cashReceiptAttentionCount: () =>
+    [...walletQueryKeys.cashReceiptAttention(), 'count'] as const,
 
   // Bank transfers
   bankTransfers: () => [...walletQueryKeys.all, 'bank-transfers'] as const,

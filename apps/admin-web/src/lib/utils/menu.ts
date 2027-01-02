@@ -424,8 +424,13 @@ const allMenus: MainMenu[] = [
         title: '상품 입출고',
         children: [
           {
+            id: 'inventory-stock-events',
+            title: '입출고 목록',
+            path: '/inventory/status/events',
+          },
+          {
             id: 'inventory-inbound',
-            title: '입고 관리',
+            title: '입고 대기',
             path: '/inventory/inbound',
           },
           {
@@ -618,6 +623,11 @@ const allMenus: MainMenu[] = [
         path: '/cs/business-licenses',
       },
       {
+        id: 'privacy-incident-reports',
+        title: '유출 피해제보',
+        path: '/cs/privacy-incident-reports',
+      },
+      {
         id: 'chatbot-settings',
         title: '챗봇 설정',
         isComingSoon: true,
@@ -723,6 +733,11 @@ const allMenus: MainMenu[] = [
             title: '고객 분석',
             path: '/statistics/insights',
           },
+          {
+            id: 'customer-ledger',
+            title: '고객 장부',
+            path: '/statistics/ledger',
+          },
           { id: 'by-review', title: '리뷰', path: '/statistics/reviews' },
           {
             id: 'statistics-settings',
@@ -789,6 +804,11 @@ const allMenus: MainMenu[] = [
             title: '상단 공지 띠',
             path: '/mall/top-notices',
           },
+          {
+            id: 'season-themes',
+            title: '시즌 테마',
+            path: '/mall/season-themes',
+          },
           { id: 'points', title: '적립금', path: '/mall/marketing/points' },
           { id: 'coupons', title: '쿠폰', path: '/mall/marketing/coupons' },
           {
@@ -854,6 +874,11 @@ const allMenus: MainMenu[] = [
         id: 'refund-request-list',
         title: '환불 신청 관리',
         path: '/payments/refund-requests',
+      },
+      {
+        id: 'cash-receipt-attention',
+        title: '현금영수증 확인',
+        path: '/payments/cash-receipts',
       },
       {
         id: 'bank-transfer-list',

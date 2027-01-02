@@ -91,6 +91,80 @@ const reviewedDataMigrations = [
     folderMillis: 1796779765559,
     hash: 'c6e81a154c35d1f235ae64f4866460b2b83e9dc340b656f241e508e621a54b47',
   },
+  // 상품 버전에 상수 기본값 컬럼 둘, 주문 줄에 nullable UUID 컬럼 둘만 추가한다.
+  // 기존 앱은 새 컬럼을 읽지 않고 새 앱은 옛 행의 기본값을 읽는다. NOT NULL이 보수 정책에 걸리므로
+  // 운영 Core의 이 SQL 해시만 검토한다. ALTER TABLE 잠금은 배포기의 제한 시간을 따른다.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1796872264682,
+    hash: '84e3fc8bec006fae969e6761bfbf6f18970b92737f2c9ecd2246c291ab4cb578',
+  },
+  // 위탁 송장 전달 기록에 상수 기본값 컬럼 둘과 그 값을 묶는 CHECK 둘만 추가한다. 기존 행은 기본값이
+  // CHECK 를 만족하고, 기존 앱은 새 컬럼을 읽지 않는다. NOT NULL 이 보수 정책에 걸리므로 운영 Core 의
+  // 이 SQL 해시만 검토한다. CHECK 추가는 ACCESS EXCLUSIVE 잠금 아래 표를 한 번 훑는다 — 기록 라우트가
+  // 없던 동안 쓰기 경로가 없어 행이 적을 것으로 보지만 운영 행 수는 배포 전 크기 확인으로 본다.
+  // 잠금은 배포기의 제한 시간을 따른다.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1797300546300,
+    hash: '3ad7d50c805893e5dc54359371ebde9b84ca0708fefa8fae56f52b5c83a30af4',
+  },
+  // 셀메이트 업로드 송장의 고유 인덱스를 (번호) 에서 (번호, 주문) 으로 바꾼다 — 합포장이면 한 번호가 여러 주문에 붙는다.
+  // 행·컬럼은 건드리지 않고, 옛 인덱스가 막던 쌍은 새 인덱스도 막으므로 기존 행이 새 인덱스를 어기지 않는다.
+  // 옛 Core 는 ON CONFLICT (tracking_no) 라 이 마이그 뒤엔 업로드가 깨진다 — 반드시 deploy → migrate.
+  // 새 Core 는 대상 없는 ON CONFLICT 라 두 인덱스 어느 쪽에서도 돈다. 고유 인덱스 생성은 표를 한 번 훑으며 쓰기를 막는다.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1797382793384,
+    hash: '30f7afe0f63ea7b3fa6f657d58231f30761db8739bcacf824488a9f38ab3983f',
+  },
+  // 빈 공급처 배송확인 기록 표(FK 둘·고유 인덱스 하나)와 반품의 nullable 목적지 창고 칸(FK 하나)만 추가한다.
+  // 기존 행·컬럼·제약은 바꾸지 않고, 옛 Core 는 새 표와 칸을 읽지 않는다. FK 의 ON DELETE/ON UPDATE 가
+  // 보수 정책에 걸린다. 새 칸 FK 검증은 customer_returns 를 한 번 훑지만 값이 전부 NULL 이고, FK 들은
+  // shipments·dispatch_attempts·warehouses·customer_returns 에 SHARE ROW EXCLUSIVE 를 잠깐 잡는다.
+  // 잠금은 배포기의 제한 시간을 따른다. 운영 Core 의 이 SQL 해시만 검토한다.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1797566151613,
+    hash: 'c953c82bd44b5ada1c08653e69feee6b737a2a4457be88d3af2583b9af5e6b09',
+  },
+  // 반품 수취 설정을 기본 false 로 추가하고 기존 국내 판매 창고만 켠다.
+  // 새 창고는 명시적으로 설정하기 전까지 후보에서 빠진다. UPDATE 는 warehouses 만 훑는다.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1797816653742,
+    hash: '9d117331fe270bc4ab7190c73340af4230c57bf67f5166161355a963ec68a04e',
+  },
+  // 빈 송장 출력 요청 표(FK 하나·CHECK 셋·인덱스 셋)만 만든다. 기존 행·컬럼·제약은 바꾸지 않고,
+  // 옛 Core 는 새 표를 읽지 않는다. FK 의 ON DELETE/ON UPDATE 가 보수 정책에 걸린다.
+  // FK 는 shipments 에 SHARE ROW EXCLUSIVE 를 잠깐 잡는다. 잠금은 배포기의 제한 시간을 따른다.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1798611462195,
+    hash: 'e2a5f3320fecd5202514e9a89c8367234656f5891b45f2048579d0be50c33166',
+  },
+  // 빈 환불 대기 표(FK 하나·CHECK 둘·인덱스 셋)만 만든다. 기존 행·컬럼·제약은 바꾸지 않고,
+  // 옛 Core 는 새 표를 읽지 않는다. FK 의 ON DELETE/ON UPDATE 가 보수 정책에 걸린다.
+  // FK 는 sales_orders 에 SHARE ROW EXCLUSIVE 를 잠깐 잡는다. 잠금은 배포기의 제한 시간을 따른다.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1798677939991,
+    hash: 'e8683c57055e884d3cff6c57d42023d6d33e3d42578bdc17853437b1404769b8',
+  },
 ];
 
 export class MigrationReviewRequiredError extends Error {

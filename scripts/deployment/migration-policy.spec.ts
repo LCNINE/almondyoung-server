@@ -89,6 +89,22 @@ describe('deployment migration policy', () => {
   });
 });
 
+describe('return warehouse setting migration', () => {
+  const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === 1797816653742,
+  )!;
+
+  it('enables only existing domestic selling warehouses in the reviewed Core migration', () => {
+    expect(migration).toBeDefined();
+    expect(migration.sql).toHaveLength(2);
+    expect(migration.sql[0]).toContain('DEFAULT false NOT NULL');
+    expect(migration.sql[1]).toContain('WHERE "type" = \'domestic\' AND "is_sellable" = true');
+    expect(() => assertAdditiveMigrations([migration], liveCore)).not.toThrow();
+    expect(() => assertAdditiveMigrations([{ ...migration, hash: 'changed' }], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([migration], { ...liveCore, stage: 'demo' })).toThrow('maintenance review');
+  });
+});
+
 describe('revenue review metadata migration', () => {
   const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/analytics/drizzle') }).find(
     (entry) => entry.folderMillis === 1794802680296,
@@ -172,6 +188,50 @@ describe('stock hold state migration review', () => {
     );
     expect(() => assertAdditiveMigrations([migration, file(timestamp + 1, 'DELETE FROM orders;')], liveCore)).toThrow(
       String(timestamp + 1),
+    );
+  });
+});
+
+describe('product addon columns migration review', () => {
+  const timestamp = 1796872264682;
+  const hash = '84e3fc8bec006fae969e6761bfbf6f18970b92737f2c9ecd2246c291ab4cb578';
+  const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === timestamp,
+  )!;
+
+  it('allows only four additive columns in live Core', () => {
+    expect(migration).toBeDefined();
+    expect(migration.hash).toBe(hash);
+    expect(migration.sql.map((statement) => statement.trim())).toEqual([
+      `ALTER TABLE "product_master_versions" ADD COLUMN "addons" jsonb DEFAULT '[]'::jsonb NOT NULL;`,
+      'ALTER TABLE "product_master_versions" ADD COLUMN "is_addon_only" boolean DEFAULT false NOT NULL;',
+      'ALTER TABLE "sales_order_lines" ADD COLUMN "addon_group_key" uuid;',
+      'ALTER TABLE "sales_order_lines" ADD COLUMN "addon_of_key" uuid;',
+    ]);
+    expect(() => assertAdditiveMigrations([migration], liveCore)).not.toThrow();
+  });
+
+  it.each([
+    undefined,
+    { ...liveCore, stage: 'demo' },
+    { ...liveCore, deployment: 'lcnine-auth' },
+    { ...liveCore, service: 'analytics' },
+  ])('keeps other deployment targets blocked: %j', (context) => {
+    expect(() => assertAdditiveMigrations([migration], context)).toThrow('maintenance review');
+  });
+
+  it('blocks changed SQL, hash, and journal timestamp', () => {
+    const changedSql = `${migration.sql.join('--> statement-breakpoint')}\nDELETE FROM sales_order_lines;`;
+    const changed = {
+      ...migration,
+      sql: changedSql.split('--> statement-breakpoint'),
+      hash: createHash('sha256').update(changedSql).digest('hex'),
+    };
+
+    expect(() => assertAdditiveMigrations([changed], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, hash: 'changed' }], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, folderMillis: timestamp + 1 }], liveCore)).toThrow(
+      'maintenance review',
     );
   });
 });
@@ -339,6 +399,92 @@ describe('sellmate waybill corrections migration review', () => {
     );
     expect(() => assertAdditiveMigrations([migration, file(timestamp + 1, 'DELETE FROM orders;')], liveCore)).toThrow(
       String(timestamp + 1),
+    );
+  });
+});
+
+describe('consignment handover method and kind migration review', () => {
+  const timestamp = 1797300546300;
+  const hash = '3ad7d50c805893e5dc54359371ebde9b84ca0708fefa8fae56f52b5c83a30af4';
+  const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === timestamp,
+  )!;
+
+  it('allows only two constant-default columns and two checks in live Core', () => {
+    expect(migration).toBeDefined();
+    expect(migration.hash).toBe(hash);
+    expect(migration.sql.map((statement) => statement.trim())).toEqual([
+      `ALTER TABLE "consignment_waybill_handovers" ADD COLUMN "method" varchar(16) DEFAULT 'other' NOT NULL;`,
+      `ALTER TABLE "consignment_waybill_handovers" ADD COLUMN "kind" varchar(16) DEFAULT 'handover' NOT NULL;`,
+      `ALTER TABLE "consignment_waybill_handovers" ADD CONSTRAINT "ck_consignment_waybill_handovers_method" CHECK ("consignment_waybill_handovers"."method" IN ('excel','messenger','email','phone','other'));`,
+      `ALTER TABLE "consignment_waybill_handovers" ADD CONSTRAINT "ck_consignment_waybill_handovers_kind" CHECK ("consignment_waybill_handovers"."kind" IN ('handover','revoke'));`,
+    ]);
+    expect(() => assertAdditiveMigrations([migration], liveCore)).not.toThrow();
+  });
+
+  it.each([
+    undefined,
+    { ...liveCore, stage: 'demo' },
+    { ...liveCore, deployment: 'lcnine-auth' },
+    { ...liveCore, service: 'analytics' },
+  ])('keeps other deployment targets blocked: %j', (context) => {
+    expect(() => assertAdditiveMigrations([migration], context)).toThrow('maintenance review');
+  });
+
+  it('blocks changed SQL, hash, and journal timestamp', () => {
+    const changedSql = `${migration.sql.join('--> statement-breakpoint')}\nDELETE FROM consignment_waybill_handovers;`;
+    const changed = {
+      ...migration,
+      sql: changedSql.split('--> statement-breakpoint'),
+      hash: createHash('sha256').update(changedSql).digest('hex'),
+    };
+
+    expect(() => assertAdditiveMigrations([changed], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, hash: 'changed' }], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, folderMillis: timestamp + 1 }], liveCore)).toThrow(
+      'maintenance review',
+    );
+  });
+});
+
+describe('sellmate waybill shared tracking migration review', () => {
+  const timestamp = 1797382793384;
+  const hash = '30f7afe0f63ea7b3fa6f657d58231f30761db8739bcacf824488a9f38ab3983f';
+  const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === timestamp,
+  )!;
+
+  it('allows only swapping the tracking unique index for a tracking+order one in live Core', () => {
+    expect(migration).toBeDefined();
+    expect(migration.hash).toBe(hash);
+    expect(migration.sql.map((statement) => statement.trim())).toEqual([
+      'DROP INDEX "uq_sellmate_waybills_tracking";',
+      'CREATE UNIQUE INDEX "uq_sellmate_waybills_tracking_order" ON "sellmate_waybills" USING btree ("tracking_no","sales_order_id");',
+    ]);
+    expect(() => assertAdditiveMigrations([migration], liveCore)).not.toThrow();
+  });
+
+  it.each([
+    undefined,
+    { ...liveCore, stage: 'demo' },
+    { ...liveCore, deployment: 'lcnine-auth' },
+    { ...liveCore, service: 'analytics' },
+  ])('keeps other deployment targets blocked: %j', (context) => {
+    expect(() => assertAdditiveMigrations([migration], context)).toThrow('maintenance review');
+  });
+
+  it('blocks changed SQL, hash, and journal timestamp', () => {
+    const changedSql = `${migration.sql.join('--> statement-breakpoint')}\nDELETE FROM sellmate_waybills;`;
+    const changed = {
+      ...migration,
+      sql: changedSql.split('--> statement-breakpoint'),
+      hash: createHash('sha256').update(changedSql).digest('hex'),
+    };
+
+    expect(() => assertAdditiveMigrations([changed], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, hash: 'changed' }], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, folderMillis: timestamp + 1 }], liveCore)).toThrow(
+      'maintenance review',
     );
   });
 });

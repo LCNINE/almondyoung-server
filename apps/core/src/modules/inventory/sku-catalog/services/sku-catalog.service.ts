@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
+import { LockWait } from '../../../../platform/database/lock-wait';
 import { DbTx } from '../../schema/inventory.schema';
-import { CreateSkuDto } from '../dto/create-sku.dto';
+import { CreateSkuDto, NewStockSkuDto } from '../dto/create-sku.dto';
 import { UpdateSkuDto } from '../dto/update-sku.dto';
 import { AddBarcodeDto } from '../dto/add-barcode.dto';
 import { AdvancedInventoryFiltersDto } from '../dto/advanced-filters.dto';
 import { SkuCatalogReader } from './sku-catalog.reader';
-import { SkuCatalogManager } from './sku-catalog.manager';
+import { CreateSkuOptions, SkuCatalogManager } from './sku-catalog.manager';
 
 @Injectable()
 export class SkuCatalogService {
@@ -38,12 +39,24 @@ export class SkuCatalogService {
 
   // Manager
 
-  create(dto: CreateSkuDto, tx?: DbTx) {
-    return this.manager.create(dto, tx);
+  create(dto: CreateSkuDto, tx?: DbTx, options?: CreateSkuOptions) {
+    return this.manager.create(dto, tx, options);
   }
 
-  update(skuId: string, dto: UpdateSkuDto, tx?: DbTx) {
-    return this.manager.update(skuId, dto, tx);
+  createBare(dto: CreateSkuDto, tx?: DbTx, options?: CreateSkuOptions) {
+    return this.manager.createBare(dto, tx, options);
+  }
+
+  createStocks(stocks: NewStockSkuDto[], tx?: DbTx) {
+    return this.manager.createStocks(stocks, tx);
+  }
+
+  reserveNames(names: string[], tx: DbTx, wait?: LockWait) {
+    return this.manager.reserveNames(names, tx, wait);
+  }
+
+  update(skuId: string, dto: UpdateSkuDto, tx?: DbTx, actorId?: string) {
+    return this.manager.update(skuId, dto, tx, actorId);
   }
 
   delete(skuId: string, tx?: DbTx) {

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
 import { loggerConfig } from '@app/shared/observability/logger.config';
+import { SCHEDULE_ROOT } from '@app/shared/schedule/schedule-root';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { DbModule } from '@app/db';
@@ -37,6 +38,7 @@ import { FileRequestTenantInterceptor } from './tenancy/file-request-tenant.inte
       },
       schema: fileServiceSchema,
     }),
+    SCHEDULE_ROOT,
     SharedModule,
     StorageModule,
     UploadModule,

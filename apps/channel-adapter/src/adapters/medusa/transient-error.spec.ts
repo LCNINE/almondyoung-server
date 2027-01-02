@@ -23,6 +23,10 @@ describe('isTransientMedusaError', () => {
     expect(isTransientMedusaError({ status: 409 })).toBe(false);
   });
 
+  it('라우트가 아직 없는 Medusa 의 404 는 배포 공백이라 일시 장애다', () => {
+    expect(isTransientMedusaError({ status: 404, code: 'MEDUSA_ROUTE_MISSING' })).toBe(true);
+  });
+
   it('문구만 5xx 처럼 생긴 것은 걸리지 않는다', () => {
     expect(isTransientMedusaError(new Error('Bad Gateway'))).toBe(false);
   });

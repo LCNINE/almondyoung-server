@@ -172,6 +172,70 @@ describeIfDb('ExtraSendLineCreator — 보낼 것 더하기 0원 줄', () => {
     });
   });
 
+  it('refuses a line-cancelled order after locking it and writes no added line', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const s = await seedFrozen(tx);
+      const [cancellation] = await tx
+        .insert(wmsTables.salesOrderCancellations)
+        .values({ salesOrderId: s.salesOrderId, cancellationScope: 'partial' })
+        .returning({ id: wmsTables.salesOrderCancellations.id });
+      await tx.insert(wmsTables.salesOrderCancellationLines).values({
+        cancellationId: cancellation.id,
+        salesOrderId: s.salesOrderId,
+        salesOrderLineId: s.lineId,
+        quantity: 3,
+        shipmentPhase: 'before_shipment',
+      });
+
+      let error: (Error & { getErrorCode?: () => string }) | undefined;
+      try {
+        await makeCreator(tx).create(tx, s.salesOrderId, [
+          { kind: 'resend', reason: 'missing', sourceLineId: s.lineId, quantity: 1 },
+        ]);
+      } catch (caught) {
+        error = caught as Error & { getErrorCode?: () => string };
+      }
+
+      expect(error?.message).toBe(
+        '취소되지 않고 남은 주문 상품이 없어 보낼 것을 더할 수 없습니다. 취소 내역을 확인하세요.',
+      );
+      expect(error?.getErrorCode?.()).toBe('SEND_EXTRA_NO_REMAINING');
+      const lines = await tx
+        .select({ id: wmsTables.salesOrderLines.id })
+        .from(wmsTables.salesOrderLines)
+        .where(eq(wmsTables.salesOrderLines.salesOrderId, s.salesOrderId));
+      expect(lines).toHaveLength(1);
+    });
+  });
+
+  it('rechecks the remaining resend quantity after locking the order', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const s = await seedFrozen(tx);
+      const [cancellation] = await tx
+        .insert(wmsTables.salesOrderCancellations)
+        .values({ salesOrderId: s.salesOrderId, cancellationScope: 'partial' })
+        .returning({ id: wmsTables.salesOrderCancellations.id });
+      await tx.insert(wmsTables.salesOrderCancellationLines).values({
+        cancellationId: cancellation.id,
+        salesOrderId: s.salesOrderId,
+        salesOrderLineId: s.lineId,
+        quantity: 2,
+        shipmentPhase: 'before_shipment',
+      });
+
+      const created = makeCreator(tx).create(tx, s.salesOrderId, [
+        { kind: 'resend', reason: 'missing', sourceLineId: s.lineId, quantity: 2 },
+      ]);
+
+      await expect(created).rejects.toThrow('남은 수량(1개)보다 많이 다시 보낼 수 없습니다');
+      const lines = await tx
+        .select({ id: wmsTables.salesOrderLines.id })
+        .from(wmsTables.salesOrderLines)
+        .where(eq(wmsTables.salesOrderLines.salesOrderId, s.salesOrderId));
+      expect(lines).toHaveLength(1);
+    });
+  });
+
   it('throws when the original line belongs to another order', async () => {
     await inRollbackTx(db, async (tx) => {
       const a = await seedFrozen(tx);

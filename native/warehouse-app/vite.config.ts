@@ -12,6 +12,10 @@ const permissionCatalog = fileURLToPath(
 const labelContract = fileURLToPath(
   new URL('../../packages/domain-types/inventory-label.ts', import.meta.url)
 );
+// 입출고 기록 사유 문구도 관리자 웹과 같은 원본을 쓴다.
+const stockEventReason = fileURLToPath(
+  new URL('../../packages/domain-types/stock-event-reason.ts', import.meta.url)
+);
 
 // Fixed port + no clearScreen so the Tauri CLI can attach later (on the dev box).
 export default defineConfig({
@@ -20,13 +24,14 @@ export default defineConfig({
     alias: {
       '@permission-catalog': `${permissionCatalog}/index.ts`,
       '@packages/domain-types/inventory-label': labelContract,
+      '@packages/domain-types/stock-event-reason': stockEventReason,
     },
   },
   clearScreen: false,
   server: {
     port: 1420,
     strictPort: true,
-    fs: { allow: ['.', permissionCatalog, labelContract] },
+    fs: { allow: ['.', permissionCatalog, labelContract, stockEventReason] },
   },
   test: {
     environment: 'jsdom',

@@ -1,10 +1,17 @@
 import { useState } from 'react';
-import { localStoragePrefs, type DevicePrefs } from '../../core/data/devicePrefs';
+import {
+  localStoragePrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
 import { useFeedback } from './FeedbackProvider';
 import { readSoundPrefs, writeSoundPrefs, type SoundPrefs } from './soundPrefs';
 
 /** 음량을 바꾸고 손을 떼면 그 음량으로 한 번 들려준다. */
-export function SoundSettings({ prefs = localStoragePrefs }: { prefs?: DevicePrefs }) {
+export function SoundSettings({
+  prefs = localStoragePrefs,
+}: {
+  prefs?: DevicePrefs;
+}) {
   const [sound, setSound] = useState<SoundPrefs>(() => readSoundPrefs(prefs));
   const { signal } = useFeedback();
   const update = (next: SoundPrefs) => {
@@ -13,7 +20,9 @@ export function SoundSettings({ prefs = localStoragePrefs }: { prefs?: DevicePre
   };
   return (
     <div className="flex flex-wrap items-center gap-[18px]">
-      <span className="text-[13px] font-semibold text-[#27272a]">알림 음량</span>
+      <span className="text-[13px] font-semibold text-[#27272a]">
+        알림 음량
+      </span>
       <input
         type="range"
         min={0}
@@ -27,7 +36,9 @@ export function SoundSettings({ prefs = localStoragePrefs }: { prefs?: DevicePre
         onPointerUp={() => signal('success')}
         onKeyUp={() => signal('success')}
       />
-      <output className="w-[33px] text-xs tabular-nums text-[#27272a]">{sound.volume}%</output>
+      <output className="w-[33px] text-xs tabular-nums text-[#27272a]">
+        {sound.volume}%
+      </output>
       <label className="flex items-center gap-[5px] text-xs whitespace-nowrap text-[#27272a]">
         <input
           type="checkbox"

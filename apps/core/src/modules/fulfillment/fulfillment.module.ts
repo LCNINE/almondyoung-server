@@ -87,6 +87,7 @@ import { LocationOutboundService } from './services/location-outbound.service';
 import { LocationOutboundController } from './controllers/location-outbound.controller';
 import { ReturnBinService } from './services/return-bin.service';
 import { SimpleOutboundService } from './services/simple-outbound.service';
+import { StationWaybillCommandsService } from './services/station-waybill-commands.service';
 import { OutboundScanRejectionManager } from './scan-rejections/outbound-scan-rejection.manager';
 import { OutboundRejectionInterceptor } from './scan-rejections/outbound-rejection.interceptor';
 import { ShipmentWaybillReader } from './reader/shipment-waybill.reader';
@@ -109,6 +110,10 @@ import { AllocationTierReader } from './allocation-tier/allocation-tier.reader';
 import { AllocationTierService } from './allocation-tier/allocation-tier.service';
 import { StockAllocationJudge } from './stock-allocation/stock-allocation.judge';
 import { DirectDeliveryController } from './controllers/direct-delivery.controller';
+import { SupplierDeliveryConfirmationController } from './controllers/supplier-delivery-confirmation.controller';
+import { SupplierDeliveryConfirmationManager } from './supplier-shipment/supplier-delivery-confirmation.manager';
+import { SupplierDeliveryConfirmationReader } from './supplier-shipment/supplier-delivery-confirmation.reader';
+import { SupplierDeliveryConfirmationService } from './supplier-shipment/supplier-delivery-confirmation.service';
 import { OneOrderDirectManager } from './supplier-shipment/one-order-direct/one-order-direct.manager';
 import { OneOrderDirectReader } from './supplier-shipment/one-order-direct/one-order-direct.reader';
 import { OneOrderDirectService } from './supplier-shipment/one-order-direct/one-order-direct.service';
@@ -196,6 +201,7 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     StockHoldReasonController,
     StockHoldCommandController,
     DirectDeliveryController,
+    SupplierDeliveryConfirmationController,
     PickingV2Controller,
     PickingCommandV2Controller,
     ToteController,
@@ -227,6 +233,9 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     PickingProcessService,
     ShipmentDispatchService,
     ShipmentDeliveryTrackingService,
+    SupplierDeliveryConfirmationManager,
+    SupplierDeliveryConfirmationReader,
+    SupplierDeliveryConfirmationService,
     CarrierTrackingPoller,
     CarrierTrackingChecker,
     CarrierTrackingReader,
@@ -278,6 +287,7 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     AggregateThenSortPickingStrategy,
     PickToTotePickingStrategy,
     SimpleOutboundService,
+    StationWaybillCommandsService,
     OutboundScanRejectionManager,
     OutboundRejectionInterceptor,
     LocationOutboundService,

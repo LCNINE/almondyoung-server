@@ -1,6 +1,6 @@
 import type { Context } from '@medusajs/framework/types';
 import { InjectManager, MedusaContext, MedusaService } from '@medusajs/framework/utils';
-import type { EntityManager } from '@mikro-orm/knex';
+import type { EntityManager } from '@medusajs/framework/mikro-orm/knex';
 import ProductSortIndex from './models/product-sort-index';
 
 export type SortField = 'min_price' | 'max_price' | 'sales_count' | 'review_count';

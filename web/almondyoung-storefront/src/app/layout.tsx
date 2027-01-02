@@ -1,4 +1,5 @@
 import Footer from "@/components/layout/footer"
+import { FooterGate } from "@/components/layout/footer/footer-gate"
 import { BottomNavigation } from "@/components/layout/nav/bottom-nav"
 import { ObservabilityProvider } from "@/components/providers/observability-provider"
 import { FloatingButtons } from "@/components/shared/custom-buttons/floating-buttons"
@@ -129,7 +130,9 @@ export default async function RootLayout(props: { children: React.ReactNode }) {
                   </ShippingGroupsProvider>
                 </CartProvider>
               </UserProvider>
-              <Footer />
+              <FooterGate>
+                <Footer />
+              </FooterGate>
               {renderSchemaTags()}
             </OverlayProvider>
           </QueryProvider>

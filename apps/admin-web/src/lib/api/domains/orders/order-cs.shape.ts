@@ -150,12 +150,14 @@ export function toOrderContacts(body: unknown): OrderContact[] {
   const v = rec(unwrap(body));
   if (!v || !Array.isArray(v.items))
     throw new Error('연락 기록 응답을 읽지 못했습니다.');
-  return v.items.flatMap((raw) => {
+  return v.items.map((raw) => {
     const r = rec(raw);
     const last = toLastContact({ ...r, at: r?.createdAt });
-    return last && r
-      ? [{ ...last, id: String(r.id), body: str(r.body) ?? '' }]
-      : [];
+    if (!r || typeof r.id !== 'string' || typeof r.body !== 'string' || !last) {
+      throw new Error('연락 기록 응답을 읽지 못했습니다.');
+    }
+
+    return { ...last, id: r.id, body: r.body };
   });
 }
 
@@ -164,9 +166,12 @@ export const outcomeLabel = (outcome: ContactOutcome): string =>
 
 const digits = (phone: string) => phone.replace(/\D/g, '');
 
+/** 자유글은 통째로 바뀐 가림 표지만 가려진 값이다. */
+export const isMaskedFreeText = (value: string): boolean => value === '[가림]';
+
 /** 가려진 값이면 복사해도 쓸 수 없다 */
 export const isMaskedText = (value: string): boolean =>
-  value.includes('*') || value === '[가림]';
+  value.includes('*') || isMaskedFreeText(value);
 
 export interface ContactPerson {
   who: string;

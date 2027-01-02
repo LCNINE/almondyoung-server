@@ -27,14 +27,30 @@ import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import { ProductThumbnailCell } from '@/components/table/table-cells/product-thumbnail-cell';
 import { ProductPicker } from '@/features/order/input/add-window/product-picker';
 import type { AddItemPick } from '@/features/order/input/add-window/items';
 import { useSaveVersionAddons } from '@/lib/services/products/mutations';
-import { useActiveVersion, useVersionAddons } from '@/lib/services/products/queries';
+import {
+  useActiveVersion,
+  useAddonRecommendations,
+  useVersionAddons,
+} from '@/lib/services/products/queries';
 import { useProductDetailSuspense } from '@/lib/services/products/use-product-detail';
 import type { ProductAddonView } from '@/lib/types/dto/products';
+import {
+  useReportWork,
+  type ReportWork,
+  type SaveWith,
+} from '../../../use-report-work';
 import { canEditProductOptions } from '../options/product-options-model';
-import { addonEditState, resolveAddonVersionId } from './addons-model';
+import {
+  addonEditState,
+  ADDON_RECOMMENDATION_HEADING,
+  addonKindLabel,
+  resolveAddonVersionId,
+  toRecommendedPicks,
+} from './addons-model';
 
 type Props = { masterId: string; versionId: string | null };
 
@@ -46,6 +62,8 @@ type AddonRow = {
   optionText: string;
   price: number | null;
   sellableQuantity: number | null | undefined;
+  thumbnail: string | null;
+  isAddonOnly: boolean | undefined;
 };
 
 const toRow = (addon: ProductAddonView): AddonRow => ({
@@ -56,6 +74,8 @@ const toRow = (addon: ProductAddonView): AddonRow => ({
   optionText: addon.optionText,
   price: addon.price,
   sellableQuantity: addon.sellableQuantity,
+  thumbnail: addon.thumbnail,
+  isAddonOnly: addon.isAddonOnly,
 });
 
 const formatPrice = (price: number | null) =>
@@ -85,12 +105,13 @@ function AddonRowView({
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: row.variantId, disabled: !sortable });
+  const kind = addonKindLabel(row.isAddonOnly);
 
   return (
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`grid grid-cols-[24px_minmax(0,1.4fr)_minmax(0,1.2fr)_90px_90px_32px] items-center gap-3 bg-white p-3 text-sm ${
+      className={`grid grid-cols-[24px_56px_minmax(0,1.4fr)_minmax(0,1.2fr)_90px_90px_32px] items-center gap-3 bg-white p-3 text-sm ${
         isDragging ? 'shadow-sm opacity-80' : ''
       }`}
     >
@@ -107,12 +128,14 @@ function AddonRowView({
       ) : (
         <span />
       )}
+      <ProductThumbnailCell thumbnail={row.thumbnail} />
       <div className="min-w-0">
         <div className="truncate font-medium text-gray-900">
           {row.productName}
         </div>
         <div className="truncate text-xs text-gray-500">
           {row.optionText || '단일상품'}
+          {kind && <span className="text-gray-400"> · {kind}</span>}
         </div>
       </div>
       {editable ? (
@@ -152,9 +175,15 @@ function AddonRowView({
 function ProductDetailAddonsContent({
   masterId,
   versionId,
+  onWorkChange,
+  onRefused,
+  saveWith,
 }: {
   masterId: string;
   versionId: string;
+  onWorkChange?: ReportWork;
+  onRefused?: (error: unknown) => void;
+  saveWith?: SaveWith;
 }) {
   const { data: detail } = useProductDetailSuspense(masterId, versionId);
   const addons = useVersionAddons(masterId, versionId);
@@ -162,8 +191,11 @@ function ProductDetailAddonsContent({
   const canEdit = canEditProductOptions(detail);
   const [rows, setRows] = useState<AddonRow[]>([]);
   const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const [picking, setPicking] = useState(false);
+  const recommendations = useAddonRecommendations(masterId, picking);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, {
@@ -175,9 +207,14 @@ function ProductDetailAddonsContent({
     initialized,
     loadFailed: addons.isError,
     pending: addons.isPending,
-    saving: save.isPending,
+    saving,
     dirty,
   });
+
+  const unsavedWork = failed ? 'failed' : 'unsaved';
+  const settledWork = dirty ? unsavedWork : 'settled';
+
+  useReportWork(onWorkChange, saving ? 'saving' : settledWork);
 
   useEffect(() => {
     if (addons.data && !dirty) {
@@ -216,8 +253,12 @@ function ProductDetailAddonsContent({
         (pick) =>
           pick.masterId && !rows.some((r) => r.variantId === pick.variantId)
       )
-      .map(
-        (pick): AddonRow => ({
+      .map((pick): AddonRow => {
+        const recommended = recommendations.data?.find(
+          (r) => r.variantId === pick.variantId
+        );
+
+        return {
           masterId: pick.masterId ?? '',
           variantId: pick.variantId,
           label: '',
@@ -225,18 +266,20 @@ function ProductDetailAddonsContent({
           optionText: pick.optionText,
           price: pick.price,
           sellableQuantity: undefined,
-        })
-      );
+          thumbnail: recommended?.thumbnail ?? null,
+          isAddonOnly: recommended?.isAddonOnly,
+        };
+      });
 
     setPicking(false);
     if (added.length > 0) change([...rows, ...added]);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!canSave) return;
 
-    save.mutate(
-      {
+    const send = () =>
+      save.mutateAsync({
         masterId,
         versionId,
         dto: {
@@ -246,21 +289,26 @@ function ProductDetailAddonsContent({
             label: r.label.trim() || null,
           })),
         },
-      },
-      {
-        onSuccess: () => {
-          setDirty(false);
-          toast.success('선택 옵션을 저장했습니다.');
-        },
-        onError: (error) => {
-          toast.error(
-            error instanceof Error
-              ? error.message
-              : '선택 옵션 저장에 실패했습니다.'
-          );
-        },
-      }
-    );
+      });
+
+    setSaving(true);
+    setFailed(false);
+
+    try {
+      await (saveWith ? saveWith(send) : send());
+      setDirty(false);
+      toast.success('선택 옵션을 저장했습니다.');
+    } catch (error) {
+      setFailed(true);
+      onRefused?.(error);
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : '선택 옵션 저장에 실패했습니다.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -288,14 +336,14 @@ function ProductDetailAddonsContent({
                 <Button
                   size="sm"
                   disabled={!canSave}
-                  onClick={handleSave}
+                  onClick={() => void handleSave()}
                 >
-                  {save.isPending ? (
+                  {saving ? (
                     <Spinner size="sm" />
                   ) : (
                     <Save data-icon="inline-start" />
                   )}
-                  {save.isPending ? '저장 중...' : '저장'}
+                  {saving ? '저장 중...' : '저장'}
                 </Button>
               </div>
             </Can>
@@ -336,7 +384,7 @@ function ProductDetailAddonsContent({
                   row={row}
                   editable={canEdit}
                   sortable={canReorder}
-                  busy={save.isPending}
+                  busy={saving}
                   onLabelChange={(label) =>
                     change(
                       rows.map((r) =>
@@ -357,6 +405,11 @@ function ProductDetailAddonsContent({
         <ProductPicker
           multi
           initialKeyword=""
+          recommended={{
+            heading: ADDON_RECOMMENDATION_HEADING,
+            items: toRecommendedPicks(recommendations.data ?? []),
+          }}
+          linkedVariantIds={rows.map((r) => r.variantId)}
           onPick={handlePick}
           onClose={() => setPicking(false)}
         />
@@ -365,7 +418,17 @@ function ProductDetailAddonsContent({
   );
 }
 
-export function ProductDetailAddons({ masterId, versionId }: Props) {
+export function ProductDetailAddons({
+  masterId,
+  versionId,
+  onWorkChange,
+  onRefused,
+  saveWith,
+}: Props & {
+  onWorkChange?: ReportWork;
+  onRefused?: (error: unknown) => void;
+  saveWith?: SaveWith;
+}) {
   const active = useActiveVersion(masterId, !versionId);
   const resolvedVersionId = resolveAddonVersionId(versionId, active.data?.id);
 
@@ -388,6 +451,9 @@ export function ProductDetailAddons({ masterId, versionId }: Props) {
             key={`${masterId}:${resolvedVersionId}`}
             masterId={masterId}
             versionId={resolvedVersionId}
+            onWorkChange={onWorkChange}
+            onRefused={onRefused}
+            saveWith={saveWith}
           />
         </Suspense>
       </CardErrorBoundary>

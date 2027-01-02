@@ -22,6 +22,25 @@ export type V1CardItem = {
   membershipPrice: number | null
   comingSoon: { date: string | null } | null
   discontinuing: DiscontinuingScope | null
+  isMember: boolean
+  /** 비회원에게 멤버십가를 숨기는 상품인지 */
+  hidesMembershipPrice: boolean
+  /** price 를 만든 옵션. 타임세일 판정에 쓴다 */
+  pricedVariant: { id: string; priceListId: string | null } | null
+}
+
+const pickPricedVariant = (
+  product: StoreProduct,
+  variantId: string | undefined
+): V1CardItem["pricedVariant"] => {
+  const variant = product.variants?.find((v) => v.id === variantId)
+  if (!variant) return null
+
+  return {
+    id: variant.id,
+    priceListId:
+      variant.calculated_price?.calculated_price?.price_list_id ?? null,
+  }
 }
 
 export function toV1CardItem(
@@ -32,7 +51,8 @@ export function toV1CardItem(
   if (!props) return null
 
   const rawMembershipPrice = props.debugPrices?.membershipPrice ?? 0
-  const hidden = !isMember && getHideMembershipPriceForNonMembers(product)
+  const hidesMembershipPrice = getHideMembershipPriceForNonMembers(product)
+  const hidden = !isMember && hidesMembershipPrice
 
   return {
     id: props.id,
@@ -45,6 +65,12 @@ export function toV1CardItem(
       rawMembershipPrice > 0 && !hidden ? rawMembershipPrice : null,
     comingSoon: pickComingSoon(product.variants),
     discontinuing: pickDiscontinuing(product.variants),
+    isMember,
+    hidesMembershipPrice,
+    pricedVariant: pickPricedVariant(
+      product,
+      props.optionMeta?.defaultVariantId
+    ),
   }
 }
 

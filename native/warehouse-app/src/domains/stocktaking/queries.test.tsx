@@ -33,8 +33,14 @@ function wrapperFor(client: ApiClient) {
 }
 
 function stub() {
-  const request = vi.fn(async (_opts: { path: string }) => ({ data: [], total: 0 }));
-  return { request, client: { request: request as unknown as ApiClient['request'] } };
+  const request = vi.fn(async (_opts: { path: string }) => ({
+    data: [],
+    total: 0,
+  }));
+  return {
+    request,
+    client: { request: request as unknown as ApiClient['request'] },
+  };
 }
 
 describe('stocktaking queries', () => {
@@ -73,12 +79,16 @@ describe('stocktaking queries', () => {
       wrapper: wrapperFor(client),
     });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(request.mock.calls[0][0].path).toBe('/stocktaking/sessions/s-1/variances');
+    expect(request.mock.calls[0][0].path).toBe(
+      '/stocktaking/sessions/s-1/variances'
+    );
   });
 
   it('세션 id 가 없으면 상세/차이를 조회하지 않는다', () => {
     const { request, client } = stub();
-    const detail = renderHook(() => useStocktakingSession(null), { wrapper: wrapperFor(client) });
+    const detail = renderHook(() => useStocktakingSession(null), {
+      wrapper: wrapperFor(client),
+    });
     const variances = renderHook(() => useStocktakingVariances(null), {
       wrapper: wrapperFor(client),
     });

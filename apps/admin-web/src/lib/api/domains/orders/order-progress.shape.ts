@@ -226,6 +226,15 @@ export function toShortageView(value: unknown): ReserveShortageView | null {
   };
 }
 
+/** 주문 하나의 부족. 못 읽은 값을 «부족 없음»(null)으로 바꾸지 않는다 */
+export function toOrderShortage(body: unknown): ReserveShortageView | null {
+  const v = unwrap(body);
+  if (isRecord(v) && v.shortage === null) return null;
+  const shortage = isRecord(v) ? toShortageView(v.shortage) : null;
+  if (!shortage) throw new Error('모자란 상품 응답을 읽지 못했습니다.');
+  return shortage;
+}
+
 const ALLOCATION_TIER_VALUES: readonly string[] = ['priority', 'normal', 'low', 'hold', 'mixed'];
 function toAllocationTier(value: unknown): AllocationTier | 'mixed' | null {
   return typeof value === 'string' && ALLOCATION_TIER_VALUES.includes(value)
@@ -308,6 +317,10 @@ const STATE_LABELS: Record<string, string> = {
   pending: '대기',
   processing: '처리 중',
   awaiting_matching: '매칭 대기',
+  wallet_check_wait: '결제 확인 대기',
+  wallet_review_required: '결제 확인 대기 — 담당자가 다시 확인',
+  wallet_refund_pending: '환불 진행 중 — 출고 보류',
+  wallet_refunded_cancel_check: '전액 환불 — 주문 취소 확인',
   failed: '실패',
   created: '예약 전',
   partially_reserved: '부분 예약',
@@ -344,6 +357,10 @@ export function stateLabel(state: string | null): string {
   if (rx) {
     const kind = rx[1] === 'exchange' ? 'exchange' : 'return';
     const status = rx[2];
+    // 보드는 자동 재시도 중인지 멈췄는지 모른다. 둘 다에서 맞는 말만 적는다
+    if (status === 'refund_pending') {
+      return `${RETURN_KIND_LABELS[kind]} ${kind === 'exchange' ? '정산' : '환불'} 안 끝남`;
+    }
     return `${RETURN_KIND_LABELS[kind]} ${isCustomerReturnStatus(status) ? statusLabel(kind, status) : status}`;
   }
   return STATE_LABELS[state] ?? state;
@@ -357,16 +374,34 @@ export function cardAlertText(stuck: number, gaveUp: number): string {
   return parts.join(' · ');
 }
 
-/** 목록 행의 «자동 멈춤» 배지 — 리컨실러가 다섯 번 시도하고 멈춘 주문(스펙 2026-10-08 §6). title 은 마지막 오류. */
+/** 자동 처리가 끝내지 못한 일(core order-reconcile 규칙 이름 → 현장 말). 모르는 규칙은 넣지 않는다. */
+const GAVE_UP_LABELS: Record<string, string> = {
+  'wake-awaiting-matching': '출고주문이 안 만들어짐',
+  'resume-pending-consolidation': '상자가 안 합쳐짐',
+  'resume-pending-cancellation': '취소한 상자 정리가 안 끝남',
+  'retry-channel-settlement': '환불이 안 끝남',
+};
+const SETTLEMENT_RULE = 'retry-channel-settlement';
+
+/**
+ * 목록 행의 «자동 멈춤» 표시 — 자동 처리가 다섯 번 해 보고 멈춘 주문(스펙 2026-10-08 §6).
+ * 환불만 이 화면에 «다시 시도»가 있고, 나머지는 막던 일이 풀렸는데도 실패한 것이라 화면에서 풀 길이 없다.
+ * title 은 개발팀이 볼 마지막 오류.
+ */
 export function gaveUpBadge(
   marks: GaveUpMark[] | undefined
-): { text: string; title: string } | null {
+): { text: string; todo: string; title: string } | null {
   if (!marks || marks.length === 0) return null;
+  const labels = marks.flatMap((m) => GAVE_UP_LABELS[m.rule] ?? []);
+  const settlementOnly = marks.every((m) => m.rule === SETTLEMENT_RULE);
   return {
-    text: `자동 멈춤 · ${marks.map((m) => `#${m.row}`).join(' ')}`,
+    text: ['자동 멈춤', ...new Set(labels)].join(' · '),
+    todo: settlementOnly
+      ? '다시 시도해도 안 되면 개발팀에 주문번호를 알려 주세요'
+      : '개발팀에 주문번호를 알려 주세요',
     title: marks
       .filter((m) => m.lastError)
-      .map((m) => `#${m.row} ${m.lastError}`)
+      .map((m) => `${GAVE_UP_LABELS[m.rule] ?? m.rule}: ${m.lastError}`)
       .join('\n'),
   };
 }

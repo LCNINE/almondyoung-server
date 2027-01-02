@@ -25,11 +25,19 @@ interface Call {
 }
 
 function wrap(calls: Call[]) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   const client: ApiClient = {
     request: (async (o: Call) => {
       calls.push(o);
-      return { shipmentId: 's-1', workItemStatus: 'picking', status: 'in_progress', dispatchAttemptId: null, lines: [] };
+      return {
+        shipmentId: 's-1',
+        workItemStatus: 'picking',
+        status: 'in_progress',
+        dispatchAttemptId: null,
+        lines: [],
+      };
     }) as unknown as ApiClient['request'],
   };
   return ({ children }: { children: ReactNode }) => (
@@ -44,9 +52,16 @@ function wrap(calls: Call[]) {
 describe('useSimpleOutboundScan', () => {
   it('shipmentId 를 경로로, 나머지를 바디로 보낸다', async () => {
     const calls: Call[] = [];
-    const { result } = renderHook(() => useSimpleOutboundScan(), { wrapper: wrap(calls) });
+    const { result } = renderHook(() => useSimpleOutboundScan(), {
+      wrapper: wrap(calls),
+    });
 
-    await result.current.mutateAsync({ shipmentId: 's-1', barcode: '8801', quantity: 2, idempotencyKey: 'k-1' });
+    await result.current.mutateAsync({
+      shipmentId: 's-1',
+      barcode: '8801',
+      quantity: 2,
+      idempotencyKey: 'k-1',
+    });
 
     expect(calls).toEqual([
       {
@@ -62,9 +77,15 @@ describe('useSimpleOutboundScan', () => {
 describe('useForceSimpleOutbound', () => {
   it('reason 만 바디로 보낸다', async () => {
     const calls: Call[] = [];
-    const { result } = renderHook(() => useForceSimpleOutbound(), { wrapper: wrap(calls) });
+    const { result } = renderHook(() => useForceSimpleOutbound(), {
+      wrapper: wrap(calls),
+    });
 
-    await result.current.mutateAsync({ shipmentId: 's-1', reason: '스캔 생략', idempotencyKey: 'k-2' });
+    await result.current.mutateAsync({
+      shipmentId: 's-1',
+      reason: '스캔 생략',
+      idempotencyKey: 'k-2',
+    });
 
     expect(calls).toEqual([
       {

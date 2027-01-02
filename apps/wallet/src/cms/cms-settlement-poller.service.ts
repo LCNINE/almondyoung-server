@@ -13,6 +13,7 @@ import { GatewayEventType, buildPaymentIntentEventPayload } from '../messaging/g
 import { PaymentIntentsService } from '../payment-intents/payment-intents.service';
 import { InvoiceOutcomeService } from '../invoices/invoice-outcome.service';
 import { subscriberRouting } from '../payment-intents/intent-metadata';
+import { HyosungCashReceiptManager } from '../cash-receipts/hyosung/hyosung-cash-receipt.manager';
 
 @Injectable()
 export class CmsSettlementPollerService {
@@ -26,6 +27,7 @@ export class CmsSettlementPollerService {
     private readonly autoCaptureService: AutoCaptureService,
     private readonly paymentIntentsService: PaymentIntentsService,
     private readonly invoiceOutcomeService: InvoiceOutcomeService,
+    private readonly hyosungCashReceipts: HyosungCashReceiptManager,
   ) {}
 
   /**
@@ -206,6 +208,11 @@ export class CmsSettlementPollerService {
         'PENDING_SETTLEMENT',
         tx,
       );
+    });
+
+    await this.hyosungCashReceipts.issueForWithdrawal(withdrawal.id).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Hyosung cash receipt issue failed: withdrawal=${withdrawal.id}, error=${message}`);
     });
 
     // 4. auto-capture 시도

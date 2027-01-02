@@ -7,6 +7,7 @@ import {
   selectPricingVariants,
   toPricingVariantsFromMaster,
   toPricingVariantsFromVersion,
+  toPriceTargets,
 } from './pricing-detail-model';
 import type { PricingRuleInput } from '@/lib/types/dto/products';
 
@@ -130,5 +131,15 @@ describe('violationsForVersion', () => {
     expect(violationsForVersion(rejected, 'draft-a')).toEqual(rejected.violations);
     expect(violationsForVersion(rejected, 'draft-b')).toEqual([]);
     expect(violationsForVersion(null, 'draft-a')).toEqual([]);
+  });
+});
+
+describe('toPriceTargets', () => {
+  it('keeps only active variants, the ones the server checks', () => {
+    const variant = (id: string, status: string | null) => ({ id, status, optionValues: [{ id: `${id}-value` }] });
+
+    expect(toPriceTargets([variant('on', 'active'), variant('off', 'inactive'), variant('none', null)])).toEqual([
+      { id: 'on', optionValueIds: ['on-value'] },
+    ]);
   });
 });

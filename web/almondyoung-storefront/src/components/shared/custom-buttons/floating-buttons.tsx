@@ -1,6 +1,7 @@
 "use client"
 
 import { usePathname } from "next/navigation"
+import { isBeautytopFlowPath } from "@/domains/beautytop/flow/flow-path"
 import { KakaoCsButton } from "./kakao-cs-button"
 import { ScrollTopButton } from "./scroll-top-button"
 
@@ -26,7 +27,9 @@ export function FloatingButtons({
 }: FloatingButtonsProps) {
   const pathname = usePathname()
   const shouldShowKakao =
-    showKakaoTalk && !HIDE_KAKAO_PATHS.some((path) => pathname?.includes(path))
+    showKakaoTalk &&
+    !HIDE_KAKAO_PATHS.some((path) => pathname?.includes(path)) &&
+    !isBeautytopFlowPath(pathname)
   // 결제 화면은 lg 미만에서 하단 결제 바가 고정돼 있어 그 위로 올린다
   const position = pathname?.includes("/checkout")
     ? "bottom-40 lg:bottom-6"

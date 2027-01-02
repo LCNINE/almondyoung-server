@@ -8,6 +8,8 @@ export interface LocationContentItem {
   quantity: number;
   inboundPendingQty: number;
   generallyMovableQty: number;
+  imageFileIds?: string[];
+  barcode?: string | null;
 }
 
 /** GET /inventory/stocks/location/:locationId 응답. */

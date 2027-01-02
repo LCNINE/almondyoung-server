@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useIsAuthenticated, useSession } from '../../app/session-context';
 import { useApiClient } from '../../core/data/ApiClientProvider';
+import { ApiError } from '../../core/data/httpClient';
 import {
   useWorkRuntime,
   type WorkRuntime,
@@ -24,7 +25,7 @@ export interface ReceiptCancelReservations {
   /** 취소하면 예약을 놓고 다시 재고를 기다리게 되는 주문 */
   orderCount: number;
   quantity: number;
-  /** 0 보다 크면 지금은 취소할 수 없다 */
+  /** 남은 수량을 모두 취소할 때 모자라는 수량. 옛 서버에서는 0 보다 크면 취소할 수 없다 */
   missingQty: number;
   /** 이미 출고 준비에 들어가 예약을 놓지 못하는 주문 */
   heldBy: Array<{ orderNo: string | null; quantity: number }>;
@@ -49,6 +50,8 @@ export interface ReceiptLineState {
   putawayBlockReason: ReceiptActionBlockReason | null;
   canCancel: boolean;
   cancelBlockReason: ReceiptActionBlockReason | null;
+  /** 지금 취소할 수 있는 수량. 주문이 잡은 수량을 뺀 값이고, 옛 서버는 보내지 않는다. */
+  cancelableQty?: number;
   // 단건 상태에만 오고, 옛 서버는 보내지 않는다.
   cancelReservations?: ReceiptCancelReservations | null;
   usualLocationId?: string | null;
@@ -98,12 +101,21 @@ export function validateReceiptLineState(
       row.pendingQty,
     ].every(integer) ||
     !policy(row.canPutaway, row.putawayBlockReason) ||
-    !policy(row.canCancel, row.cancelBlockReason)
+    !policy(row.canCancel, row.cancelBlockReason) ||
+    !(
+      row.cancelableQty === undefined ||
+      (integer(row.cancelableQty) && Number(row.cancelableQty) >= 0)
+    )
   )
     throw new ReceiptStateError(
       '입고 상태를 확인할 수 없어요. 연결과 업데이트를 확인한 뒤 다시 확인해 주세요.'
     );
 }
+export const receiptLineStatePath = (lineId: string, warehouseId: string) =>
+  `/inbound/lines/${encodeURIComponent(lineId)}/state?warehouseId=${encodeURIComponent(warehouseId)}`;
+/** 코드가 없는 403 은 다른 까닭의 거절이거나 옛 서버라 옮겨졌다고 말하지 않는다. */
+export const isReceiptMoved = (error: unknown) =>
+  error instanceof ApiError && error.code === 'RECEIPT_LINE_WAREHOUSE_MISMATCH';
 export const receiptLineStateKey = (
   scope: string,
   warehouseId: string,
@@ -181,7 +193,7 @@ export function useReceiptLineState(
         const key = receiptLineStateKey(scope, warehouseId, lineId);
         cacheKey.current = key;
         const value = await api.request<unknown>({
-          path: `/inbound/lines/${encodeURIComponent(lineId)}/state?warehouseId=${encodeURIComponent(warehouseId)}`,
+          path: receiptLineStatePath(lineId, warehouseId),
         });
         validateReceiptLineState(value, lineId, warehouseId);
         if (expectedSource && value.source !== expectedSource)

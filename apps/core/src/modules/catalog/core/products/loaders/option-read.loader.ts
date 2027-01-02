@@ -56,6 +56,7 @@ export class OptionReadLoader {
         optionGroupId: productOptionValues.optionGroupId,
         displayName: productOptionValueDisplays.displayName,
         colorCode: productOptionValueDisplays.colorCode,
+        imageUrl: productOptionValueDisplays.imageUrl,
         sortOrder: productOptionValueDisplays.sortOrder,
         createdAt: productOptionValues.createdAt,
       })

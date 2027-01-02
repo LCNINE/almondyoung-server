@@ -8,6 +8,8 @@ export type PendingWorkPath =
   | '/inbound/boxes'
   | `/inbound/purchase-orders/${string}`
   | '/putaway'
+  | '/stock'
+  | '/stock/putaway'
   | '/movement'
   | '/inventory'
   | '/stocktaking'
@@ -27,13 +29,14 @@ const starts =
   (path: string) =>
     prefixes.some((p) => path.startsWith(p));
 
-const PURCHASE_ORDER_RECEIPT = /^\/purchase-orders\/([^/]+)\/receipts$/;
+const PURCHASE_ORDER_RECEIPT =
+  /^\/purchase-orders\/([^/]+)\/(receipts|inspections)$/;
 const STOCKTAKING_SESSION = /^\/stocktaking\/sessions\/([^/]+)\//;
 
 const CANCEL_PATH =
   /^(\/inbound\/cancel|\/purchase-orders\/receipt-lines\/[^/]+\/cancel|\/inventory\/inbound-shipments\/[^/]+\/boxes\/[^/]+\/receive\/cancel)$/;
 
-// 위에서부터 먼저 맞는 것 — 적치(`/inbound/putaway`)·입고 취소가 입고(`/inbound/`)보다 앞이다
+// 위에서부터 먼저 맞는 것 — 적치(`/inbound/putaway`)·입고 취소가 입고(`/inbound/`)보다, 선반 변경이 이동(`/movement/`)보다 앞이다
 const KINDS: WorkKind[] = [
   {
     name: '입고 취소',
@@ -46,11 +49,21 @@ const KINDS: WorkKind[] = [
           '/inbound/history',
   },
   {
+    name: '선반 변경',
+    dontRepeat: '이 상품의 선반을 다시 바꾸지 마세요.',
+    match: starts('/movement/usual-shelf'),
+    screen: () => '/stock',
+  },
+  {
     name: '적치·이동',
     dontRepeat: '같은 상품을 다시 옮기지 마세요.',
     match: starts('/inbound/putaway', '/movement/'),
-    screen: (path) =>
-      path.startsWith('/movement/') ? '/movement' : '/putaway',
+    screen: (path) => {
+      if (path === '/inbound/putaway/batch' || path === '/inbound/putaway/undo')
+        return '/stock/putaway';
+
+      return path.startsWith('/movement/') ? '/movement' : '/putaway';
+    },
   },
   {
     name: '입고',
@@ -58,10 +71,12 @@ const KINDS: WorkKind[] = [
     match: starts(
       '/inbound/',
       '/purchase-orders/',
-      '/inventory/inbound-shipments/'
+      '/inventory/inbound-shipments/',
+      '/inventory/label-queue/receive'
     ),
     screen: (path) => {
       if (path === '/inbound/simple') return '/inbound/quick';
+      if (path === '/inventory/label-queue/receive') return '/inbound/history';
       if (path.startsWith('/inventory/inbound-shipments/'))
         return '/inbound/boxes';
       const po = PURCHASE_ORDER_RECEIPT.exec(path)?.[1];
@@ -126,7 +141,8 @@ function fallbackSummary(body: Record<string, unknown>): string | null {
     return `위치 ${body.locationBarcode}`;
   if (counted !== null) return `${counted}개로 셈`;
   const rows = [body.items, body.lines].find(Array.isArray) as
-    unknown[] | undefined;
+    | unknown[]
+    | undefined;
   const quantityOf = (v: unknown) =>
     v &&
     typeof v === 'object' &&

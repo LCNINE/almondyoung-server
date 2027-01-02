@@ -9,7 +9,9 @@ export function BoxHeader({ box }: { box: BoxView }) {
     <header className="flex shrink-0 items-center gap-3 rounded-xl border border-[#e4e4e7] bg-white px-4 py-3">
       <h2 className="text-2xl font-semibold">{text}</h2>
       {box.shipmentStatus === 'closed' ? (
-        <span className="rounded-[5px] bg-[#eff1f2] px-2 py-[5px] text-xs font-semibold whitespace-nowrap text-[#68706d]">끝남</span>
+        <span className="rounded-[5px] bg-[#eff1f2] px-2 py-[5px] text-xs font-semibold whitespace-nowrap text-[#68706d]">
+          끝남
+        </span>
       ) : null}
     </header>
   );

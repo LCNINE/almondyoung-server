@@ -144,6 +144,10 @@ export interface SalesOrderDto {
     quantity: number;
     unitPrice?: number;
     totalPrice?: number;
+    /** Core가 만든 추가 발송 줄이면 원주문 재발송 대상으로 다시 고를 수 없다. */
+    extraSendReason?: string | null;
+    /** 교환으로 만든 줄도 원주문 재발송 대상에서 제외한다. */
+    exchangeReturnLineId?: string | null;
     /** 아몬드템플릿 인쇄 라인이면 디자인 id */
     almondDesignId?: string | null;
     /** 현장에서 상자가 빠지기를 기다리는 취소 수량. 상세 또는 include=detail 목록에만 있다 */
@@ -215,9 +219,13 @@ export interface OrderSalesChannel {
   name: string;
 }
 
+export type OrderKeywordScope = 'full' | 'order-product';
+
 export interface SalesOrdersResponseDto {
   data: SalesOrderDto[];
   total: number;
+  /** 통합검색에서 서버가 실제로 검사한 범위. 이전 Core 응답에는 없다. */
+  keywordScope?: OrderKeywordScope;
   /** 필터 결과 전체 상품 라인 수 (전 페이지 합계) */
   lineTotal?: number;
   page: number;
@@ -225,6 +233,8 @@ export interface SalesOrdersResponseDto {
   totalPages: number;
   /** include=work 일 때만 — 이 페이지 주문들의 상자 정보 */
   works?: OrderWork[];
+  /** include=work 의 부가 정보만 읽지 못했을 때 주문 결과는 유지한다. */
+  workReadError?: boolean;
 }
 
 // ===== 아웃바운드 배치 =====
@@ -548,6 +558,9 @@ export interface SalesOrdersQuery {
   refundIssueOnly?: boolean;
   /** 직배 주문 중 아직 송장이 안 들어온 것만 (typeGroup='direct'일 때) */
   directAwaitingInvoice?: boolean;
+  unshippedOnly?: boolean;
+  missingWaybillOnly?: boolean;
+  csExactOrderNoFirst?: boolean;
   keyword?: string;
   keywordType?: OrderKeywordType;
   secondaryKeyword?: string;

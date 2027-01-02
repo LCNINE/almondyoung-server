@@ -94,7 +94,6 @@ jest --testPathPattern=<pattern>     # Run specific test files
 npm run test:user-service
 npm run test:membership              # Membership e2e/itdoc
 npm run test:payment                 # Payment-related tests
-npm run test:bnpl:itdoc
 ```
 
 ### Database (Drizzle)
@@ -205,6 +204,10 @@ npx jest             # 전체 유닛 테스트. 실패 0 이 기준선이다
 셸에서 `TZ=America/New_York npx jest …` 처럼 넘기면 되고(명시한 값이 우선한다), 그때는
 `scripts/jest/tz-is-utc.spec.ts` 하나가 빨간 게 정상이다.
 
+**테스트를 쓰거나 고치거나 지우기 전에 `docs/testing/principles.md` 를 읽는다.** 줄 번호·전체 개수·공식 복사처럼 코드의
+생김새에 묶인 검사를 쓰지 않고, 깨진 테스트는 원인 커밋을 찾은 뒤 고치고, 새 테스트는 어느 CI 가 돌리는지 확인한다.
+아직 CI 가 돌리지 않는 테스트 목록과 앱 하나를 정리하는 순서도 거기 있다.
+
 프론트·통합·외부환경 테스트는 별도 명령이다:
 
 ```bash
@@ -212,8 +215,11 @@ npm run test:admin-web            # admin-web 전용
 (cd native/warehouse-app && npx tsc -b && npx vitest run)  # warehouse-app — native/warehouse-app/** 변경 PR 에 warehouse-app-gates.yml 이 돈다
 npm run test:user-service         # user-service 전용 config
 npm run test:membership           # itdoc (전용 config)
-npm run test:membership:integration  # 실 membership DB (--runInBand 고정)
-npm run test:core:integration:local
+npm run test:core:integration:local  # core·libs DB 스펙, 파일마다 새 DB — PR 에 core-db-tests.yml 이 돈다
+npm run test:membership:integration    # membership DB 스펙, 위와 같은 방식 — 아래 둘과 함께 PR 에 app-db-tests.yml 이 돈다
+npm run test:user-service:integration:local
+npm run test:wallet:integration:local
+(cd web/almondyoung-storefront && npx vitest run)  # 스토어프론트 — 변경 PR 에 storefront-unit.yml 이 돈다
 scripts/local/run-medusa-integration.sh            # medusa HTTP 통합 (실 DB+redis)
 scripts/local/run-medusa-integration.sh --modules  # medusa 모듈 통합
 ```
@@ -234,7 +240,7 @@ CI 는 `.env` 가 없어 조용했으니 게이트가 못 잡았다. `scripts/je
 **같은 물리 DB 를 쓰는 통합 스펙끼리는 병렬이 안전하지 않다.** 이 저장소의 통합 스펙은
 `delete(schema.x)` 를 WHERE 없이 부르고 `tiers.code` 같은 전역 unique 값을 쓴다 — 스위트
 고유 값을 쓰는 것만으로는 부족하다(WHERE 없는 DELETE 가 그대로 남는다). 그래서 전용
-실행 명령은 **`--runInBand` 를 고정한다.**
+실행 명령은 **`--runInBand` 를 고정한다.** core·libs·membership·user-service·wallet 스펙은 예외다 — `scripts/test/db-tests.sh` 가 파일마다 새 DB 를 준다.
 
 **`apps/medusa` 통합 스펙은 `npm run test:integration:*` 를 직접 부르면 안 된다.**
 `@medusajs/test-utils` 는 `DATABASE_URL` 이 아니라 `DB_HOST`/`DB_PORT`/`DB_USERNAME`/`DB_PASSWORD`
@@ -443,6 +449,11 @@ ECS 태스크가 겹쳐도(롤링 배포·`scaling.max > 1`) 한 주기가 클�
   상태가 그대로 남는다. 선례: `src/modules/time-sale` + `src/links/time-sale-price-list.ts` + `src/workflows/time-sale`.
 - **코어 라우트 override 는 지양한다** — 코어 미들웨어(zod 검증)에 암묵 의존하게 되고, 업그레이드가
   그 매칭을 바꾸면 조용히 무검증이 된다. 다른 경로에 복제하면 원본이 그대로 남는다.
+- **스토어프론트가 Medusa 에 새 `fields` 를 요청하면 `apps/medusa/src/api/store/field-selection.ts` 목록에도 더한다.** 스토어 API 는 이
+  목록에 있는 필드만 돌려준다 — 빠뜨리면 오류 없이(200) 그 값만 비고, Medusa 로그에 `[store-fields]` 경고가 남는다. 경로는 정확히
+  일치해야 한다(`items` 가 있어도 `items.x` 는 따로 적는다). 배포는 Medusa → 스토어프론트 순서다. Medusa 를 올릴 때는 코어의 허용 목록
+  (`allowFields`, 2.21+)과 겹치는지 함께 검토한다.
+- **문서에 없는 Medusa 내부(요청 객체의 내부 속성·`dist` 경로·문서에 없는 동작)에 기대면 `apps/medusa/docs/medusa-internal-dependencies.md` 에 한 줄을 더한다.** 무엇에 기대는지·왜·깨지면 어떻게 되는지·지키는 스펙을 적는다. Medusa 를 올릴 때 그 표의 스펙을 전부 돌린다.
 - **워크플로 훅은 워크플로당 핸들러 하나뿐이다.** 중복 등록하면 부팅이 죽는다 —
   `apps/medusa/src/workflows/hooks/__tests__/no-duplicate-validate-hooks.unit.spec.ts` 가 이걸 지킨다.
   새 검증이 필요하면 **새 훅을 등록하지 말고 기존 핸들러 안에 함수를 더한다.**

@@ -10,6 +10,7 @@ import {
   formatLineProgress,
   summarizeLines,
 } from '@/features/inventory/purchase-orders/line-execution-model';
+import { summaryCell } from '@/features/inventory/purchase-orders/discrepancy';
 
 const columnHelper = createColumnHelper<PurchaseOrderDto>();
 
@@ -60,6 +61,21 @@ export const usePurchaseOrdersTableColumns = (actions: RowActions) => {
         cell: ({ getValue }) => (
           <span className="text-sm">{formatLineProgress(summarizeLines(getValue() ?? []))}</span>
         ),
+      }),
+      columnHelper.accessor('discrepancySummary', {
+        header: '검수 차이',
+        cell: ({ getValue }) => {
+          const cell = summaryCell(getValue());
+          if (!cell) return <span className="text-xs text-muted-foreground/40">—</span>;
+          return (
+            <div className="flex flex-col gap-0.5">
+              <span className={cell.sent ? 'font-semibold text-zinc-600' : 'font-semibold text-destructive'}>
+                {cell.text}
+              </span>
+              <span className="text-xs text-muted-foreground">{cell.sub}</span>
+            </div>
+          );
+        },
       }),
       columnHelper.accessor('expectedArrival', {
         header: '입고 예정일',

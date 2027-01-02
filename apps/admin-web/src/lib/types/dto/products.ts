@@ -766,6 +766,33 @@ export interface TopNoticeListQuery {
   q?: string;
 }
 
+export type SeasonThemeIntensity = 'low' | 'medium' | 'high';
+
+export interface SeasonThemeDto {
+  id: string;
+  kind: 'snow';
+  intensity: SeasonThemeIntensity;
+  displayStartAt: string;
+  displayEndAt: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateSeasonThemeDto {
+  kind: 'snow';
+  intensity: SeasonThemeIntensity;
+  displayStartAt: string;
+  displayEndAt: string;
+}
+
+export interface UpdateSeasonThemeDto {
+  intensity?: SeasonThemeIntensity;
+  displayStartAt?: string;
+  displayEndAt?: string;
+  isActive?: boolean;
+}
+
 export interface NoticeListQuery {
   category?: string;
   includeInactive?: boolean;
@@ -1174,6 +1201,7 @@ export interface MyDraftListItem {
   thumbnail: string | null;
   brand: string | null;
   productType: string;
+  optionCount?: number;
   status: 'draft';
   createdAt: string;
   updatedAt: string;
@@ -1241,6 +1269,51 @@ export interface CreateChannelListingDto {
   channelOptionName?: string;
   channelPrice?: number;
   channelProductUrl?: string;
+}
+
+export interface ChannelVariantListQuery {
+  salesChannelId: string;
+  linkStatus?: 'all' | 'linked' | 'unlinked';
+  exposure?: 'all' | 'active' | 'inactive';
+  soldOut?: 'all' | 'sold_out' | 'selling';
+  inStockOnly?: boolean;
+  categoryId?: string;
+  createdFrom?: string;
+  createdTo?: string;
+  keywordType?: 'product_name' | 'sku' | 'channel_item_id' | 'channel_item_name' | 'variant_id';
+  keyword?: string;
+  sort?: 'product_name' | 'recent';
+  limit?: number;
+  offset?: number;
+}
+
+export interface ChannelVariantListingDto {
+  id: string;
+  channelItemId: string;
+  channelItemName: string | null;
+  channelOptionName: string | null;
+  channelPrice: number | null;
+  channelProductUrl: string | null;
+  isActive: boolean;
+}
+
+export interface ChannelVariantRowDto {
+  variantId: string;
+  masterId: string;
+  productName: string;
+  optionName: string | null;
+  variantCode: string | null;
+  basePrice: number | null;
+  sellableQuantity: number | null;
+  soldOut: boolean;
+  productCreatedAt: string;
+  listing: ChannelVariantListingDto | null;
+}
+
+export interface ChannelVariantListResponseDto {
+  items: ChannelVariantRowDto[];
+  total: number;
+  unlinkedCount: number;
 }
 
 export interface UpdateChannelListingDto {
@@ -1423,12 +1496,14 @@ export interface InteriorTourContactDto {
   id: string;
   name: string;
   phone: string;
+  email: string | null;
   tourCount: number;
 }
 
 export interface SaveInteriorTourContactDto {
   name: string;
   phone: string;
+  email: string | null;
 }
 
 export interface InteriorTourCategoryDto {
@@ -1481,6 +1556,20 @@ export interface ProductAddonView {
   optionText: string;
   price: number | null;
   sellableQuantity: number | null;
+  thumbnail: string | null;
+  isAddonOnly: boolean;
+}
+
+export interface ProductAddonRecommendation {
+  masterId: string;
+  variantId: string;
+  productName: string;
+  optionText: string;
+  price: number | null;
+  thumbnail: string | null;
+  isAddonOnly: boolean;
+  reason: 'co_ordered' | 'same_category';
+  coOrderCount: number | null;
 }
 
 export interface SaveProductAddonsDto {

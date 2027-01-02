@@ -14,9 +14,11 @@ import { LocationService } from '../services/location.service';
 import {
   CreateColumnDto,
   CreateRackDto,
+  CreateShelfDto,
   CreateZoneLocationDto,
   AddCustomBinDto,
   LocationCreateResultDto,
+  ShelfDto,
 } from '../dto/location-create.dto';
 import { UpdateLocationDto, UpdateColumnDto, UpdateRackDto } from '../dto/location-update.dto';
 import { LocationQueryDto, ColumnQueryDto, RackQueryDto } from '../dto/location-query.dto';
@@ -151,6 +153,22 @@ export class LocationController {
   @ApiResponse({ status: 403, description: '재고 마스터데이터 관리 권한이 없습니다.' })
   async updateRack(@Param('rackId') rackId: string, @Body() dto: UpdateRackDto) {
     return await this.locationService.updateRack(rackId, dto);
+  }
+
+  @RequirePermission('inventory.master.write')
+  @Post('/warehouses/:warehouseId/shelves')
+  @ApiOperation({
+    summary: '선반 한 칸 생성',
+    description: '랙이 없으면 그 칸만 가진 랙을 함께 만든다. 이미 있는 선반이면 새로 만들지 않고 그 선반을 돌려준다.',
+  })
+  @ApiParam({ name: 'warehouseId', description: '창고 ID' })
+  @ApiBody({ type: CreateShelfDto })
+  @ApiResponse({ status: HttpStatus.CREATED, description: '만들었거나 이미 있던 선반', type: ShelfDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: '선반 번호가 잘못됐거나 열이 없습니다.' })
+  @ApiResponse({ status: HttpStatus.CONFLICT, description: '같은 번호의 자리가 중지됐거나 시스템 자리입니다.' })
+  @ApiResponse({ status: 403, description: '재고 마스터데이터 관리 권한이 없습니다.' })
+  async createShelf(@Param('warehouseId') warehouseId: string, @Body() dto: CreateShelfDto): Promise<ShelfDto> {
+    return this.locationService.createShelf(warehouseId, dto);
   }
 
   @RequirePermission('inventory.master.write')

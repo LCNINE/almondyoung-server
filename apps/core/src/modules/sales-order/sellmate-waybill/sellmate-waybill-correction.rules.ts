@@ -18,7 +18,7 @@ export type SellmateWaybillCorrectionErrorCode =
 /** 정정 대상과 바꿀 값에 대한, 트랜잭션 안에서 읽은 사실 */
 export type SellmateWaybillCorrectionFacts = {
   target: { salesOrderId: string; carrier: CarrierCode; trackingNo: string; voided: boolean };
-  /** 바꿀 번호(복구는 대상 번호)를 가진 업로드 행 — 대상 행 자신은 뺀다 */
+  /** 바꿀 번호(복구·옮기기는 대상 번호)를 가진 업로드 행 — 대상 행 자신은 뺀다. 합포장이면 다른 주문의 행도 있다 */
   sameTrackingRows: Array<{ salesOrderId: string; voided: boolean }>;
   /** 바꿀 번호가 살아 있거나 끝난 WMS 송장 번호인가 */
   trackingInWms: boolean;
@@ -38,11 +38,19 @@ export function judgeSellmateWaybillCorrection(
   input: SellmateWaybillCorrectionInput,
   facts: SellmateWaybillCorrectionFacts,
 ): SellmateWaybillCorrectionErrorCode | null {
-  const { target, sameTrackingRows, resultOrder } = facts;
+  const { target, resultOrder } = facts;
+  // 합포장 — 같은 번호가 다른 주문에 붙어 있어도 된다. 결과 주문에 같은 번호 행이 이미 있을 때만 막는다
+  const onResultOrder = facts.sameTrackingRows.filter((row) => row.salesOrderId === resultOrder.id);
+  const takenOnResultOrder = (): SellmateWaybillCorrectionErrorCode | null => {
+    if (onResultOrder.some((row) => !row.voided)) return 'SELLMATE_WAYBILL_TRACKING_TAKEN';
+    // 무효가 된 번호는 교체·옮기기로 되살리지 않는다 — 그 행을 복구한다
+    if (onResultOrder.length > 0) return 'SELLMATE_WAYBILL_TRACKING_VOIDED';
+
+    return null;
+  };
 
   if (input.kind === 'restore') {
     if (!target.voided) return 'SELLMATE_WAYBILL_NOT_VOIDED';
-    if (sameTrackingRows.some((row) => !row.voided)) return 'SELLMATE_WAYBILL_TRACKING_TAKEN';
     // 무효인 동안 같은 번호가 WMS 송장으로 나갔으면 되살리지 않는다 — 교체와 같은 번호 재사용 금지
     if (facts.trackingInWms) return 'SELLMATE_WAYBILL_TRACKING_IN_WMS';
     // 업로드 적용과 같은 대칭 — WMS 가 보내는 주문에 셀메이트 송장을 겹쳐 살리지 않는다
@@ -57,9 +65,8 @@ export function judgeSellmateWaybillCorrection(
     if (input.trackingNo === target.trackingNo && input.carrier === target.carrier) {
       return 'SELLMATE_WAYBILL_TRACKING_UNCHANGED';
     }
-    if (sameTrackingRows.some((row) => !row.voided)) return 'SELLMATE_WAYBILL_TRACKING_TAKEN';
-    // 무효가 된 번호는 교체로 되살리지 않는다 — 그 행을 복구하거나 옮긴다
-    if (sameTrackingRows.length > 0) return 'SELLMATE_WAYBILL_TRACKING_VOIDED';
+    const taken = takenOnResultOrder();
+    if (taken) return taken;
     if (facts.trackingInWms) return 'SELLMATE_WAYBILL_TRACKING_IN_WMS';
     return null;
   }
@@ -69,7 +76,7 @@ export function judgeSellmateWaybillCorrection(
   // 취소 주문에 송장을 잇는 것은 실물 발송·회수 판정이 필요하다 — 관리자가 따로 판정한다
   if (resultOrder.status === 'cancelled') return 'SELLMATE_WAYBILL_ORDER_CANCELLED';
   if (resultOrder.hasActiveWmsWaybill) return 'SELLMATE_WAYBILL_ORDER_HAS_WMS_WAYBILL';
-  return null;
+  return takenOnResultOrder();
 }
 
 export function normalizeTrackingNo(trackingNo: string): string {

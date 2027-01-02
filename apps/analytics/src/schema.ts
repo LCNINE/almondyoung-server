@@ -12,7 +12,9 @@ import {
   index,
   uniqueIndex,
   primaryKey,
+  pgView,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { v7 as uuidv7 } from 'uuid';
 
 export const factOrderEvents = pgTable(
@@ -454,6 +456,113 @@ export const externalRevenueHistory = pgTable('external_revenue_history', {
   after: jsonb('after').notNull(),
 });
 
+/**
+ * 고객 장부 — 바깥(옛 주문 관리 도구)에서 받아 실은 과거 주문 줄. 전화번호·이름은 싣지 않는다.
+ * `customer_code` 는 로컬에서 번호에 비밀 키를 섞어 만든 값이라 서버에서는 누구인지 되돌릴 수 없다.
+ * 원본 줄 번호가 PK 라 같은 파일을 다시 실어도 줄이 늘지 않는다.
+ */
+export const ledgerImportLines = pgTable(
+  'ledger_import_lines',
+  {
+    sourceLineNo: varchar('source_line_no', { length: 64 }).primaryKey(),
+    customerCode: varchar('customer_code', { length: 16 }).notNull(),
+    orderNo: varchar('order_no', { length: 255 }).notNull(),
+    channel: varchar('channel', { length: 20 }).notNull(),
+    orderedOn: date('ordered_on').notNull(),
+    productName: text('product_name').notNull(),
+    qty: integer('qty').notNull(),
+    amount: bigint('amount', { mode: 'number' }).notNull(),
+    /** 그 주문 줄 금액의 합. 실을 때 계산해 둔다 — 조회 때 창 함수로 계산하면 수십만 줄에서 몇 초가 든다. */
+    orderAmount: bigint('order_amount', { mode: 'number' }).notNull().default(0),
+    /** 그 주문에서 그 상품 이름의 첫 줄(금액이 가장 큰 줄). 주문 단위 값을 두 번 세지 않게 한다. 실을 때 계산해 둔다. */
+    firstInOrderProduct: boolean('first_in_order_product').notNull().default(false),
+    createdAt: timestamp('created_at').defaultNow(),
+  },
+  (table) => [index('idx_ledger_import_lines_customer').on(table.customerCode, table.orderedOn)],
+);
+
+/**
+ * 회원 → 고객 코드. 짝이 있으면 과거 주문과 자사몰 주문이 한 고객으로 합쳐진다.
+ * 한 번호를 여러 계정이 쓰면 그 계정들이 같은 코드를 가리킨다 — 그래서 키는 회원이다.
+ */
+export const ledgerCustomerLinks = pgTable(
+  'ledger_customer_links',
+  {
+    // unique 는 기본 키와 겹치지만 지우는 것은 contract 라 이번 마이그에 섞지 않는다.
+    userId: varchar('user_id', { length: 255 }).primaryKey().unique(),
+    customerCode: varchar('customer_code', { length: 16 }).notNull(),
+    createdAt: timestamp('created_at').defaultNow(),
+  },
+  (table) => [index('idx_ledger_customer_links_code').on(table.customerCode)],
+);
+
+/** 대응표에서 지운 고객 코드. 이름·번호는 없다 — 코드와 지운 때만 남긴다. */
+export const ledgerForgottenCodes = pgTable('ledger_forgotten_codes', {
+  customerCode: varchar('customer_code', { length: 16 }).primaryKey(),
+  forgottenAt: timestamp('forgotten_at').notNull().defaultNow(),
+});
+
+/**
+ * 고객 장부의 주문 줄 — 과거 줄과 자사몰 주문 사실을 한 모양으로 읽는다. 질의 도구는 이 뷰만 읽는다.
+ * 금액은 줄 금액(상품 값)이다. 자사몰은 전체 취소된 주문의 줄만 빠진다 — 부분 환불은 줄에 나눌 근거가 없다.
+ * 자사몰 날짜는 한국 날짜다(저장값은 UTC 벽시계). 자사몰 갈래는 자사몰 채널의 주문 사실만 읽는다 — 마켓 주문은 실은 줄로만 들어온다.
+ * 이 뷰는 `fact_customer_orders`·`fact_order_items` 의 칼럼에 기대므로, 그 칼럼의 타입 변경·삭제 마이그는 뷰를 먼저 내려야 한다.
+ */
+export const ledgerLinesView = pgView('ledger_lines_v', {
+  customerKey: text('customer_key').notNull(),
+  orderKey: text('order_key').notNull(),
+  productName: text('product_name').notNull(),
+  channel: text('channel').notNull(),
+  orderedOn: date('ordered_on').notNull(),
+  qty: integer('qty').notNull(),
+  amount: bigint('amount', { mode: 'number' }).notNull(),
+  orderAmount: bigint('order_amount', { mode: 'number' }).notNull(),
+  firstInOrderProduct: boolean('first_in_order_product').notNull(),
+}).as(sql`
+  select l.customer_code::text as customer_key, l.channel || ':' || l.order_no as order_key,
+         l.product_name, l.channel::text as channel, l.ordered_on, l.qty, l.amount,
+         l.order_amount, l.first_in_order_product
+  from ledger_import_lines l
+  union all
+  select x.customer_key, x.order_key, x.product_name, x.channel, x.ordered_on, x.qty, x.amount,
+         (sum(x.amount) over (partition by x.order_key))::bigint,
+         row_number() over (partition by x.order_key, x.product_name order by x.amount desc, x.item_id) = 1
+  from (
+    select coalesce(k.customer_code, 'u:' || o.customer_id)::text as customer_key, 'mall:' || o.external_order_id as order_key,
+           coalesce(i.product_name, '') as product_name, 'mall' as channel,
+           ((o.ordered_at at time zone 'UTC') at time zone 'Asia/Seoul')::date as ordered_on,
+           i.quantity as qty, coalesce(i.total_price::bigint, i.unit_price::bigint * i.quantity, 0) as amount, i.id as item_id
+    from fact_customer_orders o
+    join fact_order_items i on i.sales_channel = o.sales_channel and i.order_key = o.external_order_id
+    left join ledger_customer_links k on k.user_id = o.customer_id
+    where o.sales_channel = 'medusa' and o.cancelled_at is null and o.customer_id is not null
+  ) x
+`);
+
+/**
+ * 고객 장부 질문 기록 — AI 에게 물은 시도 하나가 한 줄이다. 고객 이름·번호는 없다. `user_id` 는 물은 관리자.
+ * `status` 는 `ok` · `invalid` · `cannot`.
+ * `spec` 은 모델이 낸 명세(`ok`·`invalid`), 못 읽었으면 null. `detail` 은 `invalid` 의 오류 문구나 `cannot` 의 이유.
+ * `retry_of` 는 다시 물은 것이면 앞 시도의 id 다(FK 없음).
+ */
+export const ledgerQueries = pgTable(
+  'ledger_queries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    /** 질문 글. 500자까지는 경로가 지킨다. */
+    question: text('question').notNull(),
+    status: varchar('status', { length: 10 }).notNull(),
+    spec: jsonb('spec'),
+    detail: text('detail'),
+    /** 답한 모델 id. */
+    model: varchar('model', { length: 64 }),
+    retryOf: uuid('retry_of'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('idx_ledger_queries_user_created').on(table.userId, table.createdAt)],
+);
+
 export const analyticsSchema = {
   externalRevenueHistory,
   externalRevenueMonthly,
@@ -475,6 +584,10 @@ export const analyticsSchema = {
   settingOperatingCosts,
   settingRevenueGoals,
   settingRevenueGoalMonths,
+  ledgerImportLines,
+  ledgerCustomerLinks,
+  ledgerForgottenCodes,
+  ledgerQueries,
 } as const;
 
 export type AnalyticsSchema = typeof analyticsSchema;

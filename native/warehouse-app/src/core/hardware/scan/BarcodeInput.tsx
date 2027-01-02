@@ -27,7 +27,8 @@ export function BarcodeInput({
         if (disabled || !code.trim()) return;
         const value = code.trim();
         // 명령 바코드는 일반 구독자(onSubmit)가 아니라 셸로 간다 — 입력칸에 포커스가 있어도 같다(스펙 §5.3)
-        if (isCommandCode(value)) emit({ code: value, source: 'hid', at: Date.now() });
+        if (isCommandCode(value))
+          emit({ code: value, source: 'hid', at: Date.now() });
         else onSubmit(value);
         setCode('');
       }}

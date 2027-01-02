@@ -1,0 +1,264 @@
+@layer components {
+  .ret-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .ret-bar .ship-btn {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .ret-key {
+    margin-left: 8px;
+    font-size: 12px;
+    font-weight: 400;
+    opacity: 0.8;
+  }
+
+  .ret-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    width: 100%;
+    max-width: 680px;
+    min-height: 0;
+    margin: 22px auto 0;
+  }
+
+  .ret-col > * {
+    flex: none;
+  }
+
+  .ret-col h1 {
+    margin: 0;
+    font-size: 30px;
+    font-weight: 700;
+  }
+
+  .ret-sub {
+    font-weight: 400;
+    color: #6e6e73;
+  }
+
+  .ret-alert {
+    margin: 0;
+    padding-left: 4px;
+    font-weight: 600;
+    color: #d70015;
+  }
+
+  .ret-scan {
+    width: 100%;
+    height: 68px;
+    padding: 0 22px;
+    border: 0;
+    border-radius: 16px;
+    outline: 0;
+    background: #fff;
+    box-shadow: 0 0 0 2px #0a6cff;
+    font-size: 24px;
+    font-weight: 600;
+  }
+
+  .ret-scan::placeholder {
+    color: #6e6e73;
+  }
+
+  .ret-col > .ret-card {
+    flex: 0 1 auto;
+    min-height: 80px;
+    overflow-y: auto;
+    border-radius: 16px;
+  }
+
+  .ret-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    width: 100%;
+    min-height: 80px;
+    padding: 14px 22px;
+    border: 0;
+    background: #fff;
+    font-size: 16px;
+    text-align: left;
+  }
+
+  .ret-row:not(:last-child) {
+    border-bottom: 0.5px solid rgb(0 0 0 / 0.1);
+  }
+
+  button.ret-row:hover {
+    background: #f2f2f4;
+  }
+
+  .ret-name {
+    display: block;
+    font-size: 19px;
+    font-weight: 600;
+    word-break: keep-all;
+  }
+
+  .ret-count {
+    font-size: 32px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .ret-count .ret-sub {
+    font-size: 20px;
+  }
+
+  .ret-empty {
+    padding: 60px 20px;
+    font-size: 18px;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .ret-go,
+  .ret-soft {
+    min-height: 60px;
+    padding: 8px 20px;
+    border: 0;
+    border-radius: 14px;
+    font-size: 18px;
+    font-weight: 600;
+  }
+
+  .ret-go {
+    background: #0a6cff;
+    color: #fff;
+  }
+
+  .ret-go:hover:not(:disabled) {
+    background: #0860e6;
+  }
+
+  .ret-go:disabled {
+    opacity: 0.5;
+  }
+
+  .ret-soft {
+    background: #f2f2f4;
+  }
+
+  .ret-soft:hover {
+    background: #e8e8ec;
+  }
+
+  .ret-more {
+    display: inline-flex;
+    align-items: center;
+    align-self: center;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    background: transparent;
+    font-size: 15px;
+    color: #6e6e73;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  .ret-links {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .ret-dim {
+    position: fixed;
+    z-index: 20;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgb(0 0 0 / 0.28);
+  }
+
+  .ret-modal {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    width: 420px;
+    max-width: 100%;
+    max-height: 100%;
+    padding: 28px 24px 24px;
+    overflow-y: auto;
+    border-radius: 20px;
+    outline: 0;
+    background: #fff;
+    box-shadow: 0 20px 60px rgb(0 0 0 / 0.24);
+  }
+
+  .ret-modal h2 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.35;
+    word-break: keep-all;
+  }
+
+  .ret-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .ret-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .ret-pair {
+    display: flex;
+    gap: 8px;
+  }
+
+  .ret-pair > * {
+    flex: 1;
+  }
+
+  .ret-mark {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .ret-stepper {
+    display: flex;
+    align-items: center;
+    border-radius: 12px;
+    background: #f2f2f4;
+  }
+
+  .ret-stepper button {
+    width: 48px;
+    height: 48px;
+    border: 0;
+    background: transparent;
+    font-size: 24px;
+  }
+
+  .ret-stepper button:disabled {
+    color: #a1a1a6;
+  }
+
+  .ret-stepper b {
+    min-width: 26px;
+    font-size: 20px;
+    text-align: center;
+  }
+
+  .ret-page button:focus-visible {
+    outline: 3px solid rgb(0 122 255 / 0.45);
+    outline-offset: 1px;
+  }
+}

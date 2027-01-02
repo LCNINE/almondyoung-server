@@ -9,8 +9,10 @@ import { type OrderShipmentPhase, orderFulfillmentPhaseSql } from './order-fulfi
 export type OrderFulfillmentPhase = {
   adminPhase: OrderShipmentPhase;
   storePhase: StoreFulfillmentStatus;
-  /** 나간 것이 하나라도 있는가 — SO 셀메이트 출고, 창고 출고·직배 넘김, 인쇄 출고. 셀프취소 차단이 읽는다. */
+  /** 실제 나간 것이 하나라도 있는가 — SO 셀메이트 출고, 창고·입점사 발송, 인쇄 출고. */
   anyShipped: boolean;
+  /** 공급처에 넘겼지만 아직 발송하지 않은 몫이 있는가. */
+  hasForwarded: boolean;
 };
 
 type PhaseRow = {
@@ -18,6 +20,7 @@ type PhaseRow = {
   admin_phase: OrderShipmentPhase;
   store_phase: StoreFulfillmentStatus;
   any_shipped: boolean;
+  has_forwarded: boolean;
 };
 
 /**
@@ -40,7 +43,12 @@ export async function readOrderFulfillmentPhases(
   return new Map(
     rows.map((row) => [
       row.sales_order_id,
-      { adminPhase: row.admin_phase, storePhase: row.store_phase, anyShipped: row.any_shipped },
+      {
+        adminPhase: row.admin_phase,
+        storePhase: row.store_phase,
+        anyShipped: row.any_shipped,
+        hasForwarded: row.has_forwarded,
+      },
     ]),
   );
 }

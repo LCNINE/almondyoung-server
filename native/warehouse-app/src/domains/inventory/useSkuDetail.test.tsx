@@ -6,7 +6,11 @@ import { SessionProvider } from '../../app/session-context';
 import { ApiClientProvider } from '../../core/data/ApiClientProvider';
 import type { ApiClient } from '../../core/data/httpClient';
 import type { Session } from '../../core/auth/session';
-import { useSkuDetail, useSkuStockSummary, useSkuWarehouseStock } from './useSkuDetail';
+import {
+  useSkuDetail,
+  useSkuStockSummary,
+  useSkuWarehouseStock,
+} from './useSkuDetail';
 
 const session = {
   bootstrap: async () => {},
@@ -30,13 +34,18 @@ function wrapperFor(client: ApiClient) {
 
 function stubClient() {
   const request = vi.fn(async (_opts: { path: string }) => ({}));
-  return { request, client: { request: request as unknown as ApiClient['request'] } };
+  return {
+    request,
+    client: { request: request as unknown as ApiClient['request'] },
+  };
 }
 
 describe('inventory detail hooks', () => {
   it('useSkuDetail 은 SKU 상세 경로를 부른다', async () => {
     const { request, client } = stubClient();
-    const { result } = renderHook(() => useSkuDetail('sku-1'), { wrapper: wrapperFor(client) });
+    const { result } = renderHook(() => useSkuDetail('sku-1'), {
+      wrapper: wrapperFor(client),
+    });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(request.mock.calls[0][0].path).toBe('/inventory/skus/sku-1');
   });
@@ -47,7 +56,9 @@ describe('inventory detail hooks', () => {
       wrapper: wrapperFor(client),
     });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(request.mock.calls[0][0].path).toBe('/inventory/skus/sku-1/stock-summary');
+    expect(request.mock.calls[0][0].path).toBe(
+      '/inventory/skus/sku-1/stock-summary'
+    );
   });
 
   it('useSkuWarehouseStock 은 sku×창고 경로를 부른다', async () => {
@@ -56,7 +67,9 @@ describe('inventory detail hooks', () => {
       wrapper: wrapperFor(client),
     });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(request.mock.calls[0][0].path).toBe('/inventory/stocks/sku/sku-1/warehouse/w-1');
+    expect(request.mock.calls[0][0].path).toBe(
+      '/inventory/stocks/sku/sku-1/warehouse/w-1'
+    );
   });
 
   it('useSkuWarehouseStock 은 창고가 없으면 호출하지 않는다', () => {

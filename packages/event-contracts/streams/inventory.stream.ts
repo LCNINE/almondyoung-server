@@ -287,6 +287,8 @@ export interface ProductSellableQuantityChangedPayload {
   inboundApproximate?: boolean;
   /** 표시 전용 단종 예정. 필드 생략은 이전 생산자 호환이라 기존 표시를 건드리지 않는다. */
   discontinuing?: boolean;
+  /** 직배송·무한 SKU 로만 이뤄진 옵션. 필드 생략은 이전 생산자 호환이라 기존 표시를 건드리지 않는다. */
+  unlimitedStock?: boolean;
   preStockSellable?: boolean;
   calculatedAt: string;
 }
@@ -489,6 +491,7 @@ const ProductSellableQuantityChangedSchema = z.object({
   inboundDate: z.string().nullable().optional(),
   inboundApproximate: z.boolean().optional(),
   discontinuing: z.boolean().optional(),
+  unlimitedStock: z.boolean().optional(),
   preStockSellable: z.boolean().optional(),
   calculatedAt: z.string().datetime(),
 });

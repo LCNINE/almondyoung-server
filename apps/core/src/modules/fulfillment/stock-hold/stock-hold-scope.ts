@@ -37,14 +37,23 @@ export function stockHoldBlockOf(
   return null;
 }
 
-/** 선택한 상자에 닿은 출고주문 전체와 그 주문의 활성 상자를 모은다. */
-export async function loadStockHoldScope(trx: DbTx, shipmentId: string): Promise<StockHoldScope> {
-  const [shipment] = await trx
-    .select({ id: wmsTables.shipments.id })
-    .from(wmsTables.shipments)
-    .where(eq(wmsTables.shipments.id, shipmentId))
-    .limit(1);
-  if (!shipment) throw new NotFoundError(`Shipment not found: ${shipmentId}`);
+/**
+ * 선택한 상자에 닿은 출고주문 전체와 그 주문의 활성 상자를 모은다.
+ * knownShipmentExists 는 같은 읽기 트랜잭션에서 상자 존재를 이미 확인한 호출자만 쓴다. 명령은 항상 재검사한다.
+ */
+export async function loadStockHoldScope(
+  trx: DbTx,
+  shipmentId: string,
+  options: { knownShipmentExists?: boolean } = {},
+): Promise<StockHoldScope> {
+  if (!options.knownShipmentExists) {
+    const [shipment] = await trx
+      .select({ id: wmsTables.shipments.id })
+      .from(wmsTables.shipments)
+      .where(eq(wmsTables.shipments.id, shipmentId))
+      .limit(1);
+    if (!shipment) throw new NotFoundError(`Shipment not found: ${shipmentId}`);
+  }
 
   const item = wmsTables.fulfillmentOrderItems;
   const own = await trx
@@ -99,7 +108,17 @@ export async function loadStockHoldScope(trx: DbTx, shipmentId: string): Promise
 
 export function assertStockHoldScope(scope: StockHoldScope): void {
   if (scope.blocked) {
-    throw new ConflictException({ code: 'STOCK_HOLD_BLOCKED', reason: scope.blocked });
+    const messages: Record<StockHoldBlock, string> = {
+      NO_ORDER: '처리할 출고주문이 없습니다.',
+      SUPPLIER_BOX: '공급처 상자는 처리할 수 없어요.',
+      SELLMATE_BOX: '셀메이트가 출고하는 상자는 처리할 수 없어요.',
+      IN_PROGRESS: '이미 출고 준비가 진행 중인 상자가 있어요.',
+    };
+    throw new ConflictException({
+      code: 'STOCK_HOLD_BLOCKED',
+      reason: scope.blocked,
+      message: messages[scope.blocked],
+    });
   }
 }
 

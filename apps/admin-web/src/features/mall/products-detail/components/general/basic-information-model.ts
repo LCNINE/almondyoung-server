@@ -35,6 +35,7 @@ export type ProductInfoValues = {
   dimensions?: string;
   origin?: string;
   capacity?: string;
+  composition?: string;
   expirationDate?: string;
   manufacturer?: string;
   material?: string;
@@ -56,6 +57,7 @@ export const PRODUCT_INFO_FIELDS: Array<{
   },
   { key: 'origin', label: '원산지', placeholder: '예: 대한민국' },
   { key: 'capacity', label: '용량', placeholder: '예: 50ml' },
+  { key: 'composition', label: '구성', placeholder: '예: 1EA' },
   {
     key: 'expirationDate',
     label: '유효일자',
@@ -66,7 +68,7 @@ export const PRODUCT_INFO_FIELDS: Array<{
   {
     key: 'usage',
     label: '사용방법',
-    placeholder: '사용 순서·주의사항',
+    placeholder: '예: ① 깨끗이 씻은 손톱에 얇게 발라요',
     multiline: true,
   },
 ];
@@ -178,6 +180,28 @@ export function parseMoney(value: string): number | null {
 
 export function parseSeoKeywords(value: string): string[] {
   return uniqueNonEmpty(value.split(/[,\n]/));
+}
+
+export function listNewSeoKeywords(text: string, words: string[]): string[] {
+  const seen = new Set(
+    parseSeoKeywords(text).map((word) => word.toLowerCase())
+  );
+
+  return uniqueNonEmpty(words).filter((word) => {
+    const key = word.toLowerCase();
+    const isNew = !seen.has(key);
+    seen.add(key);
+
+    return isNew;
+  });
+}
+
+export function addSeoKeywords(text: string, words: string[]): string {
+  const added = listNewSeoKeywords(text, words);
+
+  return added.length > 0
+    ? [...parseSeoKeywords(text), ...added].join(', ')
+    : text;
 }
 
 export function formatSelectedCategories(

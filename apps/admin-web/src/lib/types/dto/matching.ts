@@ -50,6 +50,7 @@ export interface SkuMappingDto {
 /** core 의 CreateSkuDto 중 매칭 화면이 채우는 부분집합 */
 export interface CreateSkuInputDto {
   name: string;
+  stockType?: 'physical' | 'infinite' | 'drop_shipped' | 'consignment';
   holderId?: string;
   supplierIds?: string[];
   deliveryProfileId?: string;
@@ -84,7 +85,7 @@ export interface ResolveMatchingDto {
   ignore?: boolean;
   resolveAsVoid?: boolean;
   strategy?: MatchingStrategy;
-  stockPolicy: StockPolicyDto;
+  stockPolicy?: StockPolicyDto;
   isGift: boolean;
 }
 
@@ -340,12 +341,21 @@ export interface VariantMatchingBatchItemDto {
   variantId: string;
   exists: boolean;
   matching: VariantMatchingDto | null;
+  hasPolicy?: boolean;
   stockPolicy: StockPolicyDto;
   projection: ProductSellableQuantityProjectionDto | null;
 }
 
+export interface CreatedStockDto {
+  variantId: string;
+  skuId: string;
+  skuName: string;
+  skuCode: string;
+}
+
 export interface VariantMatchingBatchResponseDto {
   data: VariantMatchingBatchItemDto[];
+  createdStocks?: CreatedStockDto[];
 }
 
 export type UpdateVariantStockPolicyDto = Partial<StockPolicyDto>;
@@ -355,6 +365,38 @@ export interface UpsertMatchingDto {
   masterId?: string | null;
   links?: MatchingLinkInputDto[];
   policy?: Partial<StockPolicyDto>;
+}
+
+export interface BulkUpsertMatchingItemDto {
+  variantId: string;
+  links: MatchingLinkInputDto[];
+  policy: Partial<StockPolicyDto>;
+  masterId?: string | null;
+  expectedLinks?: HeldStockLinkDto[];
+  expectedPolicy?: Partial<StockPolicyDto>;
+  expectNotLive?: boolean;
+}
+
+export interface HeldStockLinkDto {
+  skuId: string;
+  quantity: number;
+}
+
+export interface HeldStockChangeDto {
+  variantId: string;
+  links?: HeldStockLinkDto[];
+  policy?: Partial<StockPolicyDto>;
+  expected: { links?: HeldStockLinkDto[]; policy?: Partial<StockPolicyDto> };
+}
+
+export interface NewStockItemDto {
+  variantId: string;
+  newSku: CreateSkuInputDto & { id: string };
+}
+
+export interface BulkUpsertMatchingDto {
+  items: BulkUpsertMatchingItemDto[];
+  newStocks?: NewStockItemDto[];
 }
 
 /** GET /matchings/masters/batch-stats 응답 단건 */

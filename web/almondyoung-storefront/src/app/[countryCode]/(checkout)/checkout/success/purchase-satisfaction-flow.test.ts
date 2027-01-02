@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest"
-import { createSatisfactionFlow } from "./purchase-satisfaction-flow"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { REASON_SAVE_DELAY_MS, createSatisfactionFlow } from "./purchase-satisfaction-flow"
 
 const saved = (rating: number) => ({ rating, reasons: [], memo: null })
 
@@ -42,7 +42,7 @@ describe("구매 만족도 흐름", () => {
     const p = flow.selectRating(2)
     expect(flow.getState().saving).toBe(true)
     await flow.selectRating(4)
-    expect(save).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1))
     release()
     await p
     expect(flow.getState().saving).toBe(false)
@@ -135,5 +135,117 @@ describe("구매 만족도 흐름", () => {
     expect(flow.getState().memo).toBe("")
     await p
     expect(track).toHaveBeenLastCalledWith("purchase_satisfaction_detail", { reasons_count: 1 })
+  })
+
+  describe("칩 바로 저장", () => {
+    beforeEach(() => vi.useFakeTimers())
+    afterEach(() => vi.useRealTimers())
+
+    it("칩을 연달아 누르면 마지막 누름 뒤 한 번만 저장한다", async () => {
+      const { flow, save } = setup()
+      await flow.selectRating(2)
+      save.mockClear()
+      flow.toggleReason("PAYMENT_ERROR")
+      await vi.advanceTimersByTimeAsync(REASON_SAVE_DELAY_MS - 1)
+      flow.toggleReason("OTHER")
+      await vi.advanceTimersByTimeAsync(REASON_SAVE_DELAY_MS - 1)
+      expect(save).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(save).toHaveBeenCalledTimes(1)
+      expect(save).toHaveBeenCalledWith("order_1", { rating: 2, reasons: ["PAYMENT_ERROR", "OTHER"] })
+    })
+
+    it("다음에 → 기다리던 칩을 바로 저장한다", async () => {
+      const { flow, save } = setup()
+      await flow.selectRating(1)
+      save.mockClear()
+      flow.toggleReason("OTHER")
+      flow.skip()
+      await vi.advanceTimersByTimeAsync(REASON_SAVE_DELAY_MS)
+      expect(save).toHaveBeenCalledTimes(1)
+      expect(save).toHaveBeenCalledWith("order_1", { rating: 1, reasons: ["OTHER"] })
+    })
+
+    it("보내기 → 기다리던 칩 저장은 취소하고 한 번만 보낸다", async () => {
+      const { flow, save } = setup()
+      await flow.selectRating(2)
+      save.mockClear()
+      flow.toggleReason("OTHER")
+      await flow.submitDetail()
+      await vi.advanceTimersByTimeAsync(REASON_SAVE_DELAY_MS)
+      expect(save).toHaveBeenCalledTimes(1)
+    })
+
+    it("별점 바꾸기 → 기다리던 칩 저장을 버린다", async () => {
+      const { flow, save } = setup()
+      await flow.selectRating(2)
+      save.mockClear()
+      flow.toggleReason("OTHER")
+      flow.changeRating()
+      await vi.advanceTimersByTimeAsync(REASON_SAVE_DELAY_MS)
+      expect(save).not.toHaveBeenCalled()
+    })
+
+    it("칩 저장이 끝나기 전 보내기를 누르면 칩 저장 뒤에 보낸다", async () => {
+      const order: string[] = []
+      let release!: () => void
+      const save = vi.fn((_id: string, i: { rating: number; reasons?: string[] }) => {
+        order.push(`start:${i.reasons?.join(",") ?? "-"}`)
+        if (i.reasons?.length === 1) {
+          return new Promise<ReturnType<typeof saved>>((r) => {
+            release = () => r(saved(i.rating))
+          })
+        }
+
+        return Promise.resolve(saved(i.rating))
+      })
+      const flow = createSatisfactionFlow({ orderId: "o", initial: null, save, track: vi.fn() })
+      await flow.selectRating(2)
+      flow.toggleReason("OTHER")
+      await vi.advanceTimersByTimeAsync(REASON_SAVE_DELAY_MS)
+      flow.toggleReason("PAYMENT_ERROR")
+      const p = flow.submitDetail()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(order).toEqual(["start:-", "start:OTHER"])
+      release()
+      await p
+      expect(order).toEqual(["start:-", "start:OTHER", "start:OTHER,PAYMENT_ERROR"])
+    })
+
+    it("별을 바로 다시 누르면 기다리던 칩 저장을 버린다", async () => {
+      const { flow, save } = setup()
+      await flow.selectRating(2)
+      flow.toggleReason("OTHER")
+      save.mockClear()
+      await flow.selectRating(4)
+      await vi.advanceTimersByTimeAsync(REASON_SAVE_DELAY_MS)
+      expect(save).toHaveBeenCalledTimes(1)
+      expect(save).toHaveBeenCalledWith("order_1", { rating: 4 })
+    })
+
+    it("칩 저장이 실패하면 다음에 누를 때 다시 보낸다", async () => {
+      const { flow, save } = setup()
+      await flow.selectRating(1)
+      save.mockClear()
+      save.mockRejectedValueOnce(new Error("x"))
+      flow.toggleReason("OTHER")
+      await vi.advanceTimersByTimeAsync(REASON_SAVE_DELAY_MS)
+      expect(save).toHaveBeenCalledTimes(1)
+      flow.skip()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(save).toHaveBeenCalledTimes(2)
+      expect(save).toHaveBeenLastCalledWith("order_1", { rating: 1, reasons: ["OTHER"] })
+    })
+
+    it("칩 저장이 성공했으면 다음에 눌러도 다시 보내지 않는다", async () => {
+      const { flow, save } = setup()
+      await flow.selectRating(1)
+      flow.toggleReason("OTHER")
+      await vi.advanceTimersByTimeAsync(REASON_SAVE_DELAY_MS)
+      save.mockClear()
+      flow.skip()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(save).not.toHaveBeenCalled()
+    })
   })
 })

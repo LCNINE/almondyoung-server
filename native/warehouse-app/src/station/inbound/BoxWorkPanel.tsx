@@ -42,7 +42,11 @@ export function BoxWorkPanel({
   }
   const content: BigPanelContent | null = loading
     ? loading.error
-      ? { kind: 'alert', message: '저장된 작업을 읽지 못했어요', detail: errorMessage(loading.error) }
+      ? {
+          kind: 'alert',
+          message: '저장된 작업을 읽지 못했어요',
+          detail: errorMessage(loading.error),
+        }
       : { kind: 'notice', title: '저장된 작업을 확인하고 있어요' }
     : busy
       ? { kind: 'notice', title: '확정하고 있어요' }

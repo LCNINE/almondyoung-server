@@ -10,6 +10,7 @@ export class WarehouseMapper {
       type: warehouse.type,
       // ?? 나 || 로 정규화하지 않는다 — false 가 falsy 라 비판매 창고가 판매 창고로 뒤집힌다.
       isSellable: warehouse.isSellable,
+      acceptsReturns: warehouse.acceptsReturns,
       supportedPickingStrategies: warehouse.supportedPickingStrategies ?? [],
       createdAt: warehouse.createdAt.toISOString(),
       updatedAt: warehouse.updatedAt.toISOString(),

@@ -21,6 +21,7 @@ import { QnaModule } from './qna/qna.module';
 import { PurchaseSatisfactionModule } from './purchase-satisfaction/purchase-satisfaction.module';
 import { ShopListingsModule } from './shop-listings/shop-listings.module';
 import { AlmondTemplateModule } from './almond-template/almond-template.module';
+import { PrivacyIncidentReportsModule } from './privacy-incident-reports/privacy-incident-reports.module';
 import { ugcServiceSchema } from './db/schema';
 import { TenancyModule } from '@app/tenancy';
 
@@ -48,6 +49,7 @@ import { TenancyModule } from '@app/tenancy';
     ShopListingsModule,
     PurchaseSatisfactionModule,
     AlmondTemplateModule,
+    PrivacyIncidentReportsModule,
   ],
   controllers: [UgcServiceController],
   providers: [

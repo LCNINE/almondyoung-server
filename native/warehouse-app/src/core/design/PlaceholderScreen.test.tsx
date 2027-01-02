@@ -20,7 +20,9 @@ function renderInRouter(node: React.ReactNode) {
 
 describe('PlaceholderScreen', () => {
   it('shows the title, note and a home link', async () => {
-    renderInRouter(<PlaceholderScreen title="실사" note="Phase 1에서 구현됩니다." />);
+    renderInRouter(
+      <PlaceholderScreen title="실사" note="Phase 1에서 구현됩니다." />
+    );
     expect(
       await screen.findByRole('heading', { name: '실사' })
     ).toBeInTheDocument();
@@ -30,7 +32,9 @@ describe('PlaceholderScreen', () => {
 
   it('스테이션 셸 안에서는 홈 링크를 그리지 않는다', async () => {
     renderInRouter(
-      <ShellChromeContext.Provider value={{ hidesHomeBack: true }}>
+      <ShellChromeContext.Provider
+        value={{ hidesHomeBack: true, mobile: false }}
+      >
         <PlaceholderScreen title="실사" />
       </ShellChromeContext.Provider>
     );

@@ -10,6 +10,8 @@ export interface InteriorTourDto {
   contactName: string | null
   contactPhone: string | null
   areaBand: InteriorTourAreaBand | null
+  // 온라인 견적 신청을 받는 매장인지. core 가 먼저 배포되기 전에는 없다
+  acceptsQuotes?: boolean
 }
 
 export const INTERIOR_TOUR_AREA_BANDS = [

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { ReactNode } from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -230,11 +230,15 @@ describe('AdjustStockScreen', () => {
     renderScreen(makeClient(calls), 'l-1');
 
     await userEvent.click(await screen.findByRole('button', { name: '0' }));
-    expect(screen.getByTestId('adjust-change')).toHaveTextContent('12 → 0 (-12)');
+    expect(screen.getByTestId('adjust-change')).toHaveTextContent(
+      '12 → 0 (-12)'
+    );
 
     await userEvent.click(screen.getByRole('button', { name: '분실' }));
     await userEvent.click(screen.getByRole('button', { name: '조정하기' }));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('12 → 0개로 맞춥니다');
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      '12 → 0개로 맞춥니다'
+    );
     await userEvent.click(screen.getByRole('button', { name: '조정' }));
 
     const adjust = calls.find((c) => c.path === '/inventory/stocks/adjust');
@@ -577,6 +581,41 @@ describe('AdjustStockScreen', () => {
     expect(calls[1].idempotencyKey).not.toEqual(firstKey);
   });
 
+  it('거절된 뒤 같은 값으로 다시 누르면 새 멱등키를 쓴다', async () => {
+    const keys: Array<string | undefined> = [];
+    const base = makeClient([]);
+    const client: ApiClient = {
+      request: (opts) => {
+        if (opts.path === '/inventory/stocks/adjust') {
+          keys.push(opts.idempotencyKey);
+
+          if (keys.length === 1)
+            return Promise.reject(new ApiError('거절', 400, 'BAD_REQUEST'));
+        }
+
+        return base.request(opts);
+      },
+    };
+    const submit = async () => {
+      await userEvent.click(screen.getByRole('button', { name: '조정하기' }));
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: '조정' }));
+    };
+
+    renderScreen(client, 'l-1');
+
+    await userEvent.click(await screen.findByRole('button', { name: '1' }));
+    await userEvent.click(screen.getByRole('button', { name: '0' }));
+    await userEvent.click(screen.getByRole('button', { name: '파손' }));
+    await submit();
+    await screen.findByRole('alert');
+    await submit();
+
+    await waitFor(() => expect(keys).toHaveLength(2));
+    expect(keys[1]).toEqual(expect.any(String));
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
   it('실패 후 같은 값으로 재시도하면 같은 멱등키를 재사용한다', async () => {
     const calls: Array<{
       path: string;
@@ -641,64 +680,36 @@ describe('AdjustStockScreen 제조 모드', () => {
   });
 
   it('재고를 아직 못 불러왔으면 등록하지 못한다', async () => {
-    const { '/inventory/stocks/sku/sku-1/warehouse/w-1': _stock, ...withoutStock } = TABLE;
+    const {
+      '/inventory/stocks/sku/sku-1/warehouse/w-1': _stock,
+      ...withoutStock
+    } = TABLE;
     renderScreen(makeClient([], withoutStock), 'l-1', 'manufacture');
 
     await userEvent.click(await screen.findByRole('button', { name: '4' }));
 
-    expect(screen.getByRole('button', { name: '제조 완료 등록' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
+    ).toBeDisabled();
   });
 
-  it.each([false, true])('유일한 ON_HAND 위치를 자동 선택하고 제출 당시 수량으로 결과를 보여준다 (스테이션 %s)', async (isStation) => {
-    station.on = isStation;
+  it.each([false, true])(
+    '유일한 ON_HAND 위치를 자동 선택하고 제출 당시 수량으로 결과를 보여준다 (스테이션 %s)',
+    async (isStation) => {
+      station.on = isStation;
 
-    const calls: Array<{
-      path: string;
-      body?: unknown;
-      idempotencyKey?: string;
-    }> = [];
-    const stockPath = '/inventory/stocks/sku/sku-1/warehouse/w-1';
-    const responses = {
-      ...TABLE,
-      [stockPath]: {
-        summary: {
-          currentQuantity: 12,
-          availableQuantity: 12,
-          reservedQuantity: 0,
-        },
-        details: [
-          {
-            locationId: 'l-1',
-            locationCode: '입고기본존',
-            stockState: 'ON_HAND',
-            quantity: 5,
-          },
-          {
-            locationId: 'l-1',
-            locationCode: '입고기본존',
-            stockState: 'ON_HAND',
-            quantity: 7,
-          },
-          {
-            locationId: 'l-2',
-            locationCode: 'B-01',
-            stockState: 'RESERVED',
-            quantity: 3,
-          },
-        ],
-      },
-    };
-    const client = makeClient(calls, responses);
-    const baseRequest = client.request;
-
-    client.request = async <T,>(opts: Parameters<ApiClient['request']>[0]) => {
-      const response = await baseRequest<T>(opts);
-
-      if (opts.path === '/inventory/stocks/adjust') {
-        responses[stockPath] = {
+      const calls: Array<{
+        path: string;
+        body?: unknown;
+        idempotencyKey?: string;
+      }> = [];
+      const stockPath = '/inventory/stocks/sku/sku-1/warehouse/w-1';
+      const responses = {
+        ...TABLE,
+        [stockPath]: {
           summary: {
-            currentQuantity: 100,
-            availableQuantity: 100,
+            currentQuantity: 12,
+            availableQuantity: 12,
             reservedQuantity: 0,
           },
           details: [
@@ -706,89 +717,129 @@ describe('AdjustStockScreen 제조 모드', () => {
               locationId: 'l-1',
               locationCode: '입고기본존',
               stockState: 'ON_HAND',
-              quantity: 100,
+              quantity: 5,
+            },
+            {
+              locationId: 'l-1',
+              locationCode: '입고기본존',
+              stockState: 'ON_HAND',
+              quantity: 7,
+            },
+            {
+              locationId: 'l-2',
+              locationCode: 'B-01',
+              stockState: 'RESERVED',
+              quantity: 3,
             },
           ],
-        };
+        },
+      };
+      const client = makeClient(calls, responses);
+      const baseRequest = client.request;
+
+      client.request = async <T,>(
+        opts: Parameters<ApiClient['request']>[0]
+      ) => {
+        const response = await baseRequest<T>(opts);
+
+        if (opts.path === '/inventory/stocks/adjust') {
+          responses[stockPath] = {
+            summary: {
+              currentQuantity: 100,
+              availableQuantity: 100,
+              reservedQuantity: 0,
+            },
+            details: [
+              {
+                locationId: 'l-1',
+                locationCode: '입고기본존',
+                stockState: 'ON_HAND',
+                quantity: 100,
+              },
+            ],
+          };
+        }
+
+        return response;
+      };
+
+      renderScreen(client, undefined, 'manufacture');
+
+      expect(
+        await screen.findByText(
+          '재고가 있는 위치가 한 곳이라 먼저 골라 뒀어요.'
+        )
+      ).toBeInTheDocument();
+      expect(screen.getByText('입고기본존')).toBeInTheDocument();
+      expect(screen.getByTestId('current-onhand')).toHaveTextContent('12');
+      expect(screen.getByRole('link', { name: '뒤로' })).toHaveAttribute(
+        'href',
+        '/inventory/manufacture'
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: '4' }));
+      await userEvent.click(
+        screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
+      );
+
+      const dialog = await screen.findByRole('dialog', {
+        name: '제조 완료를 등록할까요?',
+      });
+
+      expect(dialog).toHaveTextContent('코튼셔츠');
+      expect(dialog).toHaveTextContent('입고기본존');
+      expect(dialog).toHaveTextContent('+4');
+      expect(dialog).toHaveTextContent('12 → 16');
+      expect(dialog).toHaveTextContent('사유 제조');
+      expect(screen.getByRole('button', { name: '등록' })).not.toHaveClass(
+        'bg-red-600'
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: '등록' }));
+
+      expect(
+        await screen.findByText('제조 완료를 등록했어요')
+      ).toBeInTheDocument();
+
+      await waitFor(() => {
+        expect(calls.filter((call) => call.path === stockPath)).toHaveLength(2);
+      });
+
+      const adjust = calls.find(
+        (call) => call.path === '/inventory/stocks/adjust'
+      );
+
+      expect(adjust?.body).toMatchObject({
+        skuId: 'sku-1',
+        warehouseId: 'w-1',
+        delta: 4,
+        reason: '제조',
+        locationId: 'l-1',
+      });
+      expect(adjust?.idempotencyKey).toEqual(expect.any(String));
+      expect(screen.getByText('코튼셔츠')).toBeInTheDocument();
+      expect(screen.getByText('입고기본존')).toBeInTheDocument();
+      expect(screen.getByText('12 → 16')).toBeInTheDocument();
+      expect(screen.getByText('사유 제조')).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText('상세화면')).not.toBeInTheDocument();
+
+      const next = screen.getByRole('button', { name: '다음 상품 등록' });
+
+      if (isStation) {
+        expect(next).not.toHaveClass('w-full');
+        expect(next.closest('div')).toHaveClass('justify-end');
+      } else {
+        expect(next).toHaveClass('w-full');
       }
 
-      return response;
-    };
+      await userEvent.click(next);
 
-    renderScreen(client, undefined, 'manufacture');
-
-    expect(
-      await screen.findByText('재고가 있는 위치가 한 곳이라 먼저 골라 뒀어요.')
-    ).toBeInTheDocument();
-    expect(screen.getByText('입고기본존')).toBeInTheDocument();
-    expect(screen.getByTestId('current-onhand')).toHaveTextContent('12');
-    expect(screen.getByRole('link', { name: '뒤로' })).toHaveAttribute(
-      'href',
-      '/inventory/manufacture'
-    );
-
-    await userEvent.click(screen.getByRole('button', { name: '4' }));
-    await userEvent.click(
-      screen.getByRole('button', { name: '제조 완료 등록' })
-    );
-
-    const dialog = await screen.findByRole('dialog', {
-      name: '제조 완료를 등록할까요?',
-    });
-
-    expect(dialog).toHaveTextContent('코튼셔츠');
-    expect(dialog).toHaveTextContent('입고기본존');
-    expect(dialog).toHaveTextContent('+4');
-    expect(dialog).toHaveTextContent('12 → 16');
-    expect(dialog).toHaveTextContent('사유 제조');
-    expect(screen.getByRole('button', { name: '등록' })).not.toHaveClass(
-      'bg-red-600'
-    );
-
-    await userEvent.click(screen.getByRole('button', { name: '등록' }));
-
-    expect(
-      await screen.findByText('제조 완료를 등록했어요')
-    ).toBeInTheDocument();
-
-    await waitFor(() => {
-      expect(calls.filter((call) => call.path === stockPath)).toHaveLength(2);
-    });
-
-    const adjust = calls.find(
-      (call) => call.path === '/inventory/stocks/adjust'
-    );
-
-    expect(adjust?.body).toMatchObject({
-      skuId: 'sku-1',
-      warehouseId: 'w-1',
-      delta: 4,
-      reason: '제조',
-      locationId: 'l-1',
-    });
-    expect(adjust?.idempotencyKey).toEqual(expect.any(String));
-    expect(screen.getByText('코튼셔츠')).toBeInTheDocument();
-    expect(screen.getByText('입고기본존')).toBeInTheDocument();
-    expect(screen.getByText('12 → 16')).toBeInTheDocument();
-    expect(screen.getByText('사유 제조')).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: '제조 완료 등록' })
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText('상세화면')).not.toBeInTheDocument();
-
-    const next = screen.getByRole('button', { name: '다음 상품 등록' });
-
-    if (isStation) {
-      expect(next).not.toHaveClass('w-full');
-      expect(next.closest('div')).toHaveClass('justify-end');
-    } else {
-      expect(next).toHaveClass('w-full');
+      expect(await screen.findByText('제조 상품 선택')).toBeInTheDocument();
     }
-
-    await userEvent.click(next);
-
-    expect(await screen.findByText('제조 상품 선택')).toBeInTheDocument();
-  });
+  );
 
   it('사유 선택과 직접 입력, 음수 부호 버튼을 보여주지 않는다', async () => {
     renderScreen(makeClient([]), undefined, 'manufacture');
@@ -815,7 +866,7 @@ describe('AdjustStockScreen 제조 모드', () => {
       screen.queryByRole('button', { name: '부호' })
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     ).toBeDisabled();
   });
 
@@ -862,7 +913,7 @@ describe('AdjustStockScreen 제조 모드', () => {
     expect(screen.getByLabelText('로케이션 검색')).toBeInTheDocument();
     expect(screen.queryByTestId('current-onhand')).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     ).toBeDisabled();
 
     await userEvent.type(screen.getByLabelText('로케이션 검색'), 'B-03');
@@ -871,7 +922,7 @@ describe('AdjustStockScreen 제조 모드', () => {
     );
 
     expect(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     ).toBeEnabled();
     expect(
       screen.queryByText('재고가 있는 위치가 한 곳이라 먼저 골라 뒀어요.')
@@ -890,7 +941,7 @@ describe('AdjustStockScreen 제조 모드', () => {
       screen.queryByText('재고가 있는 위치가 한 곳이라 먼저 골라 뒀어요.')
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     ).toBeDisabled();
   });
 
@@ -908,19 +959,27 @@ describe('AdjustStockScreen 제조 모드', () => {
   });
 
   it('처음부터 위치를 고르는 중이면 취소 버튼이 없다', async () => {
-    const { '/inventory/stocks/sku/sku-1/warehouse/w-1': _stock, ...withoutStock } = TABLE;
+    const {
+      '/inventory/stocks/sku/sku-1/warehouse/w-1': _stock,
+      ...withoutStock
+    } = TABLE;
 
     renderScreen(
       makeClient([], {
         ...withoutStock,
-        '/inventory/stocks/sku/sku-1/warehouse/w-1': { summary: null, details: [] },
+        '/inventory/stocks/sku/sku-1/warehouse/w-1': {
+          summary: null,
+          details: [],
+        },
       }),
       undefined,
       'manufacture'
     );
 
     expect(await screen.findByLabelText('로케이션 검색')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '취소' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: '취소' })
+    ).not.toBeInTheDocument();
   });
 
   it('로케이션 표시명이 있으면 코드 대신 표시명을 보여 준다', async () => {
@@ -976,7 +1035,7 @@ describe('AdjustStockScreen 제조 모드', () => {
       screen.queryByText('재고가 있는 위치가 한 곳이라 먼저 골라 뒀어요.')
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     ).toBeEnabled();
   });
 
@@ -995,13 +1054,13 @@ describe('AdjustStockScreen 제조 모드', () => {
       )
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     ).toBeDisabled();
 
     await userEvent.click(screen.getByRole('button', { name: '4' }));
 
     expect(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     ).toBeDisabled();
     expect(
       calls.filter((call) => call.path === '/inventory/stocks/adjust')
@@ -1062,7 +1121,9 @@ describe('AdjustStockScreen 조정 버튼 배치', () => {
 
   it('핸드헬드에서는 폭을 꽉 채운다', async () => {
     renderScreen(makeClient([]));
-    expect(await screen.findByRole('button', { name: '조정하기' })).toHaveClass('w-full');
+    expect(await screen.findByRole('button', { name: '조정하기' })).toHaveClass(
+      'w-full'
+    );
   });
 
   it('스테이션에서는 오른쪽 정렬한 보통 크기다', async () => {
@@ -1075,4 +1136,59 @@ describe('AdjustStockScreen 조정 버튼 배치', () => {
     expect(button).not.toHaveClass('w-full');
     expect(button.closest('div')).toHaveClass('justify-end');
   });
+});
+
+it('제조 수량 화면은 두 번째 단계이고 +10 을 누르면 10 늘어난다', async () => {
+  renderScreen(makeClient([]), 'l-1', 'manufacture');
+  const steps = await screen.findByRole('list', { name: '제조 완료 단계' });
+  expect(
+    within(steps).getByRole('listitem', { current: 'step' })
+  ).toHaveAccessibleName(/만든 수량/);
+  expect(
+    screen.getByRole('heading', { name: '몇 개 만들었나요?' })
+  ).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole('button', { name: '+10' }));
+  expect(screen.getByTestId('adjust-quantity')).toHaveTextContent('+10');
+  await userEvent.click(screen.getByRole('button', { name: '+50' }));
+  expect(screen.getByTestId('adjust-quantity')).toHaveTextContent('+60');
+  expect(
+    screen.getByRole('button', { name: '제조 완료 60개 등록' })
+  ).toBeInTheDocument();
+});
+
+it('재고 조정 화면에는 제조 단계 머리와 빠른 더하기가 없다', async () => {
+  renderScreen(makeClient([]), 'l-1');
+  await screen.findByTestId('adjust-quantity');
+  expect(
+    screen.queryByRole('list', { name: '제조 완료 단계' })
+  ).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '+10' })).not.toBeInTheDocument();
+});
+
+it('제조 등록을 확인하는 동안에는 빠른 더하기를 누를 수 없다', async () => {
+  renderScreen(makeClient([]), 'l-1', 'manufacture');
+  await userEvent.click(await screen.findByRole('button', { name: '+10' }));
+  await userEvent.click(
+    screen.getByRole('button', { name: '제조 완료 10개 등록' })
+  );
+  await screen.findByRole('dialog');
+  expect(
+    screen.getByRole('button', { name: '+50', hidden: true })
+  ).toBeDisabled();
+});
+
+it('재고 조정 권한이 없으면 제조 빠른 더하기를 누를 수 없다', async () => {
+  const client = makeClient([]);
+  const baseRequest = client.request;
+  client.request = async <T,>(opts: Parameters<ApiClient['request']>[0]) => {
+    if (opts.path === '/inventory/work-context')
+      return { permissions: { stockAdjust: false } } as T;
+
+    return baseRequest<T>(opts);
+  };
+  renderScreen(client, 'l-1', 'manufacture');
+
+  await screen.findByText('재고 조정 권한이 없어요. 관리자에게 요청해 주세요.');
+  expect(screen.getByRole('button', { name: '+10' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '+50' })).toBeDisabled();
 });

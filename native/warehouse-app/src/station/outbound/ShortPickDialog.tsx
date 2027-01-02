@@ -1,7 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
 import { cn } from '../../core/design/cn';
 import { useHumanKeys } from '../../core/hardware/scan/useScanner';
-import { SHORT_PICK_REASON_KEYS, type ShortPickDraftLine, type ShortPickReason } from '../../domains/outbound/shortPick';
+import {
+  SHORT_PICK_REASON_KEYS,
+  type ShortPickDraftLine,
+  type ShortPickReason,
+} from '../../domains/outbound/shortPick';
 import { useDigitCommands } from '../ActionRegistry';
 import { Kbd } from '../Kbd';
 
@@ -22,7 +26,10 @@ export function ShortPickDialog({
   initialReason?: ShortPickReason;
   locked?: boolean;
   busy: boolean;
-  onConfirm(lines: Array<{ shipmentLineId: string; qty: number }>, reason: ShortPickReason): void;
+  onConfirm(
+    lines: Array<{ shipmentLineId: string; qty: number }>,
+    reason: ShortPickReason
+  ): void;
   onCancel(): void;
 }) {
   const [rows, setRows] = useState(() => lines.map((line) => ({ ...line })));
@@ -35,12 +42,21 @@ export function ShortPickDialog({
   const typeDigit = (digit: number) => {
     if (busy || locked) return;
     if (step === 'reason') {
-      const picked = SHORT_PICK_REASON_KEYS.find((option) => option.key === String(digit));
+      const picked = SHORT_PICK_REASON_KEYS.find(
+        (option) => option.key === String(digit)
+      );
       if (picked) setReason(picked.reason);
       return;
     }
     setRows((list) =>
-      list.map((row, i) => (i === selected ? { ...row, qty: Math.min(row.max, fresh ? digit : row.qty * 10 + digit) } : row))
+      list.map((row, i) =>
+        i === selected
+          ? {
+              ...row,
+              qty: Math.min(row.max, fresh ? digit : row.qty * 10 + digit),
+            }
+          : row
+      )
     );
     setFresh(false);
   };
@@ -64,11 +80,39 @@ export function ShortPickDialog({
     if (/^\d$/.test(key)) typeDigit(Number(key));
     else if (key === 'Enter') next();
     else if (key === 'Escape') back();
-    else if (step === 'qty' && !busy && !locked && (key === 'ArrowUp' || key === 'ArrowDown')) {
-      setSelected((i) => Math.max(0, Math.min(rows.length - 1, i + (key === 'ArrowUp' ? -1 : 1))));
+    else if (
+      step === 'qty' &&
+      !busy &&
+      !locked &&
+      (key === 'ArrowUp' || key === 'ArrowDown')
+    ) {
+      setSelected((i) =>
+        Math.max(0, Math.min(rows.length - 1, i + (key === 'ArrowUp' ? -1 : 1)))
+      );
       setFresh(true);
+    } else if (
+      step === 'reason' &&
+      !busy &&
+      !locked &&
+      (key === 'ArrowUp' || key === 'ArrowDown')
+    ) {
+      const at = SHORT_PICK_REASON_KEYS.findIndex(
+        (option) => option.reason === reason
+      );
+      const to = Math.max(
+        0,
+        Math.min(
+          SHORT_PICK_REASON_KEYS.length - 1,
+          at + (key === 'ArrowUp' ? -1 : 1)
+        )
+      );
+      setReason(SHORT_PICK_REASON_KEYS[to].reason);
     } else if (step === 'qty' && !busy && !locked && key === 'Backspace') {
-      setRows((list) => list.map((row, i) => (i === selected ? { ...row, qty: Math.floor(row.qty / 10) } : row)));
+      setRows((list) =>
+        list.map((row, i) =>
+          i === selected ? { ...row, qty: Math.floor(row.qty / 10) } : row
+        )
+      );
       setFresh(false);
     }
   });
@@ -80,12 +124,17 @@ export function ShortPickDialog({
   const keepFocus = (e: React.MouseEvent) => e.preventDefault(); // 마우스로 눌러도 단추에 포커스가 남아 Enter 가 두 번 돌지 않게
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <section role="dialog" aria-modal="true" aria-label="결품" className="w-[640px] space-y-4 rounded-xl bg-white p-6 shadow-xl">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-label="결품"
+        className="w-[640px] space-y-5 rounded-2xl bg-white p-7 shadow-xl"
+      >
         <h2 className="text-2xl font-bold">결품</h2>
         {step === 'qty' ? (
           <table className="w-full border-collapse text-lg">
             <thead>
-              <tr className="text-left text-[13px] font-semibold text-[#535968]">
+              <tr className="text-left text-[15px] font-bold text-[#3f3f46]">
                 <th className="py-2">상품</th>
                 <th className="w-24 py-2 text-right">남은</th>
                 <th className="w-24 py-2 text-right">결품</th>
@@ -96,11 +145,21 @@ export function ShortPickDialog({
                 <tr
                   key={row.shipmentLineId}
                   data-selected={String(i === selected)}
-                  className={cn('h-14 border-t border-[#E4E6EA]', i === selected && 'bg-[#FFF1C7]')}
+                  className={cn(
+                    'h-16',
+                    i === selected
+                      ? 'outline-2 -outline-offset-2 outline-[#18181b]'
+                      : 'border-t border-[#e4e4e7]'
+                  )}
                 >
-                  <td className="font-semibold">{row.name}</td>
-                  <td className="text-right font-mono text-[#535968]">{row.max}</td>
-                  <td aria-label={`${row.name} 결품`} className="text-right font-mono text-2xl font-semibold">
+                  <td className="px-3 text-xl font-bold">{row.name}</td>
+                  <td className="text-right text-[#52525b] tabular-nums">
+                    {row.max}
+                  </td>
+                  <td
+                    aria-label={`${row.name} 결품`}
+                    className="px-3 text-right text-3xl font-black tabular-nums"
+                  >
                     {row.qty}
                   </td>
                 </tr>
@@ -115,7 +174,9 @@ export function ShortPickDialog({
                 data-selected={String(option.reason === reason)}
                 className={cn(
                   'flex h-14 items-center gap-3 rounded-md border px-4 text-lg',
-                  option.reason === reason ? 'border-[#1D5BD8] bg-[#E3ECFC] font-semibold' : 'border-[#D5D8DE]'
+                  option.reason === reason
+                    ? 'border-2 border-[#18181b] font-bold'
+                    : 'border-[#d4d4d8]'
                 )}
               >
                 <Kbd>{option.key}</Kbd>
@@ -130,7 +191,7 @@ export function ShortPickDialog({
             onMouseDown={keepFocus}
             onClick={back}
             disabled={busy}
-            className="flex h-10 items-center gap-2 rounded-md border border-[#D5D8DE] bg-white pl-2 pr-3.5 text-sm font-medium"
+            className="flex h-12 items-center gap-2 rounded-[10px] border border-[#d4d4d8] bg-white px-4 text-[15px] font-bold"
           >
             <Kbd tone="light">Esc</Kbd>
             {step === 'qty' ? '닫기' : '뒤로'}
@@ -140,7 +201,7 @@ export function ShortPickDialog({
             onMouseDown={keepFocus}
             onClick={next}
             disabled={busy || total === 0}
-            className="flex h-10 items-center gap-2 rounded-md bg-[#15171C] pl-2 pr-3.5 text-sm font-semibold text-white disabled:opacity-50"
+            className="flex h-12 items-center gap-2 rounded-[10px] bg-[#18181b] px-4 text-[15px] font-bold text-white disabled:opacity-50"
           >
             <Kbd tone="light">Enter</Kbd>
             {step === 'qty' ? '다음' : '보내기'}

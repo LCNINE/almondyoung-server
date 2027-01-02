@@ -14,6 +14,7 @@ function columnNames(table: Parameters<typeof getTableConfig>[0]): string[] {
 describe('customer-service schema', () => {
   it('drops removed columns and adds new ones on cs_cases', () => {
     const cols = columnNames(csCases);
+    expect(cols).toContain('contact_reason');
     expect(cols).toContain('source_channel');
     expect(cols).toContain('external_thread_ref');
     expect(cols).not.toContain('reason_code');

@@ -25,8 +25,11 @@ export async function GET(request: Request) {
   const result = search !== null
     ? await (async () => {
         const term = normalizeSearchTerm(search)
-        const area = normalizeSearchArea(url.searchParams.get("sido"), url.searchParams.get("gugun"))
-        return term && area ? searchTeaserShops(term, area) : ({ ok: false, error: "INVALID_QUERY" } as const)
+        const sido = url.searchParams.get("sido")
+        const gugun = url.searchParams.get("gugun")
+        const nationwide = !sido?.trim() && !gugun?.trim()
+        const area = normalizeSearchArea(sido, gugun)
+        return term && (nationwide || area) ? searchTeaserShops(term, area) : ({ ok: false, error: "INVALID_QUERY" } as const)
       })()
     : await (async () => {
         const shopId = parseShopId(id)

@@ -1,14 +1,26 @@
 import { useRef, useState } from 'react';
-import { localStoragePrefs, type DevicePrefs } from '../../core/data/devicePrefs';
+import {
+  localStoragePrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
 import {
   PrinterError,
   printRawLabel,
   readPrinter,
   type PrintRaw,
 } from '../../core/hardware/print/labelPrinter';
-import type { LabelBatch } from './labelApi';
+import type { LabelBatch, SkuLabelSize } from './labelApi';
 
 export const SKU_LABEL_SIZE_KEY = 'almondwms.skuLabelSize';
+
+export const SKU_LABEL_SIZES: { value: SkuLabelSize; text: string }[] = [
+  { value: '30x10', text: '1×3' },
+  { value: '50x30', text: '3×5' },
+];
+
+export function readSkuLabelSize(prefs: DevicePrefs): SkuLabelSize {
+  return prefs.get(SKU_LABEL_SIZE_KEY) === '30x10' ? '30x10' : '50x30';
+}
 
 export type PrintResult =
   | { kind: 'sent'; labels: number; skipped: LabelBatch['skipped'] }
@@ -23,13 +35,18 @@ export type PrintResult =
  */
 export function usePrintLabels(
   prefs: DevicePrefs = localStoragePrefs,
-  print: PrintRaw = printRawLabel,
-): { run: (fetch: () => Promise<LabelBatch>) => Promise<PrintResult>; busy: boolean } {
+  print: PrintRaw = printRawLabel
+): {
+  run: (fetch: () => Promise<LabelBatch>) => Promise<PrintResult>;
+  busy: boolean;
+} {
   const [busy, setBusy] = useState(false);
   // state 는 다음 렌더에야 보인다 — 같은 틱의 연타는 ref 로 막아야 라벨이 두 번 안 나온다.
   const running = useRef(false);
 
-  const run = async (fetch: () => Promise<LabelBatch>): Promise<PrintResult> => {
+  const run = async (
+    fetch: () => Promise<LabelBatch>
+  ): Promise<PrintResult> => {
     const target = readPrinter(prefs, 'label');
     if (!target) return { kind: 'no-printer' };
     // 같은 틱의 두 번째 호출 — 결과를 만들지 않는다. 화면은 첫 호출의 결과만 보인다.

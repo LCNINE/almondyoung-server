@@ -12,6 +12,9 @@ const MESSAGE_KEY_BY_CODE: Record<string, string> = {
   [CHECKOUT_ERROR_CODES.shippingMethodNone]: "shippingMethodNone",
   [CHECKOUT_ERROR_CODES.insufficientInventory]: "insufficientInventory",
   [CHECKOUT_ERROR_CODES.variantUnavailable]: "variantUnavailable",
+  [CHECKOUT_ERROR_CODES.couponExpired]: "couponExpired",
+  [CHECKOUT_ERROR_CODES.couponInactive]: "couponInactive",
+  [CHECKOUT_ERROR_CODES.shippingCouponStacked]: "shippingCouponStacked",
 }
 
 // 재고 때문에 막힌 경우엔 결제도 주문도 성립하지 않았다는 사실과, 장바구니에서

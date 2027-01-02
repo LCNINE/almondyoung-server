@@ -9,12 +9,15 @@ import {
   Patch,
   Post,
   Query,
+  ParseUUIDPipe,
   UnauthorizedException,
 } from '@nestjs/common';
 import { User, RequirePermission, PiiResponse, PiiWrite, type PiiResponseSpec } from '@app/authorization';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { ChannelCancelRequestService } from '../channel-cancel-request/channel-cancel-request.service';
-import { SalesOrderListViewService } from '../services/sales-order-list-view.service';
+import { SalesOrderSearchAccessService } from '../services/sales-order-search-access.service';
+import { RelatedOrdersService } from '../related-orders/related-orders.service';
+import { RelatedOrdersPageDto } from '../related-orders/related-orders.dto';
 import { SalesOrdersService } from '../services/sales-orders.service';
 import { SalesOrderShipmentOperationsService } from '../services/sales-order-shipment-operations.service';
 import { SalesOrderAmendmentsService } from '../services/sales-order-amendments.service';
@@ -32,6 +35,8 @@ import {
   PrintGateByIntentDto,
   RetryCancelSettlementDto,
 } from '../dto/cancel-sales-order.dto';
+
+type SearchUser = { id?: string; userId?: string; sub?: string; roles?: readonly string[] } | undefined;
 
 const ORDER_LIST_PII: PiiResponseSpec = {
   fields: {
@@ -65,8 +70,17 @@ export class SalesOrdersController {
     private readonly storeSalesOrders: StoreSalesOrdersService,
     private readonly cancelRequests: ChannelCancelRequestService,
     private readonly shipmentOperations: SalesOrderShipmentOperationsService,
-    private readonly listView: SalesOrderListViewService,
+    private readonly searchAccess: SalesOrderSearchAccessService,
+    private readonly relatedOrders: RelatedOrdersService,
   ) {}
+
+  @RequirePermission('order.order.read')
+  @Get(':id/related')
+  @ApiOperation({ summary: '같은 회원 또는 주문자 연락처의 다른 주문' })
+  @ApiResponse({ status: 200, type: RelatedOrdersPageDto })
+  related(@Param('id', ParseUUIDPipe) id: string, @Query('cursor') cursor?: string) {
+    return this.relatedOrders.page(id, cursor);
+  }
 
   @PiiResponse({
     fields: {
@@ -369,8 +383,8 @@ export class SalesOrdersController {
   @Get()
   @ApiOperation({ summary: '판매 주문 목록 조회' })
   @ApiResponse({ status: 200, description: '목록 조회 성공', type: [SalesOrderResponseDto] })
-  list(@Query() query: SalesOrderFilterDto) {
-    return this.listView.list(query);
+  list(@Query() query: SalesOrderFilterDto, @User() user: SearchUser) {
+    return this.searchAccess.list(query, user, 'get');
   }
 
   @PiiResponse(ORDER_LIST_PII)
@@ -379,7 +393,7 @@ export class SalesOrdersController {
   @HttpCode(200)
   @ApiOperation({ summary: 'CS 주문 검색 (검색어를 URL에 남기지 않음)' })
   @ApiResponse({ status: 200, description: '검색 성공', type: [SalesOrderResponseDto] })
-  search(@Body() query: SalesOrderFilterDto) {
-    return this.listView.list(query);
+  search(@Body() query: SalesOrderFilterDto, @User() user: SearchUser) {
+    return this.searchAccess.list(query, user, 'post');
   }
 }

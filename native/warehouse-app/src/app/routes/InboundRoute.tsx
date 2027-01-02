@@ -1,5 +1,5 @@
-import { ExpectedArrivalListScreen } from '../../domains/inbound/ExpectedArrivalListScreen';
+import { InboundHome } from '../../station/inbound/InboundHome';
 
 export function InboundRoute() {
-  return <ExpectedArrivalListScreen />;
+  return <InboundHome />;
 }

@@ -31,6 +31,7 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
             const rows = selectRowsFor(table);
             return {
               limit: () => rows,
+              for: () => ({ limit: () => rows }),
               orderBy: () => ({
                 limit: () => rows,
               }),
@@ -52,6 +53,7 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
       requiresPhysicalFulfillmentOrderError?: Error;
       shouldRunFoCreation?: boolean;
       createReturnsNull?: boolean;
+      refundState?: 'not_fully_refunded' | 'pending_refund' | 'fully_refunded' | 'unknown';
     } = {},
   ) {
     const tx = options.tx ?? makeTx();
@@ -71,8 +73,12 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
       }),
       markCompleted: jest.fn().mockResolvedValue(undefined),
       markNotRequired: jest.fn().mockResolvedValue(undefined),
+      markNotRequiredForWalletRefund: jest.fn().mockResolvedValue(undefined),
       markAwaitingMatching: jest.fn().mockResolvedValue(undefined),
       markFailed: jest.fn().mockResolvedValue(undefined),
+      markWalletUnknown: jest.fn().mockResolvedValue(undefined),
+      markWalletPending: jest.fn().mockResolvedValue(undefined),
+      isWaitingForFullRefund: jest.fn().mockResolvedValue(false),
     };
     const fulfillments = {
       requiresPhysicalFulfillmentOrder: jest.fn().mockImplementation(async () => {
@@ -90,6 +96,9 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
     const workflowGate = {
       shouldRunFoCreation: jest.fn(() => options.shouldRunFoCreation ?? true),
     };
+    const walletRefunds = {
+      fulfillmentRefundState: jest.fn().mockResolvedValue(options.refundState ?? 'not_fully_refunded'),
+    };
 
     const worker = new FulfillmentOrderCreationBacklogWorker(
       db as any,
@@ -97,9 +106,10 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
       fulfillments as any,
       warehouses as any,
       workflowGate as any,
+      walletRefunds as any,
     );
 
-    return { worker, tx, db, backlog, fulfillments, warehouses, workflowGate };
+    return { worker, tx, db, backlog, fulfillments, warehouses, workflowGate, walletRefunds };
   }
 
   it('creates a fulfillment order and completes the backlog', async () => {
@@ -163,14 +173,44 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
     expect(backlog.markFailed).not.toHaveBeenCalled();
   });
 
-  it('does not create a duplicate fulfillment order when one already exists', async () => {
+  it('전액 환불을 기다리는 주문이면 Wallet 에 아직 환불이 없어도 출고주문을 만들지 않고 미룬다', async () => {
     const { worker, backlog, fulfillments } = makeWorker({
-      tx: makeTx({ fulfillmentOrder: { id: 'fo-existing', salesOrderId } }),
+      refundState: 'not_fully_refunded',
+      tx: makeTx({
+        salesOrder: {
+          id: salesOrderId,
+          salesChannel: 'medusa',
+          walletIntentId: 'intent',
+          shippingAddress: { recipientName: 'R' },
+        },
+      }),
+    });
+    backlog.isWaitingForFullRefund.mockResolvedValue(true);
+
+    await worker.processOne(backlogId);
+
+    expect(fulfillments.create).not.toHaveBeenCalled();
+    expect(backlog.markWalletPending).toHaveBeenCalledWith(backlogId, 1, expect.anything());
+  });
+
+  it('does not create a duplicate fulfillment order when one already exists', async () => {
+    const { worker, backlog, fulfillments, walletRefunds } = makeWorker({
+      refundState: 'fully_refunded',
+      tx: makeTx({
+        salesOrder: {
+          id: salesOrderId,
+          salesChannel: 'medusa',
+          walletIntentId: 'intent',
+          shippingAddress: { recipientName: 'R' },
+        },
+        fulfillmentOrder: { id: 'fo-existing', salesOrderId },
+      }),
     });
 
     await worker.processOne(backlogId);
 
     expect(fulfillments.create).not.toHaveBeenCalled();
+    expect(walletRefunds.fulfillmentRefundState).not.toHaveBeenCalled();
     expect(backlog.markCompleted).toHaveBeenCalledWith(backlogId, 'fo-existing', expect.anything());
   });
 
@@ -190,6 +230,153 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
     expect(fulfillments.create).not.toHaveBeenCalled();
     expect(backlog.markNotRequired).toHaveBeenCalledWith(backlogId, expect.anything());
     expect(backlog.markFailed).not.toHaveBeenCalled();
+  });
+
+  it.each(['pending_refund', 'unknown'] as const)(
+    'holds Medusa FO creation when Wallet refund state is %s',
+    async (refundState) => {
+      const { worker, backlog, fulfillments, walletRefunds } = makeWorker({
+        refundState,
+        tx: makeTx({
+          salesOrder: {
+            id: salesOrderId,
+            salesChannel: 'medusa',
+            walletIntentId: 'intent',
+            shippingAddress: { recipientName: 'R' },
+          },
+        }),
+      });
+
+      await worker.processOne(backlogId);
+
+      expect(walletRefunds.fulfillmentRefundState).toHaveBeenCalledWith('intent');
+      expect(fulfillments.create).not.toHaveBeenCalled();
+      if (refundState === 'pending_refund') {
+        expect(backlog.markWalletPending).toHaveBeenCalledWith(backlogId, 1, expect.anything());
+      } else {
+        expect(backlog.markWalletUnknown).toHaveBeenCalledWith(backlogId, 1, expect.anything());
+      }
+    },
+  );
+
+  it('ends a fully refunded backlog without creating a fulfillment order or moving money', async () => {
+    const { worker, backlog, fulfillments } = makeWorker({
+      refundState: 'fully_refunded',
+      tx: makeTx({
+        salesOrder: {
+          id: salesOrderId,
+          salesChannel: 'medusa',
+          walletIntentId: 'intent',
+          shippingAddress: { recipientName: 'R' },
+        },
+      }),
+    });
+
+    await worker.processOne(backlogId);
+
+    expect(fulfillments.create).not.toHaveBeenCalled();
+    expect(backlog.markNotRequiredForWalletRefund).toHaveBeenCalledWith(backlogId, expect.anything());
+    expect(backlog.markFailed).not.toHaveBeenCalled();
+  });
+
+  it('counts consecutive unknown Wallet reads and hands the fifth to review', async () => {
+    const { worker, backlog, fulfillments } = makeWorker({
+      refundState: 'unknown',
+      backlog: {
+        failureReason: 'WalletRefundStateUnknown',
+        failureDetails: { walletUnknownAttempts: 4 },
+      },
+      tx: makeTx({
+        salesOrder: {
+          id: salesOrderId,
+          salesChannel: 'medusa',
+          walletIntentId: 'intent',
+          shippingAddress: { recipientName: 'R' },
+        },
+      }),
+    });
+
+    await worker.processOne(backlogId);
+
+    expect(fulfillments.create).not.toHaveBeenCalled();
+    expect(backlog.markWalletUnknown).toHaveBeenCalledWith(backlogId, 5, expect.anything());
+  });
+
+  // 교차 서비스 fence 계약이 구현되면 실패 기대가 뒤집혀 이 테스트가 빨개진다.
+  it.failing('does not create a fulfillment order when Wallet refunds after the preflight read', async () => {
+    const { worker, db, tx, fulfillments } = makeWorker({
+      tx: makeTx({
+        salesOrder: {
+          id: salesOrderId,
+          salesChannel: 'medusa',
+          walletIntentId: 'intent',
+          shippingAddress: { recipientName: 'R' },
+        },
+      }),
+    });
+    let transactions = 0;
+    let refundSucceeded = false;
+    db.db.transaction.mockImplementation(async (fn: (value: typeof tx) => Promise<unknown>) => {
+      transactions += 1;
+      if (transactions === 2) refundSucceeded = true;
+      return fn(tx);
+    });
+    fulfillments.create.mockImplementation(async () => {
+      if (refundSucceeded) return { id: 'fo-after-refund' };
+      return { id: 'fo-before-refund' };
+    });
+
+    await worker.processOne(backlogId);
+
+    expect(fulfillments.create).not.toHaveBeenCalled();
+  });
+
+  it('allows a Medusa FO when only failed or partial refunds remain', async () => {
+    const { worker, backlog, fulfillments } = makeWorker({
+      tx: makeTx({
+        salesOrder: {
+          id: salesOrderId,
+          salesChannel: 'medusa',
+          walletIntentId: 'intent',
+          shippingAddress: { recipientName: 'R' },
+        },
+      }),
+    });
+
+    await worker.processOne(backlogId);
+
+    expect(fulfillments.create).toHaveBeenCalledTimes(1);
+    expect(backlog.markFailed).not.toHaveBeenCalled();
+  });
+
+  it('releases the tenant transaction before reading Wallet', async () => {
+    const { worker, tx, db, walletRefunds } = makeWorker({
+      tx: makeTx({
+        salesOrder: {
+          id: salesOrderId,
+          salesChannel: 'medusa',
+          walletIntentId: 'intent',
+          shippingAddress: { recipientName: 'R' },
+        },
+      }),
+    });
+    const steps: string[] = [];
+    db.db.transaction.mockImplementation(async (fn: (value: any) => Promise<unknown>) => {
+      steps.push('begin');
+      try {
+        return await fn(tx);
+      } finally {
+        steps.push('end');
+      }
+    });
+    walletRefunds.fulfillmentRefundState.mockImplementation(async () => {
+      steps.push('wallet');
+      return 'not_fully_refunded';
+    });
+
+    await worker.processOne(backlogId);
+
+    expect(steps).toEqual(['begin', 'end', 'wallet', 'begin', 'end']);
   });
 
   it('marks a crashed claimed row failed and continues with the rest of the batch', async () => {

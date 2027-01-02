@@ -9,7 +9,11 @@ import {
   defaultPeriod,
   groupByShipment,
   handoverCount,
+  handoverRecordText,
+  handoverStateBadge,
+  handoverTargetIds,
   handoverText,
+  recordFailure,
   numberText,
   orderNosText,
   periodQuery,
@@ -43,6 +47,9 @@ const summary = (
   orderNos: ['ORD-1'],
   handoverDispatchAttemptId: 'a1',
   attention: null,
+  handover: { state: 'not_handed' },
+  sameOrderHandovers: [],
+  sameOrderHandoversTruncated: false,
   ...over,
 });
 
@@ -165,6 +172,8 @@ describe('업체 전달 목록', () => {
       '주문번호 없음\t한진택배\tT2\t택배사 접수 확인',
     ]);
     expect(handoverCount(page)).toBe(2);
+    // 기록은 복사한 줄과 같은 출고로 남긴다
+    expect(handoverTargetIds(page)).toEqual(['a2', 'a3']);
   });
 
   it('주문이 여럿이면 쉼표로 잇고, 없으면 없다고 쓴다', () => {
@@ -234,5 +243,94 @@ describe('오류 문구', () => {
 
   it('알 수 없는 오류도 0건처럼 말하지 않는다', () => {
     expect(waybillErrorText(new Error('x'))).toContain('불러오지 못했어요');
+  });
+});
+
+describe('전달 상태', () => {
+  const record = {
+    dispatchAttemptId: 'a1',
+    trackingNo: '100000000001',
+    handedOverAt: '2026-01-05T03:00:00.000Z',
+    recordedBy: 'u-1',
+    method: 'messenger' as const,
+    kind: 'handover' as const,
+  };
+
+  it.each([
+    [{ state: 'not_handed' as const }, '미전달'],
+    [{ state: 'handed' as const, last: record }, '전달함'],
+    [{ state: 'correction_needed' as const, lastOld: record }, '정정 필요'],
+    [
+      { state: 'handed_number_invalid' as const, lastOld: record },
+      '알린 번호 무효',
+    ],
+    [
+      {
+        state: 'revoked' as const,
+        last: { ...record, kind: 'revoke' as const },
+      },
+      '무효 알림함',
+    ],
+  ])('%o → %s', (handover, label) => {
+    expect(handoverStateBadge(handover)?.label).toBe(label);
+  });
+
+  it('알릴 번호가 정해지지 않은 상자는 상태를 붙이지 않는다', () => {
+    expect(handoverStateBadge({ state: 'undetermined' })).toBeNull();
+  });
+
+  it('기록 한 줄은 누가·언제·어떤 수단으로·어느 번호를 알렸는지 쓴다', () => {
+    expect(handoverRecordText(record, '김담당')).toBe(
+      '김담당 · 1. 5. 12:00 · 메신저 · 100000000001 알림'
+    );
+    expect(
+      handoverRecordText({ ...record, kind: 'revoke', method: 'phone' }, '')
+    ).toBe('이름 모름 · 1. 5. 12:00 · 전화 · 100000000001 무효 알림');
+  });
+});
+
+describe('기록 실패', () => {
+  it('응답을 못 받았거나 서버 오류면 결과를 모른다 — 같은 내용으로 다시 확인한다', () => {
+    expect(recordFailure(new Error('Network Error'))).toEqual({
+      kind: 'unknown',
+    });
+    expect(
+      recordFailure(new CustomError({ message: 'x', statusCode: 502 }))
+    ).toEqual({ kind: 'unknown' });
+  });
+
+  it('번호가 그새 바뀌어 거절되면 다시 조회하라고 말한다', () => {
+    const failure = recordFailure(
+      new CustomError({ message: 'x', statusCode: 409 })
+    );
+    expect(failure.kind).toBe('rejected');
+    expect(failure.kind === 'rejected' && failure.message).toContain(
+      '다시 조회'
+    );
+  });
+
+  it('같은 키를 서버가 아직 처리 중이거나 다른 내용으로 쓰였으면 결과를 모르는 쪽이다', () => {
+    const conflict = (code: string) =>
+      new CustomError({ message: 'x', statusCode: 409, response: { code } });
+    expect(recordFailure(conflict('FULFILLMENT_COMMAND_IN_PROGRESS'))).toEqual({
+      kind: 'in_progress',
+    });
+    expect(recordFailure(conflict('FULFILLMENT_IDEMPOTENCY_MISMATCH'))).toEqual(
+      {
+        kind: 'mismatch',
+      }
+    );
+    expect(recordFailure(conflict('HANDOVER_NUMBER_STALE')).kind).toBe(
+      'rejected'
+    );
+  });
+
+  it('권한이 없으면 어느 권한인지 말한다', () => {
+    const failure = recordFailure(
+      new CustomError({ message: 'x', statusCode: 403 })
+    );
+    expect(failure.kind === 'rejected' && failure.message).toContain(
+      '위탁 송장 전달 기록'
+    );
   });
 });

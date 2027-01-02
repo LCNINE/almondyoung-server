@@ -25,7 +25,8 @@ import * as path from 'path';
 import postgres, { Sql } from 'postgres';
 import { readRows } from './parse';
 import { parseCollectedAt } from './handover-stock-addback';
-import { applyStockDelta } from './stock-delta';
+import { applyStockDelta, BUCHEON_WAREHOUSE_ID } from './stock-delta';
+import type { OnHandChange } from '../../apps/core/src/modules/inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { SETTLE_NEXT_STEP } from './settle-next';
 import { readStockCsv } from './reconcile/stock-csv';
 import { parseOwnMallDisplayIds } from './reconcile/orders-csv';
@@ -65,7 +66,7 @@ import {
   resolveMedusaOrderIds,
   resolveSalesOrders,
   setRunUploadFile,
-  singleRealLocation,
+  shelfForIncrease,
   updateRunItemClose,
   upsertStates,
 } from './reconcile/reconcile-store';
@@ -181,7 +182,12 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
 
 export type Deps = { core: Sql; medusa: Sql | null; outDir: string; now: Date; log: (line: string) => void };
 export type StockInput = Awaited<ReturnType<typeof readStockCsv>>;
-export type RunOutcome = { exitCode: 0 | 1; touchedSkuIds: string[]; uploadFile: string | null };
+export type RunOutcome = {
+  exitCode: 0 | 1;
+  touchedSkuIds: string[];
+  uploadFile: string | null;
+  increases?: OnHandChange[];
+};
 
 type TxResult = { outcome: RunOutcome; commit: boolean };
 
@@ -526,9 +532,13 @@ export async function runApply(d: Deps, stock: StockInput, apply: boolean): Prom
     if (cmp.toFreeze.length) d.log(`   제외 목록에 새로 들어가 상태를 얼린 품목 ${cmp.toFreeze.length}`);
 
     const touched: string[] = [];
+    let toShelf = 0;
+    let toReceiving = 0;
     for (const p of planned) {
       if (p.plan.delta === 0) continue;
-      const upLocationId = p.plan.delta > 0 ? ((await singleRealLocation(tx, p.pair.skuId)) ?? undefined) : undefined;
+      const upLocationId = p.plan.delta > 0 ? ((await shelfForIncrease(tx, p.pair.skuId)) ?? undefined) : undefined;
+      if (upLocationId) toShelf++;
+      else if (p.plan.delta > 0) toReceiving++;
       await applyStockDelta(tx, {
         skuId: p.pair.skuId,
         delta: p.plan.delta,
@@ -539,6 +549,7 @@ export async function runApply(d: Deps, stock: StockInput, apply: boolean): Prom
       });
       touched.push(p.pair.skuId);
     }
+    d.log(`   늘어난 품목: 선반 ${toShelf} · 입고기본존 ${toReceiving}`);
 
     await replacePairs(tx, pairs, []);
     const runId = await insertRun(tx, {
@@ -596,7 +607,14 @@ export async function runApply(d: Deps, stock: StockInput, apply: boolean): Prom
     } else {
       d.log(`\n✅ DRY-RUN — DB 미반영, 파일 안 씀(업로드 ${lines.length}품목). 반영은 --apply.`);
     }
-    return { outcome: { exitCode: 0, touchedSkuIds: touched, uploadFile: apply ? uploadFile : null }, commit: true };
+    const increases = planned
+      .filter((p) => p.plan.delta > 0)
+      .map((p) => ({ skuId: p.pair.skuId, warehouseId: BUCHEON_WAREHOUSE_ID, delta: p.plan.delta }));
+
+    return {
+      outcome: { exitCode: 0, touchedSkuIds: touched, uploadFile: apply ? uploadFile : null, increases },
+      commit: true,
+    };
   });
 }
 
@@ -875,8 +893,10 @@ async function main(): Promise<void> {
       // 커밋 뒤에만 부른다. 실패하면 손으로: bash scripts/sellmate/run.sh live recalc-sellable .
       // recalc-sellable 은 core 앱 서비스를 끌어오므로, 인자 파싱 스펙이 그걸 싣지 않게 여기서만 불러온다.
       const { recalcSellableForSkus } = await import('./recalc-sellable');
+      const increases = outcome.increases ?? [];
+
       try {
-        const n = await recalcSellableForSkus(url, outcome.touchedSkuIds, !args.apply);
+        const n = await recalcSellableForSkus(url, outcome.touchedSkuIds, !args.apply, increases);
         console.log(`\n📊 sellable 재계산 대상 variant ${n}개${args.apply ? '' : ' (DRY-RUN — 재계산 안 함)'}`);
       } catch (err) {
         if (!args.apply) throw err;
@@ -888,6 +908,13 @@ async function main(): Promise<void> {
         );
         console.error('   sellable 만 다시 계산한다(24시간 안에, 늦으면 SINCE_HOURS 를 늘린다. dev 면 live 대신 dev):');
         console.error('   bash scripts/sellmate/run.sh live recalc-sellable .');
+
+        if (increases.length > 0) {
+          console.error('   이 명령은 출시 예정과 재입고일을 지우지 않는다. 재고가 늘어난 아래 SKU 를 쓰는 옵션은');
+          console.error('   어드민에서 출시 예정이나 재입고일이 남아 있는지 보고 직접 푼다:');
+          console.error(`   ${increases.map((change) => change.skuId).join(', ')}`);
+        }
+
         process.exitCode = 1;
         return;
       }

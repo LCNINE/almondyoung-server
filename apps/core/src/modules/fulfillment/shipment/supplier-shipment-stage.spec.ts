@@ -19,13 +19,17 @@ describe('supplierShipmentStage — 입점사 상자 단계 한 벌 (K3 PR4, N6)
   it('shipped → shipped', () => {
     expect(supplierShipmentStage(box('shipped', 'ho-1'))).toBe('shipped');
   });
+  it('배송 이동과 배송 완료를 읽는다', () => {
+    expect(supplierShipmentStage(box('in_transit', 'ho-1'))).toBe('in_transit');
+    expect(supplierShipmentStage(box('delivered', 'ho-1'))).toBe('delivered');
+  });
   it('canceled·superseded 는 단계가 없다', () => {
     expect(supplierShipmentStage(box('canceled', null))).toBeNull();
     expect(supplierShipmentStage(box('superseded', 'ho-1'))).toBeNull();
   });
   it('입점사 상자가 쓰지 않는 상태는 상자 id 를 담아 던진다', () => {
     expect(() => supplierShipmentStage(box('planned', null))).toThrow('sh-1');
-    for (const status of ['in_transit', 'delivered', 'failed'] as const) {
+    for (const status of ['failed'] as const) {
       expect(() => supplierShipmentStage(box(status, 'ho-1'))).toThrow('sh-1');
     }
   });

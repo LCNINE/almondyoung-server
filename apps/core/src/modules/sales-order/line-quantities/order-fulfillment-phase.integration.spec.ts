@@ -113,8 +113,35 @@ describeIfDb('orderFulfillmentPhaseSql — 진행 단계 사다리 한 벌 (K6 P
   }
 
   /** 직배만 있는 주문의 입점사 발송 — 발송된 입점사 상자와 FOI shipped_qty=qty 가 같이 간다(K3 PR4) */
-  async function seedCompletedDropShip(tx: DbTx, w: f.World, o: Order): Promise<void> {
-    await seedSupplierShare(tx, w, o, { stage: 'shipped' });
+  async function seedShippedSupplierBox(tx: DbTx, w: f.World, o: Order) {
+    return seedSupplierShare(tx, w, o, { stage: 'shipped' });
+  }
+
+  /** 한진 확인과 사람 확인이 공통으로 남기는 배송완료 추적 사실. */
+  async function markSupplierDelivered(tx: DbTx, shipmentId: string): Promise<void> {
+    const now = new Date();
+    const [attempt] = await tx
+      .insert(wmsTables.dispatchAttempts)
+      .values({
+        shipmentId,
+        attemptNo: 1,
+        kind: 'supplier',
+        status: 'dispatched',
+        idempotencyKey: `supplier-phase-${randomUUID()}`,
+        dispatchedAt: now,
+      })
+      .returning({ id: wmsTables.dispatchAttempts.id });
+
+    await tx.insert(wmsTables.shipmentTracking).values({
+      shipmentId,
+      dispatchAttemptId: attempt.id,
+      status: 'delivered',
+      timestamp: now,
+    });
+    await tx
+      .update(wmsTables.shipments)
+      .set({ status: 'delivered', deliveredAt: now })
+      .where(eq(wmsTables.shipments.id, shipmentId));
   }
 
   /** 인쇄 외주 라인 하나 + 그 인쇄 행. 인쇄 라인은 FOI 가 없다 */
@@ -252,8 +279,9 @@ describeIfDb('orderFulfillmentPhaseSql — 진행 단계 사다리 한 벌 (K6 P
       const w = await f.seedWorld(tx);
       const o = await f.seedOrder(tx);
       const { foItemId } = await seedSupplierShare(tx, w, o, { stage: 'forwarded' });
-      // 화면은 «배송 중»이고 셀프취소는 막히지만(any_shipped) 출고 수량은 0 이다 — 관리자 상자 전 취소는 지금처럼 된다
-      expect(await phaseOf(tx, o)).toEqual(['shipping', 'shipping', true]);
+      // 아직 출고되지 않아 «준비 중»이다. 고객 셀프취소는 넘김 사실로 따로 막는다.
+      expect(await phaseOf(tx, o)).toEqual(['preparing', 'preparing', false]);
+      expect((await readOrderFulfillmentPhases(tx, [o.salesOrderId])).get(o.salesOrderId)?.hasForwarded).toBe(true);
       const [item] = await tx
         .select({ shippedQty: wmsTables.fulfillmentOrderItems.shippedQty })
         .from(wmsTables.fulfillmentOrderItems)
@@ -271,22 +299,83 @@ describeIfDb('orderFulfillmentPhaseSql — 진행 단계 사다리 한 벌 (K6 P
     });
   });
 
-  it('completed drop-ship shows delivered', async () => {
+  it('공급처 상자 하나는 발송하고 하나는 넘기기만 하면 배송 중이다', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = await f.seedWorld(tx);
       const o = await f.seedOrder(tx);
-      await seedCompletedDropShip(tx, w, o);
-      // 배송완료 수량은 0(감지 없음)이지만 partner_completed ≥ required 라 «배송 완료»다(스펙 §4.6 «지금 동작을 유지»)
+      const first = await seedSupplierShare(tx, w, o, { stage: 'shipped' });
+      const [secondLine] = await tx
+        .insert(wmsTables.salesOrderLines)
+        .values({
+          salesOrderId: o.salesOrderId,
+          variantId: randomUUID(),
+          productName: 'DIRECT-2',
+          quantity: 1,
+          unitPrice: 1000,
+        })
+        .returning();
+      await seedSupplierShare(
+        tx,
+        w,
+        { salesOrderId: o.salesOrderId, lineId: secondLine.id },
+        {
+          stage: 'forwarded',
+          foId: first.foId,
+        },
+      );
+
+      expect(await phaseOf(tx, o)).toEqual(['shipping', 'shipping', true]);
+      expect((await readOrderFulfillmentPhases(tx, [o.salesOrderId])).get(o.salesOrderId)?.hasForwarded).toBe(true);
+    });
+  });
+
+  it('발송만 된 공급처 주문은 배송 중이다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await f.seedWorld(tx);
+      const o = await f.seedOrder(tx);
+      await seedShippedSupplierBox(tx, w, o);
+      expect(await phaseOf(tx, o)).toEqual(['shipping', 'shipping', true]);
+    });
+  });
+
+  it('공급처의 실제 배송완료 추적이 남으면 배송 완료다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await f.seedWorld(tx);
+      const o = await f.seedOrder(tx);
+      const box = await seedShippedSupplierBox(tx, w, o);
+
+      await markSupplierDelivered(tx, box.shipmentId);
+
       expect(await phaseOf(tx, o)).toEqual(['delivered', 'delivered', true]);
     });
   });
 
-  /** 섞인 주문 — 창고 라인(배송완료 소포 하나) + 직배 라인(입점사 상자 하나, 같은 FO) */
-  async function seedMixedDeliveredOrder(tx: DbTx, w: f.World, stage: 'forwarded' | 'shipped'): Promise<Order> {
+  it('공급처 상자가 이동 중이어도 배송 완료 추적 전에는 배송 중이다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await f.seedWorld(tx);
+      const o = await f.seedOrder(tx);
+      const box = await seedShippedSupplierBox(tx, w, o);
+
+      await tx
+        .update(wmsTables.shipments)
+        .set({ status: 'in_transit' })
+        .where(eq(wmsTables.shipments.id, box.shipmentId));
+
+      expect(await phaseOf(tx, o)).toEqual(['shipping', 'shipping', true]);
+    });
+  });
+
+  /** 섞인 주문 — 창고 라인(실제 발송한 소포 하나) + 직배 라인(입점사 상자 하나, 같은 FO) */
+  async function seedMixedDispatchedOrder(
+    tx: DbTx,
+    w: f.World,
+    stage: 'forwarded' | 'shipped',
+    delivered = true,
+  ): Promise<Order & { supplierShipmentId: string }> {
     const o = await f.seedOrder(tx);
     const fo = await f.seedFo(tx, w, o, { status: 'processing' });
     const box = await f.seedBox(tx, w, [fo.foItemId], { status: 'planned' });
-    await dispatch(tx, w, box, fo.foItemId, 1, true);
+    await dispatch(tx, w, box, fo.foItemId, 1, delivered);
     const [directLine] = await tx
       .insert(wmsTables.salesOrderLines)
       .values({
@@ -297,14 +386,64 @@ describeIfDb('orderFulfillmentPhaseSql — 진행 단계 사다리 한 벌 (K6 P
         unitPrice: 1000,
       })
       .returning();
-    await seedSupplierShare(tx, w, { salesOrderId: o.salesOrderId, lineId: directLine.id }, { stage, foId: fo.foId });
-    return o;
+    const supplierBox = await seedSupplierShare(
+      tx,
+      w,
+      { salesOrderId: o.salesOrderId, lineId: directLine.id },
+      { stage, foId: fo.foId },
+    );
+    return { ...o, supplierShipmentId: supplierBox.shipmentId };
   }
 
-  it('warehouse delivered and drop-ship shipped is delivered', async () => {
+  it('창고 몫만 배송 완료되고 공급처 몫은 발송이면 배송 중이다', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = await f.seedWorld(tx);
-      const o = await seedMixedDeliveredOrder(tx, w, 'shipped');
+      const o = await seedMixedDispatchedOrder(tx, w, 'shipped');
+      expect(await phaseOf(tx, o)).toEqual(['shipping', 'shipping', true]);
+    });
+  });
+
+  it('창고와 공급처 몫 모두 실제 배송 완료되면 주문도 완료다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await f.seedWorld(tx);
+      const o = await seedMixedDispatchedOrder(tx, w, 'shipped');
+
+      await markSupplierDelivered(tx, o.supplierShipmentId);
+
+      expect(await phaseOf(tx, o)).toEqual(['delivered', 'delivered', true]);
+    });
+  });
+
+  it('공급처 상자 둘 중 하나만 실제 배송 완료면 주문은 계속 배송 중이다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await f.seedWorld(tx);
+      const o = await f.seedOrder(tx);
+      const first = await seedShippedSupplierBox(tx, w, o);
+      const [line] = await tx
+        .insert(wmsTables.salesOrderLines)
+        .values({
+          salesOrderId: o.salesOrderId,
+          variantId: randomUUID(),
+          productName: 'DIRECT-2',
+          quantity: 1,
+          unitPrice: 1000,
+        })
+        .returning();
+      const second = await seedSupplierShare(
+        tx,
+        w,
+        { salesOrderId: o.salesOrderId, lineId: line.id },
+        { stage: 'shipped', foId: first.foId },
+      );
+      await tx
+        .update(wmsTables.fulfillmentOrders)
+        .set({ totalQty: 2 })
+        .where(eq(wmsTables.fulfillmentOrders.id, first.foId));
+
+      await markSupplierDelivered(tx, first.shipmentId);
+      expect(await phaseOf(tx, o)).toEqual(['shipping', 'shipping', true]);
+
+      await markSupplierDelivered(tx, second.shipmentId);
       expect(await phaseOf(tx, o)).toEqual(['delivered', 'delivered', true]);
     });
   });
@@ -312,8 +451,17 @@ describeIfDb('orderFulfillmentPhaseSql — 진행 단계 사다리 한 벌 (K6 P
   it('warehouse delivered and drop-ship forwarded is shipping', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = await f.seedWorld(tx);
-      const o = await seedMixedDeliveredOrder(tx, w, 'forwarded');
+      const o = await seedMixedDispatchedOrder(tx, w, 'forwarded');
       expect(await phaseOf(tx, o)).toEqual(['shipping', 'shipping', true]);
+    });
+  });
+
+  it('창고 상자는 나갔고 공급처 상자는 넘기기만 한 주문은 배송 중이다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await f.seedWorld(tx);
+      const o = await seedMixedDispatchedOrder(tx, w, 'forwarded', false);
+      expect(await phaseOf(tx, o)).toEqual(['shipping', 'shipping', true]);
+      expect((await readOrderFulfillmentPhases(tx, [o.salesOrderId])).get(o.salesOrderId)?.hasForwarded).toBe(true);
     });
   });
 
@@ -596,12 +744,12 @@ describeIfDb('orderFulfillmentPhaseSql — 진행 단계 사다리 한 벌 (K6 P
   // ── SO pending 은 단계 칸이 없고, 고객 단계는 SO shipped 칸도 타지 않는다 (R13) ──
   // 진행 중 주문은 `pending` 이다(생성이 pending 으로 넣고 confirm 을 부르는 화면이 없다).
 
-  it('pending order with completed drop-ship shows delivered to the customer', async () => {
+  it('pending 주문의 공급처 상자도 발송만으로 배송 완료가 되지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = await f.seedWorld(tx);
       const o = await f.seedOrder(tx, { status: 'pending' });
-      await seedCompletedDropShip(tx, w, o);
-      expect(await phaseOf(tx, o)).toEqual(['delivered', 'delivered', true]);
+      await seedShippedSupplierBox(tx, w, o);
+      expect(await phaseOf(tx, o)).toEqual(['shipping', 'shipping', true]);
     });
   });
 
@@ -627,14 +775,13 @@ describeIfDb('orderFulfillmentPhaseSql — 진행 단계 사다리 한 벌 (K6 P
     });
   });
 
-  it('cellmate shipped order with completed drop-ship shows delivered to the customer', async () => {
+  it('외부 출고 주문도 공급처 상자 발송만으로 고객에게 배송 완료로 보이지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = await f.seedWorld(tx);
       const o = await f.seedOrder(tx, { status: 'pending' });
-      await seedCompletedDropShip(tx, w, o);
+      await seedShippedSupplierBox(tx, w, o);
       await markCellmateShipped(tx, o);
-      // SO shipped 는 고객에게 «배송 중» 이상이지만, 사실이 배송완료면 배송완료다
-      expect(await phaseOf(tx, o)).toEqual(['external_shipped', 'delivered', true]);
+      expect(await phaseOf(tx, o)).toEqual(['external_shipped', 'shipping', true]);
     });
   });
 
@@ -651,7 +798,8 @@ describeIfDb('orderFulfillmentPhaseSql — 진행 단계 사다리 한 벌 (K6 P
       const service = storeServiceFor(tx);
 
       const actions = await service.getActions(o.salesOrderId, customerId);
-      expect(actions.cancelUnavailableReason).toBe('already_shipped');
+      // 송장이 아직 없어 화면은 «상품 준비 중» 사유로 말한다. 취소는 버튼도 서버도 막는다
+      expect(actions.cancelUnavailableReason).toBe('already_processing');
       expect(actions.availableActions).not.toContain('cancel');
 
       const refusal = await service
@@ -691,7 +839,7 @@ describeIfDb('orderFulfillmentPhaseSql — 진행 단계 사다리 한 벌 (K6 P
 
       // 입점사 상자는 창고 상자 목록에 끼지 않는다 — 끼면 7개, 그것도 넘김 전 상자가 «준비 중»·발송이 «배송 중»으로 두 번 센다
       const actions = await storeServiceFor(tx).getActions(o.salesOrderId, customerId);
-      expect(actions.shipmentProgress).toEqual({ total: 4, shipped: 3, delivered: 2 });
+      expect(actions.shipmentProgress).toEqual({ total: 4, shipped: 2, delivered: 1 });
     });
   });
 
@@ -719,15 +867,22 @@ describeIfDb('orderFulfillmentPhaseSql — 진행 단계 사다리 한 벌 (K6 P
     async function addLine(tx: DbTx, o: Order): Promise<string> {
       const [line] = await tx
         .insert(wmsTables.salesOrderLines)
-        .values({ salesOrderId: o.salesOrderId, variantId: randomUUID(), productName: 'OP', quantity: 1, unitPrice: 1000 })
+        .values({
+          salesOrderId: o.salesOrderId,
+          variantId: randomUUID(),
+          productName: 'OP',
+          quantity: 1,
+          unitPrice: 1000,
+        })
         .returning();
       return line.id;
     }
 
     async function lineAndOrderPhase(tx: DbTx, o: Order) {
-      const lines = (await tx.execute(
-        digitalLinePhasesSql(sql`select ${o.salesOrderId}::uuid`),
-      )) as unknown as Array<{ sales_order_line_id: string; digital_phase: DigitalLinePhase }>;
+      const lines = (await tx.execute(digitalLinePhasesSql(sql`select ${o.salesOrderId}::uuid`))) as unknown as Array<{
+        sales_order_line_id: string;
+        digital_phase: DigitalLinePhase;
+      }>;
       return {
         lines: Object.fromEntries(lines.map((r) => [r.sales_order_line_id, r.digital_phase])),
         order: await phaseOf(tx, o),
@@ -833,7 +988,7 @@ describeIfDb('orderFulfillmentPhaseSql — 진행 단계 사다리 한 벌 (K6 P
         const customerId = randomUUID();
         const o = await f.seedOrder(tx, { status: 'pending' });
         await tx.update(wmsTables.salesOrders).set({ customerId }).where(eq(wmsTables.salesOrders.id, o.salesOrderId));
-        await seedCompletedDropShip(tx, w, o);
+        await seedShippedSupplierBox(tx, w, o);
         await markCellmateShipped(tx, o);
         const actions = await storeService(tx).getActions(o.salesOrderId, customerId);
         expect(actions.availableActions).not.toContain('return');

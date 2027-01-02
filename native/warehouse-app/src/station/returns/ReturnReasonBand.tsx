@@ -10,7 +10,9 @@ export function ReturnReasonBand({ view }: { view: ReturnView }) {
       <div
         className={cn(
           'rounded-md px-3 py-2.5 text-base font-semibold',
-          seller ? 'bg-[#fff7e6] text-[#9a681c]' : 'bg-[#f4f4f5] text-[#27272a]'
+          seller
+            ? 'bg-[#f4f4f5] font-bold text-[#18181b]'
+            : 'bg-[#f4f4f5] text-[#27272a]'
         )}
       >
         {RETURN_REASON_LABELS.get(view.reason) ?? view.reason} ·{' '}

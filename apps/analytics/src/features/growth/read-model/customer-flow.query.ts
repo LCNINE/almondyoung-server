@@ -139,6 +139,16 @@ function customerOrdersCte(until: Date): SQL {
     )`;
 }
 
+// 고객마다 첫 구매 다음 날짜의 주문을 상관 서브쿼리로 찾으면 CTE 에 인덱스가 없어 고객 수 × 주문 수를 훑는다(쿼리 하나에 수 초).
+// 공용 CTE 에 넣으면 firsts 참조가 늘어 다른 쿼리에서 인라인이 막히므로 쓰는 쿼리에만 붙인다.
+const secondsCte = sql`
+    seconds as (
+      select o.customer_id, min(o.day) as second_day
+      from orders o join firsts f using (customer_id)
+      where o.day > f.first_day
+      group by 1
+    )`;
+
 @Injectable()
 export class CustomerFlowQuery {
   constructor(@InjectTypedDb<typeof analyticsSchema>() private readonly dbService: DbService<typeof analyticsSchema>) {}
@@ -225,11 +235,10 @@ export class CustomerFlowQuery {
         this.rows(accountingSql({ from, to }, prev)),
         this.rows(accountingSql(prev, prevPrev)),
         this.rows(sql`
-          with ${cte},
+          with ${cte}, ${secondsCte},
           cohort as (
-            select f.customer_id, f.first_day, to_char(f.first_day, 'YYYY-MM') as cohort_month,
-              (select min(o.day) from orders o where o.customer_id = f.customer_id and o.day > f.first_day) as second_day
-            from firsts f where f.first_day >= ${cohortStart}::date and f.first_day <= ${to}::date
+            select f.customer_id, f.first_day, to_char(f.first_day, 'YYYY-MM') as cohort_month, s.second_day
+            from firsts f left join seconds s using (customer_id) where f.first_day >= ${cohortStart}::date and f.first_day <= ${to}::date
           )
           select cohort_month, count(*) as size,
             ${sql.join(
@@ -242,12 +251,10 @@ export class CustomerFlowQuery {
             )}
           from cohort group by 1 order by 1`),
         this.rows(sql`
-          with ${cte},
+          with ${cte}, ${secondsCte},
           cohort as (
-            select f.first_day,
-              exists (select 1 from orders o where o.customer_id = f.customer_id
-                        and o.day > f.first_day and o.day <= f.first_day + ${headlineDays}::int) as repeated
-            from firsts f where f.first_day between ${headPrevFrom}::date and ${headCurTo}::date
+            select f.first_day, coalesce(s.second_day <= f.first_day + ${headlineDays}::int, false) as repeated
+            from firsts f left join seconds s using (customer_id) where f.first_day between ${headPrevFrom}::date and ${headCurTo}::date
           )
           select
             count(*) filter (where first_day >= ${headCurFrom}::date) as cur_n,
@@ -256,24 +263,24 @@ export class CustomerFlowQuery {
             count(*) filter (where first_day < ${headCurFrom}::date and repeated) as prev_r
           from cohort`),
         this.rows(sql`
-          with ${cte},
+          with ${cte}, ${secondsCte},
           gaps as (
-            select (select min(o.day) from orders o where o.customer_id = f.customer_id and o.day > f.first_day) - f.first_day as gap
-            from firsts f where f.first_day > ${today}::date - 365
+            select s.second_day - f.first_day as gap
+            from firsts f left join seconds s using (customer_id) where f.first_day > ${today}::date - 365
           )
           select percentile_cont(array[0.25, 0.5, 0.75]) within group (order by gap) as p, count(gap) as n
           from gaps where gap is not null`),
         this.rows(sql`
-          with ${cte},
+          with ${cte}, ${secondsCte},
           gaps as (
-            select (select min(o.day) from orders o where o.customer_id = f.customer_id and o.day > f.first_day) - f.first_day as gap
-            from firsts f where f.first_day > ${today}::date - 365
+            select s.second_day - f.first_day as gap
+            from firsts f left join seconds s using (customer_id) where f.first_day > ${today}::date - 365
           ),
           q as (select percentile_cont(0.25) within group (order by gap) as lo,
                        percentile_cont(0.75) within group (order by gap) as hi from gaps where gap is not null),
           singles as (
-            select f.customer_id, ${today}::date - f.first_day as age from firsts f
-            where not exists (select 1 from orders o where o.customer_id = f.customer_id and o.day > f.first_day)
+            select f.customer_id, ${today}::date - f.first_day as age
+            from firsts f left join seconds s using (customer_id) where s.customer_id is null
           )
           select (select lo from q) as lo, (select hi from q) as hi,
             (select count(*) from singles, q where singles.age between floor(q.lo) and ceil(q.hi)) as due`),

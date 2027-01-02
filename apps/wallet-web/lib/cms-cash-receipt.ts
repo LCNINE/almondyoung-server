@@ -15,13 +15,18 @@ export function defaultCashReceiptNumber(choice: CashReceiptChoice): string {
   return choice.holderType === 'business' ? choice.payerNumber : choice.phone;
 }
 
-/** 효성에 보낼 현금영수증 번호. 끄면 빈 값이다. */
 export function resolveCashReceiptNumber(choice: CashReceiptChoice): string {
   if (!choice.cashReceipt) return '';
 
   const custom = choice.cashReceiptNumber.replace(/\D/g, '');
 
   return custom || defaultCashReceiptNumber(choice);
+}
+
+export function appendCashReceiptNumber(formData: FormData, choice: CashReceiptChoice, touched = true): void {
+  if (!touched) return;
+
+  formData.append('cashReceiptNumber', resolveCashReceiptNumber(choice));
 }
 
 export function isValidCashReceiptNumber(digits: string): boolean {

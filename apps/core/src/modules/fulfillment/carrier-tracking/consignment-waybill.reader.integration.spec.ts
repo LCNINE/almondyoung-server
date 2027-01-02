@@ -8,7 +8,7 @@ import { inRollbackTx, makeDbService, seedHolder } from '../services/__support__
 import { labelOrderNoOf } from '../waybill/waybill.reader';
 import { FulfillmentCommandService } from '../services/fulfillment-command.service';
 import { ConsignmentHandoverTargetReader } from './consignment-handover-target.reader';
-import { ConsignmentHandoverStaleError } from './consignment-handover.errors';
+import { ConsignmentHandoverStaleError, ConsignmentRevocationStaleError } from './consignment-handover.errors';
 import { ConsignmentHandoverManager } from './consignment-handover.manager';
 import { SAME_ORDER_HANDOVER_LIMIT } from './consignment-handover.judge';
 import { ConsignmentHandoverDrizzleStore } from './consignment-handover.store';
@@ -386,6 +386,7 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
             handoverDispatchAttemptId: now.attemptId,
             trackingNo: now.trackingNo,
             salesOrderIds: [box.salesOrderId],
+            attention: null,
           },
         ]);
         const locks = await tx.execute<{ n: number }>(sql`
@@ -405,7 +406,12 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         });
         await dispatch(tx, box.shipmentId, { attemptNo: 2 });
         await expect(
-          manager(tx).record({ holderId, dispatchAttemptIds: [old.attemptId] }, `k-${randomUUID()}`, actor, new Date()),
+          manager(tx).record(
+            { holderId, dispatchAttemptIds: [old.attemptId], method: 'excel' },
+            `k-${randomUUID()}`,
+            actor,
+            new Date(),
+          ),
         ).rejects.toBeInstanceOf(ConsignmentHandoverStaleError);
         expect(await savedFor(tx, [box.shipmentId])).toEqual([]);
       });
@@ -430,13 +436,13 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         const db2 = await dispatch(tx, b.shipmentId);
         const key = `k-${randomUUID()}`;
         const first = await manager(tx).record(
-          { holderId, dispatchAttemptIds: [da.attemptId, db2.attemptId] },
+          { holderId, dispatchAttemptIds: [da.attemptId, db2.attemptId], method: 'excel' },
           key,
           actor,
           new Date(),
         );
         const again = await manager(tx).record(
-          { holderId, dispatchAttemptIds: [db2.attemptId, da.attemptId] },
+          { holderId, dispatchAttemptIds: [db2.attemptId, da.attemptId], method: 'excel' },
           key,
           actor,
           new Date(),
@@ -444,7 +450,7 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         expect(again).toEqual(first);
         expect(await savedFor(tx, [a.shipmentId, b.shipmentId])).toHaveLength(2);
         await expect(
-          manager(tx).record({ holderId, dispatchAttemptIds: [da.attemptId] }, key, actor, new Date()),
+          manager(tx).record({ holderId, dispatchAttemptIds: [da.attemptId], method: 'excel' }, key, actor, new Date()),
         ).rejects.toMatchObject({ response: { code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH' } });
       });
     });
@@ -460,9 +466,19 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         const now = await dispatch(tx, box.shipmentId, { attemptNo: 2 });
         const key = `k-${randomUUID()}`;
         await expect(
-          manager(tx).record({ holderId, dispatchAttemptIds: [old.attemptId] }, key, actor, new Date()),
+          manager(tx).record(
+            { holderId, dispatchAttemptIds: [old.attemptId], method: 'excel' },
+            key,
+            actor,
+            new Date(),
+          ),
         ).rejects.toBeInstanceOf(ConsignmentHandoverStaleError);
-        const ok = await manager(tx).record({ holderId, dispatchAttemptIds: [now.attemptId] }, key, actor, new Date());
+        const ok = await manager(tx).record(
+          { holderId, dispatchAttemptIds: [now.attemptId], method: 'excel' },
+          key,
+          actor,
+          new Date(),
+        );
         expect(ok.recorded).toBe(1);
         expect((await savedFor(tx, [box.shipmentId])).map((h) => h.trackingNo)).toEqual([now.trackingNo]);
       });
@@ -476,7 +492,12 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         const d = await dispatch(tx, box.shipmentId);
         await dispatch(tx, other.shipmentId);
         const at = new Date('2026-01-05T03:00:00Z');
-        await manager(tx).record({ holderId, dispatchAttemptIds: [d.attemptId] }, `k-${randomUUID()}`, actor, at);
+        await manager(tx).record(
+          { holderId, dispatchAttemptIds: [d.attemptId], method: 'excel' },
+          `k-${randomUUID()}`,
+          actor,
+          at,
+        );
         const expected = [
           {
             dispatchAttemptId: d.attemptId,
@@ -485,6 +506,8 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
             trackingNo: d.trackingNo,
             handedOverAt: at,
             recordedBy: actor.id,
+            method: 'excel',
+            kind: 'handover',
           },
         ];
         expect(await savedFor(tx, [box.shipmentId])).toEqual(expected);
@@ -502,9 +525,14 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         const d = await dispatch(tx, box.shipmentId);
         const first = { id: randomUUID(), roles: [] };
         const at = new Date('2026-01-05T03:00:00Z');
-        await manager(tx).record({ holderId, dispatchAttemptIds: [d.attemptId] }, `k-${randomUUID()}`, first, at);
+        await manager(tx).record(
+          { holderId, dispatchAttemptIds: [d.attemptId], method: 'excel' },
+          `k-${randomUUID()}`,
+          first,
+          at,
+        );
         const second = await manager(tx).record(
-          { holderId, dispatchAttemptIds: [d.attemptId] },
+          { holderId, dispatchAttemptIds: [d.attemptId], method: 'excel' },
           `k-${randomUUID()}`,
           actor,
           new Date('2026-01-05T03:05:00Z'),
@@ -523,7 +551,12 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         const now = await dispatch(tx, box.shipmentId);
         const other = { id: randomUUID(), roles: [] };
         const record = (who: typeof actor, at: string) =>
-          manager(tx).record({ holderId, dispatchAttemptIds: [now.attemptId] }, `k-${randomUUID()}`, who, new Date(at));
+          manager(tx).record(
+            { holderId, dispatchAttemptIds: [now.attemptId], method: 'excel' },
+            `k-${randomUUID()}`,
+            who,
+            new Date(at),
+          );
         await record(actor, '2026-01-05T01:00:00Z');
         await record(actor, '2026-01-05T02:00:00Z');
         await record(other, '2026-01-05T01:30:00Z');
@@ -542,7 +575,12 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         const box = await seedBox(tx, warehouseId, holderId, holderId);
         const old = await dispatch(tx, box.shipmentId, { dispatchedAt: new Date(Date.now() - 2 * HOUR) });
         const at = new Date('2026-01-05T03:00:00Z');
-        await manager(tx).record({ holderId, dispatchAttemptIds: [old.attemptId] }, `k-${randomUUID()}`, actor, at);
+        await manager(tx).record(
+          { holderId, dispatchAttemptIds: [old.attemptId], method: 'excel' },
+          `k-${randomUUID()}`,
+          actor,
+          at,
+        );
         const now = await recallAndRedispatch(tx, box.shipmentId, old.attemptId);
 
         const before = await reader(tx).forHolder(holderId, recent(), tx);
@@ -557,11 +595,18 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
             trackingNo: old.trackingNo,
             handedOverAt: at,
             recordedBy: actor.id,
+            method: 'excel',
+            kind: 'handover',
           },
         });
 
         const later = new Date('2026-01-05T04:00:00Z');
-        await manager(tx).record({ holderId, dispatchAttemptIds: [now.attemptId] }, `k-${randomUUID()}`, actor, later);
+        await manager(tx).record(
+          { holderId, dispatchAttemptIds: [now.attemptId], method: 'excel' },
+          `k-${randomUUID()}`,
+          actor,
+          later,
+        );
         const after = await reader(tx).forHolder(holderId, recent(), tx);
         expect(after.shipments[0].handover).toEqual({
           state: 'handed',
@@ -570,6 +615,8 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
             trackingNo: now.trackingNo,
             handedOverAt: later,
             recordedBy: actor.id,
+            method: 'excel',
+            kind: 'handover',
           },
         });
       });
@@ -581,12 +628,19 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         const box = await seedBox(tx, warehouseId, holderId, holderId);
         const old = await dispatch(tx, box.shipmentId, { dispatchedAt: new Date(Date.now() - 2 * HOUR) });
         const at = new Date('2026-01-05T03:00:00Z');
-        await manager(tx).record({ holderId, dispatchAttemptIds: [old.attemptId] }, `k-${randomUUID()}`, actor, at);
+        await manager(tx).record(
+          { holderId, dispatchAttemptIds: [old.attemptId], method: 'excel' },
+          `k-${randomUUID()}`,
+          actor,
+          at,
+        );
         const handedOld = {
           dispatchAttemptId: old.attemptId,
           trackingNo: old.trackingNo,
           handedOverAt: at,
           recordedBy: actor.id,
+          method: 'excel',
+          kind: 'handover',
         };
 
         await recall(tx, old.attemptId);
@@ -599,7 +653,12 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         expect(recalled.shipments[0].handover).toEqual({ state: 'handed_number_invalid', lastOld: handedOld });
         // 무효가 된 번호로는 다시 기록할 수 없다 — 아무것도 남지 않는다
         await expect(
-          manager(tx).record({ holderId, dispatchAttemptIds: [old.attemptId] }, `k-${randomUUID()}`, actor, new Date()),
+          manager(tx).record(
+            { holderId, dispatchAttemptIds: [old.attemptId], method: 'excel' },
+            `k-${randomUUID()}`,
+            actor,
+            new Date(),
+          ),
         ).rejects.toBeInstanceOf(ConsignmentHandoverStaleError);
         expect(await savedFor(tx, [box.shipmentId])).toHaveLength(1);
 
@@ -607,6 +666,106 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         const redispatched = await reader(tx).forHolder(holderId, recent(), tx);
         expect(redispatched.shipments[0].handoverDispatchAttemptId).toBe(now.attemptId);
         expect(redispatched.shipments[0].handover).toEqual({ state: 'correction_needed', lastOld: handedOld });
+      });
+    });
+
+    it('알린 번호를 되돌린 상자에 무효 알림을 남기면 무효 알림함으로 보이고, 다시 출고해도 정정 대상이 아니다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const box = await seedBox(tx, warehouseId, holderId, holderId);
+        const old = await dispatch(tx, box.shipmentId, { dispatchedAt: new Date(Date.now() - 2 * HOUR) });
+        await manager(tx).record(
+          { holderId, dispatchAttemptIds: [old.attemptId], method: 'excel' },
+          `k-${randomUUID()}`,
+          actor,
+          new Date('2026-01-05T03:00:00Z'),
+        );
+        await recall(tx, old.attemptId);
+
+        const at = new Date('2026-01-05T04:00:00Z');
+        const result = await manager(tx).revoke(
+          { holderId, shipmentIds: [box.shipmentId], method: 'phone' },
+          `k-${randomUUID()}`,
+          actor,
+          at,
+        );
+        expect(result).toEqual({ revoked: 1, revokedAt: at.toISOString(), previouslyRevoked: [] });
+        const saved = await savedFor(tx, [box.shipmentId]);
+        expect(saved.map((h) => [h.kind, h.method, h.trackingNo])).toEqual([
+          ['handover', 'excel', old.trackingNo],
+          ['revoke', 'phone', old.trackingNo],
+        ]);
+
+        const page = await reader(tx).forHolder(holderId, recent(), tx);
+        expect(page.shipments[0].handover).toEqual({
+          state: 'revoked',
+          last: {
+            dispatchAttemptId: old.attemptId,
+            trackingNo: old.trackingNo,
+            handedOverAt: at,
+            recordedBy: actor.id,
+            method: 'phone',
+            kind: 'revoke',
+          },
+        });
+
+        // 같은 상자에 다시 누르면 새로 남기지 않고 앞선 무효 알림을 알려 준다
+        const again = await manager(tx).revoke(
+          { holderId, shipmentIds: [box.shipmentId], method: 'email' },
+          `k-${randomUUID()}`,
+          actor,
+          new Date('2026-01-05T05:00:00Z'),
+        );
+        expect(again.revoked).toBe(0);
+        expect(again.previouslyRevoked).toEqual([
+          {
+            shipmentId: box.shipmentId,
+            dispatchAttemptId: old.attemptId,
+            recordedBy: actor.id,
+            handedOverAt: at.toISOString(),
+            method: 'phone',
+          },
+        ]);
+
+        await dispatch(tx, box.shipmentId, { attemptNo: 2 });
+        const redispatched = await reader(tx).forHolder(holderId, recent(), tx);
+        expect(redispatched.shipments[0].handover).toEqual({ state: 'not_handed' });
+      });
+    });
+
+    it('지금 번호가 있는 상자·다른 화주 상자에는 무효 알림을 남기지 않고 거절한다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const live = await seedBox(tx, warehouseId, holderId, holderId);
+        const d = await dispatch(tx, live.shipmentId);
+        await manager(tx).record(
+          { holderId, dispatchAttemptIds: [d.attemptId], method: 'excel' },
+          `k-${randomUUID()}`,
+          actor,
+          new Date(),
+        );
+        await expect(
+          manager(tx).revoke(
+            { holderId, shipmentIds: [live.shipmentId], method: 'phone' },
+            `k-${randomUUID()}`,
+            actor,
+            new Date(),
+          ),
+        ).rejects.toBeInstanceOf(ConsignmentRevocationStaleError);
+
+        const { holderId: otherHolderId } = await seedHolder(tx);
+        const theirs = await seedBox(tx, warehouseId, otherHolderId, otherHolderId);
+        const td = await dispatch(tx, theirs.shipmentId);
+        await recall(tx, td.attemptId);
+        await expect(
+          manager(tx).revoke(
+            { holderId, shipmentIds: [theirs.shipmentId], method: 'phone' },
+            `k-${randomUUID()}`,
+            actor,
+            new Date(),
+          ),
+        ).rejects.toBeInstanceOf(ConsignmentRevocationStaleError);
+        expect((await savedFor(tx, [live.shipmentId, theirs.shipmentId])).map((h) => h.kind)).toEqual(['handover']);
       });
     });
 
@@ -618,7 +777,12 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         const od = await dispatch(tx, other.shipmentId, { dispatchedAt: new Date(Date.now() - 3 * HOUR) });
         await dispatch(tx, box.shipmentId);
         const at = new Date('2026-01-05T03:00:00Z');
-        await manager(tx).record({ holderId, dispatchAttemptIds: [od.attemptId] }, `k-${randomUUID()}`, actor, at);
+        await manager(tx).record(
+          { holderId, dispatchAttemptIds: [od.attemptId], method: 'excel' },
+          `k-${randomUUID()}`,
+          actor,
+          at,
+        );
         // 그 기록이 이 상자의 주문도 알린 것으로 남은 경우(상자가 나뉘거나 대체됨)
         const [h] = await tx
           .select({ id: wmsTables.consignmentWaybillHandovers.id })
@@ -655,7 +819,7 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         await dispatch(tx, box.shipmentId);
         const td = await dispatch(tx, theirs.shipmentId);
         await manager(tx).record(
-          { holderId: otherHolderId, dispatchAttemptIds: [td.attemptId] },
+          { holderId: otherHolderId, dispatchAttemptIds: [td.attemptId], method: 'excel' },
           `k-${randomUUID()}`,
           actor,
           new Date(),
@@ -686,7 +850,7 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
       const other = await seedBox(tx, ctx.warehouseId, ownerId, ownerId);
       const d = await dispatch(tx, other.shipmentId, { dispatchedAt: new Date(Date.now() - 3 * HOUR) });
       await manager(tx).record(
-        { holderId: ownerId, dispatchAttemptIds: [d.attemptId] },
+        { holderId: ownerId, dispatchAttemptIds: [d.attemptId], method: 'excel' },
         `k-${randomUUID()}`,
         actor,
         at,
@@ -709,7 +873,12 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         const actors = Array.from({ length: 6 }, () => ({ id: randomUUID(), roles: [] }));
         for (const [i, a] of actors.entries()) {
           const at = new Date(Date.UTC(2026, 0, 5, 3, i));
-          await manager(tx).record({ holderId, dispatchAttemptIds: [old.attemptId] }, `k-${randomUUID()}`, a, at);
+          await manager(tx).record(
+            { holderId, dispatchAttemptIds: [old.attemptId], method: 'excel' },
+            `k-${randomUUID()}`,
+            a,
+            at,
+          );
         }
         await recallAndRedispatch(tx, box.shipmentId, old.attemptId);
 
@@ -724,6 +893,8 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
             trackingNo: old.trackingNo,
             handedOverAt: new Date(Date.UTC(2026, 0, 5, 3, 5)),
             recordedBy: actors[5].id,
+            method: 'excel',
+            kind: 'handover',
           },
         });
       });
@@ -768,7 +939,7 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         }
         // 이 상자 자신의 번호를 가장 늦게 알린다 — 주문 순위 1등이지만 이 상자의 «다른 상자» 목록에는 들지 않는다
         await manager(tx).record(
-          { holderId, dispatchAttemptIds: [own.attemptId] },
+          { holderId, dispatchAttemptIds: [own.attemptId], method: 'excel' },
           `k-${randomUUID()}`,
           actor,
           new Date(Date.UTC(2026, 0, 5, 5, 0)),

@@ -31,7 +31,16 @@ export interface StoredOperation extends OperationInput {
   requiredPermissions?: string[];
   rejectionRecorded?: true;
   scannedSkuName?: string;
+  serverMessage?: string;
 }
+/** 이만큼 지난 작업은 다시 보내지 않고, 관리자와 처리 내역을 확인하게 한다 */
+const RESEND_LIMIT_MS = 29 * 86_400_000;
+
+export const isTooOldToResend = (
+  { createdAt }: Pick<OperationInput, 'createdAt'>,
+  now: number
+) => now - createdAt >= RESEND_LIMIT_MS;
+
 const unresolved = (o: StoredOperation) =>
   !['confirmed', 'rejected'].includes(o.status);
 
@@ -160,7 +169,8 @@ export function createOperationStore(name = 'almondwms-work-v2') {
     requiredPermissions?: readonly string[],
     errorStatus?: number,
     rejectionRecorded?: boolean,
-    scannedSkuName?: string
+    scannedSkuName?: string,
+    serverMessage?: string
   ) =>
     transaction<void>('readwrite', (s, done) => {
       const r = s.get(id);
@@ -195,6 +205,10 @@ export function createOperationStore(name = 'almondwms-work-v2') {
             scannedSkuName:
               status === 'rejected' && scannedSkuName
                 ? scannedSkuName
+                : undefined,
+            serverMessage:
+              status === 'rejected' && serverMessage
+                ? serverMessage.slice(0, 500)
                 : undefined,
             attempts: r.result.attempts + (status === 'sending' ? 1 : 0),
           });

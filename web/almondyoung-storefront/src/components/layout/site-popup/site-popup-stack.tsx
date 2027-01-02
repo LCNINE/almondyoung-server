@@ -14,8 +14,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import type { SitePopup } from "@/lib/types/ui/site-popup"
-import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
 import { sanitizeNoticeHtml } from "@/lib/utils/sanitize-html"
+import { PopupImage } from "./popup-image"
 import {
   dismissPopup,
   isExternalLink,
@@ -78,6 +78,7 @@ export function SitePopupStack({ popups, countryCode }: Props) {
   const { width, height } = resolvePopupStackSize(popups, path, isDesktop)
 
   const isText = current.contentType !== "image"
+  const imageFileId = popupImageFileId(current, isDesktop)
   const body = isText ? (
     <div
       className="rich-text-content text-foreground px-5 pb-5 text-[15px] leading-7 break-keep"
@@ -85,9 +86,14 @@ export function SitePopupStack({ popups, countryCode }: Props) {
         __html: sanitizeNoticeHtml(current.content ?? ""),
       }}
     />
-  ) : (
-    <PopupImage popup={current} isDesktop={isDesktop} />
-  )
+  ) : imageFileId ? (
+    <PopupImage
+      key={imageFileId}
+      fileId={imageFileId}
+      alt={current.imageAlt ?? current.title}
+      width={width}
+    />
+  ) : null
   const closeLabel = queue.length > 1 ? t("closeAll") : t("close")
 
   return (
@@ -230,29 +236,11 @@ function PopupBodyLink({
   )
 }
 
-function PopupImage({
-  popup,
-  isDesktop,
-}: {
-  popup: SitePopup
-  isDesktop: boolean
-}) {
-  // 모바일 이미지를 따로 올리지 않았으면 PC 이미지를 함께 쓴다.
-  const fileId = isDesktop
+// 모바일 이미지를 따로 올리지 않았으면 PC 이미지를 함께 쓴다.
+function popupImageFileId(popup: SitePopup, isDesktop: boolean) {
+  return isDesktop
     ? (popup.pcImageFileId ?? popup.mobileImageFileId)
     : (popup.mobileImageFileId ?? popup.pcImageFileId)
-
-  if (!fileId) return null
-
-  return (
-    // file-service 공개 URL 을 그대로 쓰므로 next/image 대신 img 사용
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={getThumbnailUrl(fileId)}
-      alt={popup.imageAlt ?? popup.title}
-      className="block w-full"
-    />
-  )
 }
 
 function useIsDesktop(): boolean {

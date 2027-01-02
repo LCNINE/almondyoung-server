@@ -230,7 +230,7 @@ npm run start:prod channel-adater
 ```env
 NAVER_CLIENT_ID=your_client_id
 NAVER_CLIENT_SECRET=your_client_secret
-NAVER_API_ENDPOINT=https://api.commerce.naver.com
+NAVER_API_ENDPOINT=https://api.commerce.naver.com/external/v1
 ```
 
 ### 쿠팡
@@ -301,12 +301,6 @@ COUPANG_API_ENDPOINT=https://api-gateway.coupang.com
 
 ```bash
 npm run test channel-adater
-```
-
-### 통합 테스트
-
-```bash
-npm run test:e2e channel-adater
 ```
 
 ### 채널별 테스트 스크립트

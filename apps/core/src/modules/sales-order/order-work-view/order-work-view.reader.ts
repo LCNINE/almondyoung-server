@@ -259,6 +259,7 @@ export class OrderWorkViewReader {
         .select({
           shipmentId: S.id,
           status: S.status,
+          shippedAt: S.shippedAt,
           supplierId: S.supplierId,
           supplierName: sql<string | null>`max(${wmsTables.suppliers.name})`,
           shipHoldUntil: sql<Date | string | null>`max(${FO.shipHoldUntil}) FILTER (WHERE ${FO.shipHoldUntil} > now())`,
@@ -292,6 +293,7 @@ export class OrderWorkViewReader {
         {
           shipmentId: box.shipmentId,
           status: box.status,
+          shippedAt: box.shippedAt?.toISOString() ?? null,
           supplierBox: box.supplierId !== null,
           supplierName: box.supplierName,
           shipHoldUntil: box.shipHoldUntil === null ? null : new Date(box.shipHoldUntil).toISOString(),

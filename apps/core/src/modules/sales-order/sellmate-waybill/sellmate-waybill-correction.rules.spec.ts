@@ -37,13 +37,13 @@ describe('judgeSellmateWaybillCorrection', () => {
       ).toBeNull();
     });
 
-    it('같은 번호가 다른 주문에 살아 있으면 거절한다', () => {
+    it('합포장 — 같은 번호가 다른 주문에 살아 있어도 되살린다', () => {
       expect(
         judgeSellmateWaybillCorrection(
           { kind: 'restore', trackingNo: null, carrier: null },
           facts({ target: voidedTarget, sameTrackingRows: [{ salesOrderId: 'so-2', voided: false }] }),
         ),
-      ).toBe('SELLMATE_WAYBILL_TRACKING_TAKEN');
+      ).toBeNull();
     });
 
     it('무효인 동안 같은 번호가 WMS 송장으로 나갔으면 거절한다', () => {
@@ -83,22 +83,36 @@ describe('judgeSellmateWaybillCorrection', () => {
       );
     });
 
-    it('다른 업로드 송장의 번호·무효 번호·WMS 번호는 쓰지 않는다', () => {
+    it('이 주문에 이미 있는 번호·이 주문에서 무효가 된 번호·WMS 번호는 쓰지 않는다', () => {
       expect(
         judgeSellmateWaybillCorrection(
           replace('537995363999'),
-          facts({ sameTrackingRows: [{ salesOrderId: 'so-2', voided: false }] }),
+          facts({ sameTrackingRows: [{ salesOrderId: 'so-1', voided: false }] }),
         ),
       ).toBe('SELLMATE_WAYBILL_TRACKING_TAKEN');
       expect(
         judgeSellmateWaybillCorrection(
           replace('537995363999'),
-          facts({ sameTrackingRows: [{ salesOrderId: 'so-2', voided: true }] }),
+          facts({ sameTrackingRows: [{ salesOrderId: 'so-1', voided: true }] }),
         ),
       ).toBe('SELLMATE_WAYBILL_TRACKING_VOIDED');
       expect(judgeSellmateWaybillCorrection(replace('537995363999'), facts({ trackingInWms: true }))).toBe(
         'SELLMATE_WAYBILL_TRACKING_IN_WMS',
       );
+    });
+
+    it('합포장 — 다른 주문에 붙은 번호(무효 포함)로도 바꾼다', () => {
+      expect(
+        judgeSellmateWaybillCorrection(
+          replace('537995363999'),
+          facts({
+            sameTrackingRows: [
+              { salesOrderId: 'so-2', voided: false },
+              { salesOrderId: 'so-3', voided: true },
+            ],
+          }),
+        ),
+      ).toBeNull();
     });
 
     it('무효인 송장은 교체하지 않는다', () => {
@@ -124,6 +138,30 @@ describe('judgeSellmateWaybillCorrection', () => {
       expect(judgeSellmateWaybillCorrection(reassign, facts({ resultOrder: to('shipped', true) }))).toBe(
         'SELLMATE_WAYBILL_ORDER_HAS_WMS_WAYBILL',
       );
+    });
+
+    it('받을 주문에 같은 번호가 이미 있으면 옮기지 않는다', () => {
+      expect(
+        judgeSellmateWaybillCorrection(
+          reassign,
+          facts({ resultOrder: to('shipped'), sameTrackingRows: [{ salesOrderId: 'so-2', voided: false }] }),
+        ),
+      ).toBe('SELLMATE_WAYBILL_TRACKING_TAKEN');
+      expect(
+        judgeSellmateWaybillCorrection(
+          reassign,
+          facts({ resultOrder: to('shipped'), sameTrackingRows: [{ salesOrderId: 'so-2', voided: true }] }),
+        ),
+      ).toBe('SELLMATE_WAYBILL_TRACKING_VOIDED');
+    });
+
+    it('합포장 — 같은 번호가 다른 주문에 있어도 옮긴다', () => {
+      expect(
+        judgeSellmateWaybillCorrection(
+          reassign,
+          facts({ resultOrder: to('shipped'), sameTrackingRows: [{ salesOrderId: 'so-3', voided: false }] }),
+        ),
+      ).toBeNull();
     });
   });
 });

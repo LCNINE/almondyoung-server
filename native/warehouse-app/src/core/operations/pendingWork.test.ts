@@ -74,12 +74,19 @@ describe('describePendingWork', () => {
     const screenOf = (path: string, body: Record<string, unknown> = {}) =>
       describePendingWork([op(path, body)])?.screen;
     expect(screenOf('/inbound/putaway', { quantity: 1 })).toBe('/putaway');
+    expect(screenOf('/inbound/putaway/cancel')).toBe('/putaway');
+    expect(screenOf('/inbound/putaway/batch')).toBe('/stock/putaway');
+    expect(screenOf('/inbound/putaway/undo')).toBe('/stock/putaway');
     expect(screenOf('/movement/move')).toBe('/movement');
+    expect(screenOf('/movement/usual-shelf')).toBe('/stock');
     expect(screenOf('/inbound/cancel')).toBe('/inbound/history');
     expect(
       screenOf('/inventory/inbound-shipments/s-1/boxes/b-1/receive/cancel')
     ).toBe('/inbound/boxes');
     expect(screenOf('/purchase-orders/po-1/receipts')).toBe(
+      '/inbound/purchase-orders/po-1'
+    );
+    expect(screenOf('/purchase-orders/po-1/inspections')).toBe(
       '/inbound/purchase-orders/po-1'
     );
     expect(screenOf('/purchase-orders/receipt-lines/line-1/cancel')).toBe(
@@ -118,6 +125,22 @@ describe('describePendingWork', () => {
       what: '입고 2건(데모 상품 11 ×1 외 1건)·실사 1건(위치 A-01)',
       dontRepeat: '같은 작업을 다시 하지 마세요.',
       screen: '/inbound/quick',
+    });
+  });
+
+  it('선반 변경은 이동이 아니라 선반을 다시 바꾸지 말라고 한다', () => {
+    expect(
+      describePendingWork([
+        op(
+          '/movement/usual-shelf',
+          { skuId: 'sku-1', moves: [] },
+          { summary: '화이트 → Z-02-09' }
+        ),
+      ])
+    ).toEqual({
+      what: '선반 변경 1건(화이트 → Z-02-09)',
+      dontRepeat: '이 상품의 선반을 다시 바꾸지 마세요.',
+      screen: '/stock',
     });
   });
 
@@ -166,4 +189,22 @@ it('workSummary 는 첫 상품과 나머지 종류 수로 줄인다', () => {
       { name: '데모 상품 13', quantity: 1 },
     ])
   ).toBe('데모 상품 11 ×3 외 2종');
+});
+
+describe('인쇄대기 입고', () => {
+  it('입고 작업으로 말하고 입고내역으로 보낸다', () => {
+    expect(
+      describePendingWork([
+        op(
+          '/inventory/label-queue/receive',
+          { ids: ['q1'], warehouseId: 'w-1' },
+          { summary: '펜슬 화이트 ×2' }
+        ),
+      ])
+    ).toEqual({
+      what: '입고 1건(펜슬 화이트 ×2)',
+      dontRepeat: '이 입고를 다시 등록하지 마세요.',
+      screen: '/inbound/history',
+    });
+  });
 });

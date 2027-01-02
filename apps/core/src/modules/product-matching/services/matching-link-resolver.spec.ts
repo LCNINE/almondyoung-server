@@ -7,10 +7,14 @@ function makeResolver() {
   let seq = 0;
   const order: string[] = [];
   const skuCatalogService = {
-    create: jest.fn(async (dto: { name: string; source?: SkuCreationSource }) => {
+    reserveNames: jest.fn().mockResolvedValue(undefined),
+    create: jest.fn(),
+    createStocks: jest.fn(),
+    createBare: jest.fn(async (dto: { name: string; source?: SkuCreationSource }) => {
       order.push(dto.name);
       seq += 1;
-      return { id: `created-${seq}` };
+
+      return { id: `created-${seq}`, name: dto.name, code: `P0000${seq}` };
     }),
   };
   return { resolver: new MatchingLinkResolver(skuCatalogService as never), skuCatalogService, order };
@@ -25,7 +29,7 @@ describe('MatchingLinkResolver', () => {
     const result = await resolver.resolve([{ skuId: EXISTING, quantity: 2 }], trx);
 
     expect(result).toEqual([{ skuId: EXISTING, quantity: 2 }]);
-    expect(skuCatalogService.create).not.toHaveBeenCalled();
+    expect(skuCatalogService.createBare).not.toHaveBeenCalled();
   });
 
   it('creates a SKU on the caller transaction and returns its id', async () => {
@@ -34,9 +38,10 @@ describe('MatchingLinkResolver', () => {
     const result = await resolver.resolve([{ newSku: { name: 'S / 검정' } as never, quantity: 3 }], trx);
 
     expect(result).toEqual([{ skuId: 'created-1', quantity: 3 }]);
-    expect(skuCatalogService.create).toHaveBeenCalledWith(
+    expect(skuCatalogService.createBare).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'S / 검정', source: SkuCreationSource.AUTO_MATCHING }),
       trx,
+      { nameReserved: true },
     );
   });
 
@@ -45,7 +50,7 @@ describe('MatchingLinkResolver', () => {
 
     await resolver.resolve([{ newSku: { name: 'X', source: SkuCreationSource.MANUAL_ENTRY } as never }], trx);
 
-    expect(skuCatalogService.create.mock.calls[0][0].source).toBe(SkuCreationSource.AUTO_MATCHING);
+    expect(skuCatalogService.createBare.mock.calls[0][0].source).toBe(SkuCreationSource.AUTO_MATCHING);
   });
 
   it('preserves input order and creates sequentially', async () => {
@@ -64,6 +69,35 @@ describe('MatchingLinkResolver', () => {
     expect(order).toEqual(['a', 'b']);
   });
 
+  it('checks every new name once before creating the first', async () => {
+    const { resolver, skuCatalogService } = makeResolver();
+
+    await resolver.resolve([{ newSku: { name: 'a' } }, { skuId: EXISTING }, { newSku: { name: 'b' } }], trx);
+
+    expect(skuCatalogService.reserveNames.mock.calls).toEqual([[['a', 'b'], trx, undefined]]);
+    expect(skuCatalogService.reserveNames.mock.invocationCallOrder[0]).toBeLessThan(
+      skuCatalogService.createBare.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('creates nothing when a new name is refused', async () => {
+    const { resolver, skuCatalogService } = makeResolver();
+
+    skuCatalogService.reserveNames.mockRejectedValueOnce(new Error('refused'));
+
+    await expect(resolver.resolve([{ newSku: { name: 'a' } }], trx)).rejects.toThrow('refused');
+    expect(skuCatalogService.createBare).not.toHaveBeenCalled();
+  });
+
+  it('does not check names the caller already reserved', async () => {
+    const { resolver, skuCatalogService } = makeResolver();
+
+    await resolver.resolve([{ newSku: { name: 'a' } }], trx, { namesReserved: true });
+
+    expect(skuCatalogService.reserveNames).not.toHaveBeenCalled();
+    expect(skuCatalogService.createBare).toHaveBeenCalledTimes(1);
+  });
+
   it('defaults and normalizes quantity', async () => {
     const { resolver } = makeResolver();
 
@@ -78,5 +112,29 @@ describe('MatchingLinkResolver', () => {
   it('returns an empty list for no links', async () => {
     const { resolver } = makeResolver();
     expect(await resolver.resolve([], trx)).toEqual([]);
+  });
+
+  it('연결 없이 재고만 만들 때는 요청을 그대로 넘기고 옵션과 짝지어 id, 이름, 코드를 돌려준다', async () => {
+    const { resolver, skuCatalogService } = makeResolver();
+    const newStocks = [
+      { variantId: 'variant-1', newSku: { id: EXISTING, name: '레드' } },
+      { variantId: 'variant-2', newSku: { name: '블루' } },
+    ];
+
+    skuCatalogService.createStocks.mockResolvedValueOnce([
+      { id: EXISTING, name: '레드', code: 'P00001' },
+      { id: 'created', name: '블루', code: 'P00002' },
+    ]);
+
+    await expect(resolver.createStocks(newStocks, trx)).resolves.toEqual([
+      { variantId: 'variant-1', skuId: EXISTING, skuName: '레드', skuCode: 'P00001' },
+      { variantId: 'variant-2', skuId: 'created', skuName: '블루', skuCode: 'P00002' },
+    ]);
+    expect(skuCatalogService.createStocks).toHaveBeenCalledTimes(1);
+    expect(skuCatalogService.createStocks).toHaveBeenCalledWith(
+      [{ id: EXISTING, name: '레드' }, { name: '블루' }],
+      trx,
+    );
+    expect(skuCatalogService.createBare).not.toHaveBeenCalled();
   });
 });

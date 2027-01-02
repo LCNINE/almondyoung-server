@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { eq, isNull, desc, count } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, desc, count } from 'drizzle-orm';
 import { NotFoundError } from '@app/shared';
 import { InjectTypedDb, DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
@@ -22,7 +22,10 @@ export class SkuGroupReader {
         throw new NotFoundError(`SKU group ${groupId} not found`);
       }
 
-      const [memberCountResult] = await trx.select({ count: count() }).from(skus).where(eq(skus.groupId, groupId));
+      const [memberCountResult] = await trx
+        .select({ count: count() })
+        .from(skus)
+        .where(and(eq(skus.groupId, groupId), eq(skus.isDeleted, false)));
 
       return {
         id: group.id,
@@ -46,12 +49,18 @@ export class SkuGroupReader {
         return [];
       }
 
+      const countRows = await trx
+        .select({ groupId: skus.groupId, count: count() })
+        .from(skus)
+        .where(and(isNotNull(skus.groupId), eq(skus.isDeleted, false)))
+        .groupBy(skus.groupId);
+
       const memberCounts: Record<string, number> = {};
 
-      for (const group of groups) {
-        const [result] = await trx.select({ count: count() }).from(skus).where(eq(skus.groupId, group.id));
-
-        memberCounts[group.id] = Number(result?.count ?? 0);
+      for (const row of countRows) {
+        if (row.groupId) {
+          memberCounts[row.groupId] = Number(row.count);
+        }
       }
 
       return groups.map((group) => ({
@@ -84,7 +93,7 @@ export class SkuGroupReader {
           primaryLocationId: skus.primaryLocationId,
         })
         .from(skus)
-        .where(eq(skus.groupId, groupId))
+        .where(and(eq(skus.groupId, groupId), eq(skus.isDeleted, false)))
         .orderBy(skus.createdAt);
 
       const memberDtos: SkuGroupMemberDto[] = members.map((m) => ({

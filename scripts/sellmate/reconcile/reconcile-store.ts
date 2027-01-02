@@ -164,14 +164,33 @@ export async function readCoreFigures(tx: Sql, skuIds: readonly string[]): Promi
   return out;
 }
 
-/** 부천 ON_HAND 가 비시스템 로케이션 정확히 한 곳에만 있으면 그 id, 아니면 null(증가 위치를 정할 수 없다) */
-export async function singleRealLocation(tx: Sql, skuId: string): Promise<string | null> {
-  const rows = await tx<{ location_id: string; is_system: boolean }[]>`
-    SELECT l.id AS location_id, l.is_system
-    FROM stock_ledgers sl JOIN locations l ON l.id = sl.location_id
-    WHERE sl.warehouse_id = ${BUCHEON_WAREHOUSE_ID} AND sl.stock_state = 'ON_HAND' AND sl.sku_id = ${skuId} AND sl.qty > 0`;
-  if (rows.length !== 1 || rows[0].is_system) return null;
-  return rows[0].location_id;
+/**
+ * 늘어난 수량을 넣을 선반. 재고가 있는 일반 선반이 한 곳이면 그곳, 없으면 평소 선반 → 위치 글자와 글자 그대로 같은 선반.
+ * 두 곳 이상이거나 못 찾으면 null(입고기본존).
+ */
+export async function shelfForIncrease(tx: Sql, skuId: string): Promise<string | null> {
+  const [row] = await tx<{ held: string[]; usual: string | null; positioned: string | null }[]>`
+    SELECT
+      ARRAY(
+        SELECT DISTINCT sl.location_id::text
+        FROM stock_ledgers sl JOIN locations l ON l.id = sl.location_id
+        WHERE sl.warehouse_id = ${BUCHEON_WAREHOUSE_ID} AND sl.stock_state = 'ON_HAND' AND sl.sku_id = ${skuId}
+          AND sl.qty > 0 AND NOT l.is_system
+      ) AS held,
+      (
+        SELECT l.id FROM skus s JOIN locations l ON l.id = s.primary_location_id
+        WHERE s.id = ${skuId} AND l.warehouse_id = ${BUCHEON_WAREHOUSE_ID} AND l.is_active AND NOT l.is_system
+      ) AS usual,
+      (
+        SELECT l.id FROM sku_shelf_positions p JOIN locations l ON l.code = p.position_code
+        WHERE p.sku_id = ${skuId} AND l.warehouse_id = ${BUCHEON_WAREHOUSE_ID} AND l.is_active AND NOT l.is_system
+          AND l.location_type = 'standard'
+      ) AS positioned`;
+
+  if (row.held.length === 1) return row.held[0];
+  if (row.held.length > 1) return null;
+
+  return row.usual ?? row.positioned;
 }
 
 /** medusa DB: 주문번호(display_id) → medusa 주문 id. 초안·삭제 주문은 뺀다 */

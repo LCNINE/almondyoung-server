@@ -115,4 +115,21 @@ describe('buildVersionData', () => {
     expect(data.categoryIds).toEqual(['cat-1', 'cat-2']);
     expect(data.primaryCategoryId).toBe('cat-1');
   });
+
+  it('상품정보는 손댄 열만 기존 칸에 덮고, 빈칸은 그 칸을 지운다', () => {
+    const fields: FlatFields = { 'product.infoComposition': '1EA', 'product.infoOrigin': '' };
+    const { data } = buildVersionData(fields, { fields }, noImages, { origin: '일본', capacity: '10ml' });
+
+    expect(data.productInfo).toEqual({ capacity: '10ml', composition: '1EA' });
+  });
+
+  it('상품정보 열이 없으면 상품정보를 건드리지 않고, 전부 지우면 null 이다', () => {
+    const untouched: FlatFields = { 'product.brand': 'ACME' };
+    expect('productInfo' in buildVersionData(untouched, { fields: untouched }, noImages, { origin: '일본' }).data).toBe(
+      false,
+    );
+
+    const cleared: FlatFields = { 'product.infoOrigin': '' };
+    expect(buildVersionData(cleared, { fields: cleared }, noImages, { origin: '일본' }).data.productInfo).toBeNull();
+  });
 });

@@ -25,7 +25,10 @@ export function resetRemembered() {
 }
 
 /** useState 와 같되, box 가 있으면 마지막 값을 box 에 남기고 다시 그릴 때 거기서 시작한다. */
-export function useRememberedState<T>(box: Remembered<T> | undefined, initial: T) {
+export function useRememberedState<T>(
+  box: Remembered<T> | undefined,
+  initial: T
+) {
   const [value, setValue] = useState<T>(() => (box ? box.value : initial));
 
   useEffect(() => {

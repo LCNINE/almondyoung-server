@@ -76,6 +76,8 @@ function view(
     feeBearer: 'seller',
     requestedBy: 'u',
     warehouseId: null,
+    destinationWarehouseId: null,
+    destinationAssignable: false,
     windowOverrideReason: null,
     requestedAt: '2026-10-01T00:00:00Z',
     cancelledAt: null,
@@ -492,7 +494,9 @@ describe('교환 (K8 PR11b N13)', () => {
     const v = ex('refund_pending', {
       exchangeReleasedAt: RELEASED,
       settlement: settlement({
-        lastFailure: failure('return_settle_rejected:external_refund_unresolved'),
+        lastFailure: failure(
+          'return_settle_rejected:external_refund_unresolved'
+        ),
       }),
     });
     expect(kinds(v)).toEqual(['retrySettlement']);
@@ -502,7 +506,9 @@ describe('교환 (K8 PR11b N13)', () => {
   it('refund_pending + 배송 방법 없는 거절도 needs 없음', () => {
     const v = ex('refund_pending', {
       settlement: settlement({
-        lastFailure: failure('return_settle_rejected:no_charge_shipping_option'),
+        lastFailure: failure(
+          'return_settle_rejected:no_charge_shipping_option'
+        ),
       }),
     });
     expect(find(v, 'retrySettlement')?.needs).toBeUndefined();
@@ -523,7 +529,9 @@ describe('교환 (K8 PR11b N13)', () => {
   });
 
   it('inspected·settled → releaseExchange 없음', () => {
-    expect(kinds(ex('inspected', { exchangeReleasedAt: RELEASED }))).not.toContain('releaseExchange');
+    expect(
+      kinds(ex('inspected', { exchangeReleasedAt: RELEASED }))
+    ).not.toContain('releaseExchange');
     expect(kinds(ex('inspected'))).not.toContain('releaseExchange');
     expect(kinds(ex('settled', { exchangeReleasedAt: RELEASED }))).toEqual([]);
     expect(kinds(ex('cancelled'))).toEqual([]);
@@ -531,15 +539,19 @@ describe('교환 (K8 PR11b N13)', () => {
 
   it('반품 → releaseExchange 없음', () => {
     for (const s of ['expected', 'arrived', 'held', 'inspected'] as const)
-      expect(kinds(view(s, { arrived: s === 'expected' ? 0 : 2 }))).not.toContain('releaseExchange');
+      expect(
+        kinds(view(s, { arrived: s === 'expected' ? 0 : 2 }))
+      ).not.toContain('releaseExchange');
   });
 
   it('성공 문구 — 열기 전이면 출고 지시, 열린 보류면 정산 열기', () => {
     expect(releaseExchangeSuccessMessage(ex('arrived'))).toBe(
       '교환품 출고를 지시했습니다 — 상자는 출고 화면에 나타납니다'
     );
-    expect(releaseExchangeSuccessMessage(ex('held', { exchangeReleasedAt: RELEASED }))).toBe(
-      '교환 정산을 열었습니다'
-    );
+    expect(
+      releaseExchangeSuccessMessage(
+        ex('held', { exchangeReleasedAt: RELEASED })
+      )
+    ).toBe('교환 정산을 열었습니다');
   });
 });

@@ -237,6 +237,100 @@ export class SimpleOutboundService {
     );
   }
 
+  /**
+   * 스캔목록 삭제 — 이 상자에 찍은 상품을 전부 제자리(AT_SOURCE)로 되돌리고 작업 항목을 queued 로 돌린다.
+   * 배치와 다른 상자는 건드리지 않는다. 찍은 것이 없으면 아무것도 바꾸지 않는다.
+   */
+  async reset(
+    shipmentId: string,
+    input: { actor: SimpleOutboundActor; idempotencyKey: string },
+    tx?: DbTx,
+  ): Promise<PreparedOutboundResult<SimpleOutboundState>> {
+    this.workflowGate.assertV2MutationAllowed('shipment.simple_outbound.reset');
+    if (!input.actor?.id) throw new UnauthorizedException('Authenticated actor is required');
+    return this.dbService.run(
+      (outer) =>
+        outer.transaction((savepoint) =>
+          this.commands.execute<PreparedOutboundResult<SimpleOutboundState>>(
+            {
+              commandType: 'shipment.simple_outbound.reset',
+              idempotencyKey: input.idempotencyKey,
+              canonicalRequest: { shipmentId, actorId: input.actor.id },
+            },
+            async (trx) => {
+              const state = await this.resetScans(shipmentId, input.actor, input.idempotencyKey, trx);
+
+              return { response: state, resourceType: 'shipment', resourceId: shipmentId };
+            },
+            savepoint,
+          ),
+        ),
+      tx,
+    );
+  }
+
+  private async resetScans(
+    shipmentId: string,
+    actor: SimpleOutboundActor,
+    idempotencyKey: string,
+    tx: DbTx,
+  ): Promise<SimpleOutboundState> {
+    const [shipment] = await tx
+      .select({ status: wmsTables.shipments.status })
+      .from(wmsTables.shipments)
+      .where(eq(wmsTables.shipments.id, shipmentId))
+      .limit(1);
+    if (shipment?.status === 'shipped') {
+      throw this.conflict('SIMPLE_OUTBOUND_ALREADY_SHIPPED', 'Shipment has already been shipped');
+    }
+
+    const initial = await this.loadWorkItem(shipmentId, tx);
+    const [workItem] = await tx
+      .select()
+      .from(wmsTables.outboundBatchWorkItems)
+      .where(eq(wmsTables.outboundBatchWorkItems.id, initial.id))
+      .for('update');
+    if (
+      !workItem ||
+      workItem.batchId !== initial.batchId ||
+      !(PICKABLE_WORK_ITEM_STATUSES as readonly string[]).includes(workItem.status)
+    )
+      throw this.conflict('PICKING_COMPONENT_CHANGED_RETRY', 'Active preparation changed while acquiring work item');
+
+    const sessionId = await activePreparationSession(workItem.batchId, tx);
+    const context = { shipmentId, workItemId: workItem.id, sessionId };
+    if (workItem.status === 'queued') return this.loadState(context, tx);
+
+    if (workItem.status === 'packing') {
+      throw this.conflict('SIMPLE_OUTBOUND_RESET_NOT_ALLOWED', 'Inspection has already started for this shipment');
+    }
+    if (!sessionId) {
+      throw this.conflict('SIMPLE_OUTBOUND_RESET_NOT_ALLOWED', 'Batch session needs review before resetting scans');
+    }
+    if (workItem.pickerId && workItem.pickerId !== actor.id) {
+      throw this.conflict('SIMPLE_OUTBOUND_CLAIMED_BY_OTHER', 'Another worker is already picking this shipment');
+    }
+
+    const leaseVersion =
+      workItem.status === 'picking'
+        ? await this.ensurePickerClaim(workItem, actor, idempotencyKey, tx)
+        : workItem.leaseVersion;
+    await this.picking.unpickShipment(
+      {
+        batchId: workItem.batchId,
+        sessionId,
+        workItemId: workItem.id,
+        shipmentId,
+        actor: { id: actor.id, roles: actor.roles },
+        expectedLeaseVersion: leaseVersion,
+        idempotencyKey: nestedCommandKey(idempotencyKey, 'unpick'),
+      },
+      tx,
+    );
+
+    return this.loadState(context, tx);
+  }
+
   /** Complete explicitly picked custody, then use the audited force-dispatch path. */
   async completeAndForceDispatch(
     context: SimpleOutboundContext,

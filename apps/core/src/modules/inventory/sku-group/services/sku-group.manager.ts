@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { ConflictError, NotFoundError } from '@app/shared';
 import { InjectTypedDb, DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
@@ -7,6 +7,15 @@ import { CreateSkuGroupDto, UpdateSkuGroupDto } from '../dto/create-sku-group.dt
 import { AddSkuToGroupDto, BulkAddSkusToGroupDto } from '../dto/manage-group-members.dto';
 import { SkuGroupResponseDto, BulkAddSkusResponseDto, BulkAddResultItemDto } from '../dto/sku-group-response.dto';
 import { SkuGroupReader } from './sku-group.reader';
+import { SkuGroupMemberMovedError, SkuGroupNotEmptyError } from '../sku-group.errors';
+
+export interface RemoveSkuGroupOptions {
+  requireEmpty?: boolean;
+}
+
+export interface RemoveSkuFromGroupOptions {
+  groupId?: string;
+}
 
 @Injectable()
 export class SkuGroupManager {
@@ -71,14 +80,26 @@ export class SkuGroupManager {
     }, tx);
   }
 
-  async remove(groupId: string, tx?: DbTx): Promise<void> {
+  async remove(groupId: string, options: RemoveSkuGroupOptions = {}, tx?: DbTx): Promise<void> {
     return this.dbService.run(async (trx) => {
-      const { skuGroups } = wmsTables;
+      const { skuGroups, skus } = wmsTables;
 
-      const [group] = await trx.select().from(skuGroups).where(eq(skuGroups.id, groupId)).limit(1);
+      const [group] = await trx.select().from(skuGroups).where(eq(skuGroups.id, groupId)).limit(1).for('update');
 
       if (!group) {
         throw new NotFoundError(`SKU group ${groupId} not found`);
+      }
+
+      if (options.requireEmpty) {
+        const [activeMember] = await trx
+          .select({ id: skus.id })
+          .from(skus)
+          .where(and(eq(skus.groupId, groupId), eq(skus.isDeleted, false)))
+          .limit(1);
+
+        if (activeMember) {
+          throw new SkuGroupNotEmptyError();
+        }
       }
 
       // ON DELETE SET NULL will detach members automatically
@@ -153,9 +174,29 @@ export class SkuGroupManager {
     }, tx);
   }
 
-  async removeSku(skuId: string, tx?: DbTx): Promise<{ success: boolean }> {
+  async removeSku(skuId: string, options: RemoveSkuFromGroupOptions = {}, tx?: DbTx): Promise<{ success: boolean }> {
     return this.dbService.run(async (trx) => {
       const { skus } = wmsTables;
+
+      if (options.groupId) {
+        const detached = await trx
+          .update(skus)
+          .set({ groupId: null, updatedAt: new Date() })
+          .where(and(eq(skus.id, skuId), eq(skus.groupId, options.groupId)))
+          .returning({ id: skus.id });
+
+        if (detached.length > 0) {
+          return { success: true };
+        }
+
+        const [existing] = await trx.select({ id: skus.id }).from(skus).where(eq(skus.id, skuId)).limit(1);
+
+        if (!existing) {
+          throw new NotFoundError(`SKU ${skuId} not found`);
+        }
+
+        throw new SkuGroupMemberMovedError();
+      }
 
       const [sku] = await trx.select().from(skus).where(eq(skus.id, skuId)).limit(1);
 

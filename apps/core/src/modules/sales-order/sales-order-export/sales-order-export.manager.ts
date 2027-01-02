@@ -23,10 +23,15 @@ export class SalesOrderExportManager {
     @Optional() private readonly preparationOrderIds?: PreparationOrderIdsReader,
   ) {}
 
-  async create(request: SalesOrderExportRequest, requestedBy: string, tx?: DbTx): Promise<SalesOrderExportCreatedDto> {
+  async create(
+    request: SalesOrderExportRequest,
+    requestedBy: string,
+    tx?: DbTx,
+    personalKeywords: 'include' | 'exclude' = 'exclude',
+  ): Promise<SalesOrderExportCreatedDto> {
     return this.dbService.run(async (trx) => {
       const E = wmsTables.salesOrderExports;
-      const salesOrderIds = await this.targetIds(trx, request);
+      const salesOrderIds = await this.targetIds(trx, request, personalKeywords);
 
       if (salesOrderIds.length === 0) {
         throw new BadRequestError('내려받을 주문이 없습니다.');
@@ -71,7 +76,11 @@ export class SalesOrderExportManager {
     }, tx);
   }
 
-  private async targetIds(tx: DbTx, request: SalesOrderExportRequest): Promise<string[]> {
+  private async targetIds(
+    tx: DbTx,
+    request: SalesOrderExportRequest,
+    personalKeywords: 'include' | 'exclude',
+  ): Promise<string[]> {
     const SO = wmsTables.salesOrders;
     const preparationOrderIds =
       request.scope === 'filter' && hasPreparationFilter(request.filter)
@@ -80,7 +89,7 @@ export class SalesOrderExportManager {
     const where =
       request.scope === 'selected'
         ? inArray(SO.id, request.salesOrderIds)
-        : salesOrderListWhere(tx, request.filter, preparationOrderIds);
+        : salesOrderListWhere(tx, request.filter, preparationOrderIds, personalKeywords);
     const rows = await tx
       .select({ id: SO.id })
       .from(SO)

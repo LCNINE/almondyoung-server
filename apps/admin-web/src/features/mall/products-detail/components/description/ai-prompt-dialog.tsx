@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Copy, Plus, Save, Settings2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { BlockedNote } from '@/components/auth/blocked-note';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -18,16 +19,19 @@ import {
   type AiPromptPresetDto,
 } from '@/lib/api/domains/products/ai-prompts.client';
 import { BUILTIN_PRESET_VALUE } from './ai-prompt-select';
+import { type Confirmation, ConfirmDialog } from './confirm-dialog';
 import {
   DEFAULT_PRODUCT_DESCRIPTION_PROMPT,
-  IMAGE_DIRECTIVE_RULES,
+  SOURCE_RULES,
 } from '@packages/product-description';
 
 type Props = {
   presets: AiPromptPresetDto[];
   selectedId: string;
   disabled?: boolean;
-  onRefresh: () => void;
+  canSave?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onRefresh: () => Promise<void>;
   onSelect: (id: string) => void;
 };
 
@@ -38,6 +42,8 @@ export function AiPromptDialog({
   presets,
   selectedId,
   disabled,
+  canSave = true,
+  onOpenChange,
   onRefresh,
   onSelect,
 }: Props) {
@@ -46,6 +52,12 @@ export function AiPromptDialog({
   const [title, setTitle] = useState('');
   const [content, setContent] = useState(DEFAULT_PRODUCT_DESCRIPTION_PROMPT);
   const [saving, setSaving] = useState(false);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
 
   const isBuiltin = editingId === BUILTIN_PRESET_VALUE;
   const isNew = editingId === NEW_PRESET_ID;
@@ -84,13 +96,24 @@ export function AiPromptDialog({
 
   /** 편집 중이던 내용이 있으면 물어보고 넘어간다. */
   const guarded = (move: () => void) => {
-    if (isDirty()) {
-      const message = isNew
-        ? '작성 중인 새 양식이 사라집니다. 그만둘까요?'
-        : '저장하지 않은 변경이 있습니다. 버릴까요?';
-      if (!window.confirm(message)) return;
+    if (!isDirty()) {
+      move();
+
+      return;
     }
-    move();
+
+    setConfirmation({
+      title: isNew
+        ? '새 양식을 그만 쓸까요?'
+        : '저장하지 않은 변경을 버릴까요?',
+      text: '쓰던 내용이 사라져요.',
+      action: '버리기',
+      answer: (confirmed) => {
+        if (confirmed) {
+          move();
+        }
+      },
+    });
   };
 
   const pickBuiltin = () => {
@@ -127,7 +150,7 @@ export function AiPromptDialog({
         ? await aiPromptsClient.create(title, content)
         : await aiPromptsClient.update(editingId, title, content);
 
-      onRefresh();
+      await onRefresh();
       setEditingId(saved.id);
       onSelect(saved.id);
       toast.success(
@@ -143,15 +166,29 @@ export function AiPromptDialog({
     }
   };
 
-  const handleDelete = async () => {
-    if (!editing) return;
-    if (!window.confirm(`'${editing.title}' 양식을 삭제할까요?`)) return;
+  const askDelete = () => {
+    if (!editing) {
+      return;
+    }
 
+    setConfirmation({
+      title: `'${editing.title}' 양식을 삭제할까요?`,
+      text: '다른 어드민도 이 양식을 쓸 수 없게 돼요.',
+      action: '양식 삭제',
+      answer: (confirmed) => {
+        if (confirmed) {
+          void handleDelete(editing);
+        }
+      },
+    });
+  };
+
+  const handleDelete = async (preset: AiPromptPresetDto) => {
     setSaving(true);
     try {
-      await aiPromptsClient.remove(editing.id);
-      onRefresh();
-      if (selectedId === editing.id) onSelect(BUILTIN_PRESET_VALUE);
+      await aiPromptsClient.remove(preset.id);
+      void onRefresh();
+      if (selectedId === preset.id) onSelect(BUILTIN_PRESET_VALUE);
       pickBuiltin();
       toast.success('양식을 삭제했습니다.');
     } catch (err) {
@@ -175,13 +212,13 @@ export function AiPromptDialog({
         variant="outline"
         size="sm"
         disabled={disabled}
-        onClick={() => setOpen(true)}
+        onClick={() => changeOpen(true)}
       >
         <Settings2 data-icon="inline-start" />
         양식 관리
       </Button>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={changeOpen}>
         <DialogContent className="flex h-[88vh] w-[94vw] max-w-[94vw] flex-col gap-0 p-0 sm:max-w-[1200px]">
           <DialogHeader className="px-4 py-3 text-left border-b pr-14">
             <DialogTitle>AI 프롬프트 양식 설정</DialogTitle>
@@ -258,6 +295,13 @@ export function AiPromptDialog({
 
             {/* 오른쪽: 편집 */}
             <div className="flex flex-col min-h-0 gap-3">
+              <BlockedNote
+                reason={
+                  canSave
+                    ? null
+                    : 'AI를 쓸 권한을 확인하지 못해서 지금은 저장할 수 없어요.'
+                }
+              />
               {isBuiltin ? (
                 <div className="px-3 py-2 text-sm border rounded-md border-destructive/40 bg-destructive/5 text-destructive">
                   기본 양식은 변경할 수 없습니다. 고쳐 쓰려면 아래{' '}
@@ -291,7 +335,7 @@ export function AiPromptDialog({
                   불가)
                 </div>
                 <pre className="overflow-auto text-xs whitespace-pre-wrap max-h-20 text-muted-foreground">
-                  {IMAGE_DIRECTIVE_RULES}
+                  {SOURCE_RULES}
                 </pre>
               </div>
             </div>
@@ -316,8 +360,10 @@ export function AiPromptDialog({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={saving || isBuiltin || (!isNew && !canEdit)}
-                onClick={isNew ? () => guarded(pickBuiltin) : handleDelete}
+                disabled={
+                  saving || isBuiltin || (!isNew && (!canEdit || !canSave))
+                }
+                onClick={isNew ? () => guarded(pickBuiltin) : askDelete}
               >
                 <Trash2 data-icon="inline-start" />
                 {isNew ? '작성 취소' : '삭제'}
@@ -325,13 +371,21 @@ export function AiPromptDialog({
             </div>
             <Button
               size="sm"
-              disabled={saving || isBuiltin || !canEdit}
+              disabled={saving || isBuiltin || !canEdit || !canSave}
               onClick={handleSave}
             >
               <Save data-icon="inline-start" />
               {saving ? '저장 중...' : isNew ? '추가' : '저장'}
             </Button>
           </div>
+
+          <ConfirmDialog
+            confirmation={confirmation}
+            onAnswer={(confirmed) => {
+              setConfirmation(null);
+              confirmation?.answer(confirmed);
+            }}
+          />
         </DialogContent>
       </Dialog>
     </>

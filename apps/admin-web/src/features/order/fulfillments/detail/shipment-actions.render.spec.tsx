@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type {
   ShipmentAdminDetail,
@@ -14,16 +14,28 @@ import { pendingRequests, rememberPending } from './shipment-action-pending';
 const mockSplit = jest.fn();
 const mockRecall = jest.fn();
 let mockCanRecall = false;
+let mockCanTakeover = true;
 let mockOperationStatus: string | undefined;
 let mockKeySeq = 0;
 const mockRefetchOutcome = jest.fn();
 let mockOutcome: { data?: unknown; isError?: boolean } = {};
 
 jest.mock('@/hooks/use-permission', () => ({
+  useCanRun: () => ({ status: 'ready', allowed: mockCanTakeover }),
   usePermissionCheck: () => ({
     can: () => false,
     canRun: () => true,
   }),
+}));
+
+jest.mock('@/features/order/one-order-direct/direct-delivery-dialog', () => ({
+  DirectDeliveryDialog: ({ onClose }: { onClose: () => void }) => (
+    <div role="dialog" aria-label="직배송 작업">
+      <button type="button" onClick={onClose}>
+        닫기
+      </button>
+    </div>
+  ),
 }));
 
 jest.mock('@/lib/services/inventory/queries', () => ({
@@ -121,6 +133,49 @@ function shipment(lines: ShipmentAdminLine[]): ShipmentAdminDetail {
   };
 }
 
+it('CS 작업 요청은 고른 상자의 기존 분할 창을 바로 열고 같은 요청을 재조회 때 다시 열지 않는다', async () => {
+  const box = shipment([line('line-1', 2)]);
+  const view = render(
+    <ShipmentActions
+      shipment={box}
+      requestedAction={{ kind: 'split', requestId: 1, shipmentId: box.id }}
+    />
+  );
+
+  expect(screen.getByRole('dialog').textContent).toContain('분할');
+  await userEvent.click(screen.getByRole('button', { name: '취소' }));
+  view.rerender(
+    <ShipmentActions
+      shipment={{ ...box }}
+      requestedAction={{ kind: 'split', requestId: 1, shipmentId: box.id }}
+    />
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('CS에서 시작한 분할이 완료되면 같은 요청에 완료를 한 번 알린다', async () => {
+  const box = shipment([line('line-1', 2)]);
+  const onCompleted = jest.fn();
+
+  render(
+    <ShipmentActions
+      shipment={box}
+      requestedAction={{ kind: 'split', requestId: 1, shipmentId: box.id }}
+      onCompleted={onCompleted}
+      dialogOnly
+    />
+  );
+
+  const dialog = screen.getByRole('dialog');
+  await chooseCustomerReason(dialog);
+  await userEvent.click(
+    within(dialog).getByRole('button', { name: '분할하기' })
+  );
+
+  await waitFor(() => expect(onCompleted).toHaveBeenCalledTimes(1));
+  expect(onCompleted).toHaveBeenCalledWith('split');
+});
+
 const mergedBox = shipment([
   line('line-a', 1, {
     skuName: '샘플 상품 (빨강)',
@@ -159,6 +214,7 @@ beforeEach(() => {
   mockRefetchOutcome.mockReset();
   jest.mocked(toast.error).mockReset();
   mockCanRecall = false;
+  mockCanTakeover = true;
   mockOperationStatus = undefined;
   mockKeySeq = 0;
   mockRecall.mockReset();
@@ -167,6 +223,31 @@ beforeEach(() => {
     operationId: 'op-1',
     operationStatus: 'completed',
   });
+});
+
+it('상자 상세에서 연 직배송 창은 권한이 사라져도 남고 단추만 사라진다', async () => {
+  const view = render(
+    <ShipmentActions shipment={shipment([line('line-a', 1)])} />
+  );
+
+  await userEvent.click(screen.getByRole('button', { name: '공급처 직배송' }));
+  expect(screen.getByRole('dialog', { name: '직배송 작업' })).toBeTruthy();
+
+  mockCanTakeover = false;
+  view.rerender(<ShipmentActions shipment={shipment([line('line-a', 1)])} />);
+
+  expect(screen.queryByRole('button', { name: '공급처 직배송' })).toBeNull();
+  expect(screen.getByRole('dialog', { name: '직배송 작업' })).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: '닫기' }));
+  expect(screen.queryByRole('dialog', { name: '직배송 작업' })).toBeNull();
+});
+
+it('상자 상세에서 처음부터 직배송 권한이 없으면 단추와 창이 없다', () => {
+  mockCanTakeover = false;
+  render(<ShipmentActions shipment={shipment([line('line-a', 1)])} />);
+
+  expect(screen.queryByRole('button', { name: '공급처 직배송' })).toBeNull();
+  expect(screen.queryByRole('dialog', { name: '직배송 작업' })).toBeNull();
 });
 
 it('나눌 상품을 상품명·주문번호·지금 수량으로 고른다', async () => {
@@ -238,7 +319,9 @@ it('기본은 원래 상자가 재고를 먼저 받고, 고르면 새 상자가 
   await userEvent.click(screen.getByRole('button', { name: '분할' }));
   const again = screen.getByRole('dialog');
   await userEvent.click(
-    within(again).getByRole('checkbox', { name: '새 상자가 재고를 먼저 받는다' })
+    within(again).getByRole('checkbox', {
+      name: '새 상자가 재고를 먼저 받는다',
+    })
   );
   await chooseCustomerReason(again);
   await userEvent.click(
@@ -791,7 +874,88 @@ describe('새로고침 뒤 남은 요청의 결과', () => {
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByRole('heading').textContent).toBe('상자 분할');
     expect(checkedReasons(dialog)).toHaveLength(0);
+    expect(pendingRequests()).toHaveLength(1);
+
+    await userEvent.click(within(dialog).getByRole('button', { name: '취소' }));
+    expect(pendingRequests().map((entry) => entry.idempotencyKey)).toEqual([
+      'old-key',
+    ]);
+  });
+
+  it('다시 하기 전송 때만 옛 키를 새 키로 바꾸고 성공하면 둘 다 지운다', async () => {
+    remember();
+    mockOutcome = {
+      data: {
+        processed: false,
+        operationId: null,
+        status: null,
+        completedAt: null,
+      },
+    };
+    let atSend: string[] = [];
+    mockSplit.mockImplementationOnce(async () => {
+      atSend = pendingRequests().map((entry) => entry.idempotencyKey);
+      return { operationId: 'op-new', operationStatus: 'completed' };
+    });
+    render(<ShipmentActions shipment={mergedBox} />);
+
+    await userEvent.click(screen.getByRole('button', { name: '다시 하기' }));
+    await chooseCustomerReason(screen.getByRole('dialog'));
+    await userEvent.click(screen.getByRole('button', { name: '분할하기' }));
+
+    expect(atSend).toEqual(['key-1']);
     expect(pendingRequests()).toEqual([]);
+  });
+
+  it('다시 하기 전송 응답을 잃으면 새 키 하나만 남긴다', async () => {
+    remember();
+    mockOutcome = {
+      data: {
+        processed: false,
+        operationId: null,
+        status: null,
+        completedAt: null,
+      },
+    };
+    mockSplit.mockRejectedValueOnce(noResponse);
+    render(<ShipmentActions shipment={mergedBox} />);
+
+    await userEvent.click(screen.getByRole('button', { name: '다시 하기' }));
+    await chooseCustomerReason(screen.getByRole('dialog'));
+    await userEvent.click(screen.getByRole('button', { name: '분할하기' }));
+
+    expect(pendingRequests().map((entry) => entry.idempotencyKey)).toEqual([
+      'key-1',
+    ]);
+    expect(screen.getByRole('alert').textContent).toContain('응답 대기');
+  });
+
+  it('분할할 수 없어진 상자는 다시 하기를 숨기고 기록을 남긴다', () => {
+    remember();
+    mockOutcome = {
+      data: {
+        processed: false,
+        operationId: null,
+        status: null,
+        completedAt: null,
+      },
+    };
+
+    render(<ShipmentActions shipment={shipment([line('only-line', 1)])} />);
+
+    const notice = screen.getByRole('status');
+    expect(
+      within(notice).queryByRole('button', { name: '다시 하기' })
+    ).toBeNull();
+    expect(pendingRequests()).toHaveLength(1);
+  });
+
+  it('CS 작업 패널에서는 같은 상자의 남은 안내를 다시 그리지 않는다', () => {
+    remember();
+    render(<ShipmentActions shipment={mergedBox} dialogOnly />);
+
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(pendingRequests()).toHaveLength(1);
   });
 
   it('보낸 지 얼마 안 됐으면 처리 안 됨으로 단정하지 않는다', () => {

@@ -1,5 +1,6 @@
 import { PII_RESPONSE_KEY, REQUIRED_PERMISSIONS_KEY, type PiiResponseSpec } from '@app/authorization';
 import { maskPaths } from '@app/shared/pii';
+import { REQUEST_COMMAND_TYPE } from '../../../../../admin-web/src/features/order/fulfillments/detail/shipment-action-pending';
 import { FulfillmentOperationController, ShipmentPlanningController } from './shipment-planning.controller';
 
 describe('Shipment planning read contract', () => {
@@ -40,6 +41,27 @@ describe('Shipment planning read contract', () => {
     const operation = Object.getOwnPropertyDescriptor(FulfillmentOperationController.prototype, 'get')?.value as object;
     expect(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, detail)).toEqual(['fulfillment.shipment.read']);
     expect(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, operation)).toEqual(['fulfillment.shipment.read']);
+  });
+
+  it('송장 무효 요청의 처리됨과 기록 없음을 결과 조회에서 구분한다', async () => {
+    const processed = { processed: true, operationId: null, status: 'completed', completedAt: new Date() };
+    const absent = { processed: false, operationId: null, status: null, completedAt: null };
+    const planning = { findRequestOutcome: jest.fn().mockResolvedValueOnce(processed).mockResolvedValueOnce(absent) };
+    const controller = new FulfillmentOperationController(planning as never);
+
+    await expect(controller.requestOutcome('shipment.waybill.void', 'same-key')).resolves.toEqual(processed);
+    await expect(controller.requestOutcome('shipment.waybill.void', 'absent-key')).resolves.toEqual(absent);
+    expect(planning.findRequestOutcome).toHaveBeenNthCalledWith(1, 'shipment.waybill.void', 'same-key');
+    expect(planning.findRequestOutcome).toHaveBeenNthCalledWith(2, 'shipment.waybill.void', 'absent-key');
+  });
+
+  it.each(Object.entries(REQUEST_COMMAND_TYPE))('관리자 %s 결과 조회 종류 %s를 Core가 받는다', async (_action, commandType) => {
+    const outcome = { processed: false, operationId: null, status: null, completedAt: null };
+    const planning = { findRequestOutcome: jest.fn().mockResolvedValue(outcome) };
+    const controller = new FulfillmentOperationController(planning as never);
+
+    await expect(controller.requestOutcome(commandType, 'missing-key')).resolves.toEqual(outcome);
+    expect(planning.findRequestOutcome).toHaveBeenCalledWith(commandType, 'missing-key');
   });
 
   it('requires the exact recipient override permission for recipient changes', () => {

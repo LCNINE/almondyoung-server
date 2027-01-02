@@ -38,6 +38,9 @@ export const SKU_3D_WORKSHOP_MAX_SIZE_BYTES = 50 * 1024 * 1024;
 
 /** 중국 선적 입고리스트 원본(xlsx). 비공개 — 열람은 STAFF_CONTEXT_PERMISSIONS 로 연다. */
 export const INBOUND_SHIPMENT_LIST_CONTEXT_ID = 'inbound-shipment-list';
+
+/** 개인정보 유출 피해제보 캡처. 고객 토큰으로는 올리지 못하고 ugc-service 가 대신 올린다(비공개만). */
+export const PRIVACY_INCIDENT_REPORT_CONTEXT_ID = 'privacy-incident-report';
 export const INBOUND_SHIPMENT_LIST_MAX_SIZE_BYTES = 50 * 1024 * 1024;
 
 export const DIGITAL_ASSET_FILE_CONTEXT_ID = 'digital-asset-file';
@@ -58,6 +61,10 @@ export const ALMOND_PRINT_FILE_CONTEXT_ID = 'almond-print-file';
 
 /** 고객이 직접 만들어 올린 인쇄 파일. core 가 주인을 확인한 뒤 서명 URL 로 와우프레스에 넘긴다. */
 export const CUSTOMER_PRINT_FILE_CONTEXT_ID = 'customer-print-file';
+
+/** 인테리어 견적 신청 자료(현장 사진·영상·도면·계약서). 비공개 — core 가 메일 링크의 열쇠를 확인한 뒤 서명 URL 로 연다. */
+export const INTERIOR_QUOTE_FILE_CONTEXT_ID = 'interior-quote-file';
+export const INTERIOR_QUOTE_FILE_MAX_SIZE_BYTES = 200 * 1024 * 1024;
 
 function normalizeAllowedMimeTypes(value: unknown): string[] {
   if (Array.isArray(value)) {
@@ -240,6 +247,17 @@ export const FILE_CONTEXTS: FileContextSeed[] = [
     isActive: true,
   },
   {
+    id: PRIVACY_INCIDENT_REPORT_CONTEXT_ID,
+    name: 'privacy incident report',
+    description: '개인정보 유출 피해제보 캡처',
+    allowPublic: false,
+    allowPrivate: true,
+    allowedMimeTypes: ['image/*'],
+    maxFileSize: 10485760,
+    pathPrefix: 'cs/privacy-incident-reports',
+    isActive: true,
+  },
+  {
     id: 'invoice',
     name: 'Invoice',
     description: '세금계산서',
@@ -411,6 +429,28 @@ export const FILE_CONTEXTS: FileContextSeed[] = [
     allowedMimeTypes: ['*/*'],
     maxFileSize: 314572800,
     pathPrefix: 'print-order/customer',
+    isActive: true,
+  },
+  {
+    id: INTERIOR_QUOTE_FILE_CONTEXT_ID,
+    name: 'Interior Quote File',
+    description: '인테리어 견적 신청 자료(사진·영상·도면·임대차계약서)',
+    allowPublic: false,
+    allowPrivate: true,
+    // svg 는 스크립트를 담을 수 있어 `image/*` 로 열지 않는다
+    allowedMimeTypes: [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'image/heic',
+      'image/heif',
+      'video/mp4',
+      'video/quicktime',
+      'video/webm',
+      'application/pdf',
+    ],
+    maxFileSize: INTERIOR_QUOTE_FILE_MAX_SIZE_BYTES,
+    pathPrefix: 'interior/quotes',
     isActive: true,
   },
   {

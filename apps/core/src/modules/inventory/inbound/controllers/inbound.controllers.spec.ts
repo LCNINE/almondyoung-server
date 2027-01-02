@@ -7,6 +7,7 @@ import { createGlobalValidationPipe } from '../../../../platform/http/validation
 import { InboundController } from './inbound.controllers';
 import { InboundService } from '../services/inbound.service';
 import { InboundPutawayReader } from '../services/inbound-putaway.reader';
+import { CancelInboundDto, ReturnInboundDto } from '../dto/simple-inbound.dto';
 import type { InboundReceiptHistoryResponseDto } from '../dto/inbound-response.dto';
 
 /**
@@ -307,21 +308,134 @@ describe('InboundController receipt line state contract', () => {
       await expect(controller.getReceiptLineState(randomUUID(), value as string)).rejects.toThrow(BadRequestException);
     },
   );
-  it('reads a line directly without requiring receiptId', async () => {
-    const lineId = randomUUID(),
-      warehouseId = randomUUID();
-    const state = { lineId, warehouseId, source: 'purchase_order', canceledQty: 3, pendingQty: 0 };
-    const controller = new InboundController(
-      {} as never,
-      {} as never,
-      { getLineState: () => Promise.resolve(state) } as never,
-    );
-    expect(await controller.getReceiptLineState(lineId, warehouseId)).toEqual(state);
-  });
+  it.each([randomUUID(), '00000000-0000-0000-0000-000000000001'])(
+    'reads a line in warehouse %s',
+    async (warehouseId) => {
+      const lineId = randomUUID();
+      const state = { lineId, warehouseId, source: 'purchase_order', canceledQty: 3, pendingQty: 0 };
+      const controller = new InboundController(
+        {} as never,
+        {} as never,
+        { getLineState: () => Promise.resolve(state) } as never,
+      );
+      expect(await controller.getReceiptLineState(lineId, warehouseId)).toEqual(state);
+    },
+  );
   it('rejects malformed origin filters', async () => {
     const controller = new InboundController({} as never, {} as never, {} as never);
     await expect(controller.listPutawayPending(randomUUID(), undefined, undefined, undefined, 'bad')).rejects.toThrow(
       BadRequestException,
     );
   });
+});
+
+describe('GET /inbound/work-logs — 회차 필터', () => {
+  let app: INestApplication;
+  let httpServer: Parameters<typeof request>[0];
+  const listInboundWorkLogs = jest.fn().mockResolvedValue({ total: 0, items: [] });
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [InboundController],
+      providers: [
+        { provide: InboundService, useValue: { listInboundWorkLogs } },
+        { provide: InboundPutawayReader, useValue: {} },
+        { provide: InboundReceiptStateReader, useValue: {} },
+      ],
+    }).compile();
+    app = module.createNestApplication();
+
+    await app.init();
+
+    httpServer = app.getHttpServer();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  beforeEach(() => {
+    listInboundWorkLogs.mockClear();
+  });
+
+  it('receiptId 를 서비스에 넘긴다', async () => {
+    const receiptId = randomUUID();
+
+    await request(httpServer).get('/inbound/work-logs').query({ receiptId }).expect(200);
+
+    expect(listInboundWorkLogs).toHaveBeenCalledWith(expect.objectContaining({ receiptId }));
+  });
+
+  it.each(['receiptId=bad', 'receiptId=', `receiptId=${randomUUID()}&receiptId=${randomUUID()}`])(
+    'rejects malformed %s',
+    async (query) => {
+      await request(httpServer).get(`/inbound/work-logs?${query}`).expect(400);
+
+      expect(listInboundWorkLogs).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('입고 취소·회송 본문 검증', () => {
+  const send = (metatype: typeof CancelInboundDto | typeof ReturnInboundDto, quantity: unknown) =>
+    createGlobalValidationPipe().transform(
+      { lineId: randomUUID(), quantity, idempotencyKey: 'key' },
+      { type: 'body', metatype },
+    ) as Promise<unknown>;
+
+  it.each([CancelInboundDto, ReturnInboundDto])('%p 는 1 이상의 정수만 받는다', async (metatype) => {
+    await expect(send(metatype, 3)).resolves.toMatchObject({ quantity: 3 });
+
+    for (const quantity of [1.5, 0, -1, '3', undefined]) {
+      await expect(send(metatype, quantity)).rejects.toThrow(BadRequestException);
+    }
+  });
+});
+
+it('입고 취소의 마지막 수정은 없어도 되고, 있으면 uuid 나 null 이다', async () => {
+  const send = (extra: object) =>
+    createGlobalValidationPipe().transform(
+      { lineId: randomUUID(), quantity: 1, idempotencyKey: 'key', ...extra },
+      { type: 'body', metatype: CancelInboundDto },
+    ) as Promise<unknown>;
+
+  // 멱등 본문은 JSON 으로 견준다. 안 보내면 배포 전에 보낸 요청과 글자까지 같아야 한다
+  expect(JSON.stringify(await send({}))).toMatch(/^\{"lineId":"[^"]+","quantity":1,"idempotencyKey":"key"\}$/);
+  await expect(send({ lastEditId: null })).resolves.toMatchObject({ lastEditId: null });
+  await expect(send({ lastEditId: randomUUID() })).resolves.toHaveProperty('lastEditId');
+  await expect(send({ lastEditId: 'edit' })).rejects.toThrow(BadRequestException);
+});
+
+it.each([CancelInboundDto, ReturnInboundDto])(
+  '%p 의 본 창고는 없어도 되고 옛 기본 창고 id 도 받는다',
+  async (metatype) => {
+    const send = (extra: object) =>
+      createGlobalValidationPipe().transform(
+        { lineId: randomUUID(), quantity: 1, idempotencyKey: 'key', ...extra },
+        { type: 'body', metatype },
+      ) as Promise<unknown>;
+    const expectedWarehouseId = '00000000-0000-0000-0000-000000000001';
+
+    expect(JSON.stringify(await send({}))).toMatch(/^\{"lineId":"[^"]+","quantity":1,"idempotencyKey":"key"\}$/);
+    await expect(send({ expectedWarehouseId })).resolves.toMatchObject({ expectedWarehouseId });
+
+    for (const wrong of ['warehouse', null, '']) {
+      await expect(send({ expectedWarehouseId: wrong })).rejects.toThrow(BadRequestException);
+    }
+  },
+);
+
+describe('InboundController 취소한 사람', () => {
+  it.each(['cancelInbound', 'cancelPutaway'] as const)(
+    '%s 는 옛 계약의 요청이어도 로그인한 사람을 넘긴다',
+    async (method) => {
+      const service = { cancelInbound: jest.fn(), cancelPutaway: jest.fn() };
+      const controller = new InboundController(service as unknown as InboundService, {} as never, {} as never);
+      const dto = { lineId: randomUUID(), workLogId: randomUUID(), quantity: 1, idempotencyKey: 'key' };
+
+      await controller[method](dto, { userId: 'user' });
+
+      expect(service[method]).toHaveBeenCalledWith(dto, undefined, 'user');
+    },
+  );
 });

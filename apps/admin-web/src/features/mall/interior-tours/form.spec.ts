@@ -33,11 +33,13 @@ describe('validateTourForm', () => {
 
 describe('contactProblem', () => {
   it.each([
-    [{ name: '홈랩스 대표', phone: '010-3011-7707' }, ''],
-    [{ name: '본사', phone: '0317947750' }, ''],
-    [{ name: ' ', phone: '010-3011-7707' }, '연락처 이름을 입력하세요.'],
-    [{ name: '대표', phone: '' }, '전화번호를 입력하세요.'],
-    [{ name: '대표', phone: '12345' }, '전화번호 형식을 확인하세요.'],
+    [{ name: '홈랩스 대표', phone: '010-0000-0000', email: '' }, ''],
+    [{ name: '본사', phone: '0317947750', email: '' }, ''],
+    [{ name: ' ', phone: '010-0000-0000', email: '' }, '연락처 이름을 입력하세요.'],
+    [{ name: '대표', phone: '', email: '' }, '전화번호를 입력하세요.'],
+    [{ name: '대표', phone: '12345', email: '' }, '전화번호 형식을 확인하세요.'],
+    [{ name: '대표', phone: '010-0000-0000', email: 'builder@example.com' }, ''],
+    [{ name: '대표', phone: '010-0000-0000', email: 'builder' }, '이메일 형식을 확인하세요.'],
   ])('%p → %p', (form, expected) => {
     expect(contactProblem(form)).toBe(expected);
   });

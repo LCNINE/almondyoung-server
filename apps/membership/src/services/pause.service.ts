@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConflictError, NotFoundError } from '@app/shared';
 import { CronExpression } from '@nestjs/schedule';
 import { CronOnce } from '@app/cron-once';
 import { format } from 'date-fns';
@@ -76,7 +77,7 @@ export class PauseService {
   async pauseSubscription(userId: string, email: string, startDate: Date, endDate: Date, reason?: string) {
     const entitlement = await this.pauseReader.findActiveNonPausedEntitlement(userId);
     if (!entitlement) {
-      throw new Error('Active subscription not found');
+      throw new NotFoundError('일시정지할 수 있는 활성 구독을 찾을 수 없습니다.');
     }
 
     const result = await this.pauseManager.startPause(userId, entitlement, startDate, endDate, reason);
@@ -100,14 +101,14 @@ export class PauseService {
   async resumeSubscription(userId: string, email: string) {
     const entitlement = await this.pauseReader.findPausedEntitlement(userId);
     if (!entitlement || !entitlement.pausedAt) {
-      throw new Error('No paused subscription found');
+      throw new NotFoundError('재개할 수 있는 일시정지된 구독을 찾을 수 없습니다.');
     }
 
     const result = await this.pauseManager.resumePause(userId, entitlement);
     // 사용자가 두 번 눌렀거나 자동 재개 크론과 겹친 경우 — 이미 재개돼 있다. 여기서 다시
     // 발행하면 알림만 한 번 더 간다.
     if (!result) {
-      throw new Error('Subscription is already resumed');
+      throw new ConflictError('이미 재개된 구독입니다.');
     }
 
     await this.membershipEventPublisher.publishStatusChanged({

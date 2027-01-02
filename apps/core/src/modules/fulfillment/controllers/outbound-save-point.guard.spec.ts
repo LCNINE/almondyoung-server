@@ -40,16 +40,14 @@ function find<T extends ts.Node>(root: ts.Node, test: (node: ts.Node) => node is
   return found;
 }
 
-function appRoutes(): string[] {
+function appRoutes(name = 'SAVE_POINT_OUTBOUND_ROUTES'): string[] {
   const src = parse(APP_HTTP_CLIENT);
-  const declaration = find(src, ts.isVariableDeclaration).find(
-    (d) => ts.isIdentifier(d.name) && d.name.text === 'SAVE_POINT_OUTBOUND_ROUTES',
-  );
+  const declaration = find(src, ts.isVariableDeclaration).find((d) => ts.isIdentifier(d.name) && d.name.text === name);
   let list = declaration?.initializer;
   while (list && (ts.isAsExpression(list) || ts.isSatisfiesExpression(list))) list = list.expression;
-  if (!list || !ts.isArrayLiteralExpression(list)) throw new Error('SAVE_POINT_OUTBOUND_ROUTES not found');
+  if (!list || !ts.isArrayLiteralExpression(list)) throw new Error(`${name} not found`);
   return list.elements.map((e) => {
-    if (!ts.isStringLiteral(e)) throw new Error('SAVE_POINT_OUTBOUND_ROUTES must hold string literals');
+    if (!ts.isStringLiteral(e)) throw new Error(`${name} must hold string literals`);
     return e.text;
   });
 }
@@ -227,13 +225,39 @@ function recordedCommand(route: Route): string | undefined {
   return undefined;
 }
 
+function assertRunsInsideSavePoint(declared: Route[], name: string): void {
+  const route = declared.find((d) => d.route === name)!;
+  const { field, name: methodName } = delegatedCall(route);
+  const file = serviceFile(route, field);
+  const src = parse(file);
+  const method = methodOf(src, methodName);
+  const { call, helper } = enteringCall(src, method);
+
+  expect(savePointReturnProblems(src, method, call)).toEqual([]);
+  expect(awaitsOutside(src, method, call)).toEqual([]);
+  expect(callsOutside(src, method, call)).toEqual([]);
+  if (helper) {
+    const inner = savePointCall(helper, src)!;
+    expect(savePointReturnProblems(src, helper, inner)).toEqual([]);
+    expect(awaitsOutside(src, helper, inner)).toEqual([]);
+    expect(callsOutside(src, helper, inner)).toEqual([]);
+  }
+}
+
 describe('물류앱이 «반영 안 된 거절»로 보는 출고 저장 경로', () => {
   const routes = appRoutes();
+  const unrecorded = appRoutes('UNRECORDED_SAVE_POINT_OUTBOUND_ROUTES');
   const declared = controllerRoutes();
 
   it('앱 목록의 경로는 모두 core 에 있다', () => {
     expect(routes.length).toBeGreaterThan(0);
-    expect(routes.filter((r) => !declared.some((d) => d.route === r))).toEqual([]);
+    expect(unrecorded.length).toBeGreaterThan(0);
+    expect([...routes, ...unrecorded].filter((r) => !declared.some((d) => d.route === r))).toEqual([]);
+  });
+
+  it.each(unrecorded)('%s 는 거절을 관리자 화면에 남기지 않고, 명령 기록과 처리를 한 저장점 안에서 한다', (name) => {
+    expect(recordedCommand(declared.find((d) => d.route === name)!)).toBeUndefined();
+    assertRunsInsideSavePoint(declared, name);
   });
 
   it.each(routes)('%s 의 거절은 관리자 화면에 남고, 그 명령 이름은 막힘 판정이 아는 이름이다', (name) => {
@@ -253,21 +277,6 @@ describe('물류앱이 «반영 안 된 거절»로 보는 출고 저장 경로'
   });
 
   it.each(routes)('%s 는 명령 기록과 처리를 한 저장점 안에서 하고, 그 뒤에는 반영 없는 거절만 던진다', (name) => {
-    const route = declared.find((d) => d.route === name)!;
-    const { field, name: methodName } = delegatedCall(route);
-    const file = serviceFile(route, field);
-    const src = parse(file);
-    const method = methodOf(src, methodName);
-    const { call, helper } = enteringCall(src, method);
-
-    expect(savePointReturnProblems(src, method, call)).toEqual([]);
-    expect(awaitsOutside(src, method, call)).toEqual([]);
-    expect(callsOutside(src, method, call)).toEqual([]);
-    if (helper) {
-      const inner = savePointCall(helper, src)!;
-      expect(savePointReturnProblems(src, helper, inner)).toEqual([]);
-      expect(awaitsOutside(src, helper, inner)).toEqual([]);
-      expect(callsOutside(src, helper, inner)).toEqual([]);
-    }
+    assertRunsInsideSavePoint(declared, name);
   });
 });

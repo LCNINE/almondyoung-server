@@ -18,8 +18,12 @@ RUN npm ci --no-audit --no-fund && npm cache clean --force
 WORKDIR /app/apps/medusa
 RUN corepack disable && npm install -g yarn@1.22.22 --no-audit --no-fund
 COPY apps/medusa/package.json apps/medusa/yarn.lock ./
+# arm64 에뮬레이션 빌드에서 내려받던 연결이 가끔 멈춰 ESOCKETTIMEDOUT 으로 끝난다. 같은 RUN 안에서 다시 부르면
+# 이미 받은 것은 yarn 캐시에서 나온다. --network-timeout 을 늘리면 멈춘 연결을 그만큼 더 기다릴 뿐이다.
 RUN yarn config set registry https://registry.npmjs.org && \
-    yarn install --frozen-lockfile --non-interactive && \
+    { yarn install --frozen-lockfile --non-interactive || \
+      yarn install --frozen-lockfile --non-interactive || \
+      yarn install --frozen-lockfile --non-interactive; } && \
     yarn cache clean
 
 # 3) 소스 복사: 메두사, 공용 libs, packages, 채널 어댑터 타입(경로 참조용)
@@ -69,7 +73,9 @@ RUN echo "===== After copying config and src =====" && \
 
 # 6) 빌드 산출물 디렉토리로 이동 및 프로덕션 의존성 설치
 WORKDIR /app/apps/medusa/.medusa/server
-RUN yarn install --frozen-lockfile --non-interactive --production && \
+RUN { yarn install --frozen-lockfile --non-interactive --production || \
+      yarn install --frozen-lockfile --non-interactive --production || \
+      yarn install --frozen-lockfile --non-interactive --production; } && \
     yarn cache clean
 
 # 6-1) 필수 모듈(@medusajs/api-key) 존재 확인 (없으면 빌드 실패)

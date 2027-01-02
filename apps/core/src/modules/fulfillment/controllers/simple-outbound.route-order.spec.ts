@@ -9,6 +9,7 @@ import { ShipmentPlanningController } from './shipment-planning.controller';
 import { SimpleOutboundService } from '../services/simple-outbound.service';
 import { OutboundScanRejectionManager } from '../scan-rejections/outbound-scan-rejection.manager';
 import { ShipmentWaybillReader } from '../reader/shipment-waybill.reader';
+import { StationWaybillCommandsService } from '../services/station-waybill-commands.service';
 import { ShipmentPlanningService } from '../services/shipment-planning.service';
 
 /**
@@ -130,6 +131,8 @@ describe('shipments route ordering (by-waybill vs :id)', () => {
 
     const byTrackingNo = jest.fn().mockResolvedValue({ shipmentId: 's-1' });
     const getShipmentDetail = jest.fn().mockResolvedValue({ shipmentId: 'by-waybill' });
+    const stationVoid = jest.fn().mockResolvedValue({ trackingNo: 'T-1', recipientMasked: 'a' });
+    const stationRecall = jest.fn().mockResolvedValue({ trackingNo: 'T-1', recipientMasked: 'a' });
 
     const moduleRef = await Test.createTestingModule({
       controllers: routeOrderControllers,
@@ -137,18 +140,38 @@ describe('shipments route ordering (by-waybill vs :id)', () => {
         { provide: SimpleOutboundService, useValue: { scan: jest.fn(), forceComplete: jest.fn() } },
         { provide: PermissionCheckpoints, useValue: createCheckpointsForTesting() },
         { provide: ShipmentWaybillReader, useValue: { byTrackingNo } },
+        { provide: StationWaybillCommandsService, useValue: { void: stationVoid, recall: stationRecall } },
         { provide: ShipmentPlanningService, useValue: { getShipmentDetail } },
         { provide: OutboundScanRejectionManager, useValue: { record: jest.fn() } },
       ],
     }).compile();
 
     const app = moduleRef.createNestApplication();
+    app.use((req: { user?: { id: string; roles: string[] } }, _res: unknown, next: () => void) => {
+      req.user = { id: 'u-1', roles: [] };
+      next();
+    });
     await app.init();
     try {
       await request(app.getHttpServer()).get('/shipments/by-waybill?trackingNo=T-1').expect(200);
 
       expect(byTrackingNo).toHaveBeenCalledWith('T-1');
       expect(getShipmentDetail).not.toHaveBeenCalled();
+
+      const body = { trackingNo: 'T-1', warehouseId: '11111111-1111-4111-8111-111111111111' };
+      await request(app.getHttpServer())
+        .post('/shipments/by-waybill/void')
+        .set('Idempotency-Key', 'k1')
+        .send(body)
+        .expect(200);
+      await request(app.getHttpServer())
+        .post('/shipments/by-waybill/recall')
+        .set('Idempotency-Key', 'k2')
+        .send(body)
+        .expect(200);
+
+      expect(stationVoid).toHaveBeenCalledTimes(1);
+      expect(stationRecall).toHaveBeenCalledTimes(1);
     } finally {
       await app.close();
     }

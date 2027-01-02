@@ -90,6 +90,7 @@ OrderPollerOrchestrator (@Cron 5분)
 - 수집된 주문의 해시가 바뀌면 `OrderModified`(전체 스냅샷)를 보낸다. 반영·대기 판정은 core 가 한다(#1016 5번 행, `docs/superpowers/specs/2026-10-05-channel-order-change-sync-design.md`). 기존 `collected_order_modification_not_accepted` 행은 남고 replay 는 계속 거부된다. CS 주문 정정/추가출고는 별도 Core workflow 에서 다룬다.
 - 한 주문의 실패가 채널을 멈추지 않는다 — 실패 주문만 처리 실패로 격리하고 워터마크는 그 주문 너머로 민다(성공 0건인 주기만 error 로그). 즉시 끌어오기와 처리 실패의 자동 재시도·수동 replay 는 `processSyncFetch` 한 처리부로 주문과 그 lifecycle 을 함께 되살린다. 식별 실패 replay 는 자기 갈래를 유지하되 syncable provider 면 lifecycle 도 낸다 — 워터마크가 이미 지나간 주문의 취소·환불을 잃지 않으려는 것이다. 설계는 `docs/superpowers/specs/2026-10-07-order-poll-per-order-isolation-design.md`.
 - 주문 하나를 지금 다시 끌어오는 입구: `POST /adapter/orders/:channel/:externalOrderId/sync`(내부 키, 본문 `{ force?: boolean }`). 폴링과 같은 `processOrderItem` + lifecycle 을 타고 워터마크는 건드리지 않는다. `force` 는 해시가 같아도 `OrderModified` 를 낸다(백필 전용). 지원 `medusa`·`naver`·`coupang`(`syncable-channels.ts`), 비활성 채널은 409.
+- 쿠팡은 취소·반품된 주문의 단건 조회에 400 을 주고, 호출 제한기는 이것도 오류로 센다(5초에 8건이면 쿠팡 호출 전체가 10분 멈춘다). 그래서 목록에 없는 즉시취소 주문은 수집했고 아직 취소를 내지 않은 것만 조회하고, 400 을 받으면 다음 단건 조회까지 간격을 둔다. 발주서를 받을 수 없으면 취소 접수의 내용으로 `OrderCancelled` 를 낸다(#2081). 단건 조회를 새로 더할 때는 `CoupangOrderSource` 의 `lookUp` 을 거친다.
 - core 는 이 앱을 직접 부르지 않는다. 채널 쪽 일을 원하면 `channel-orders.commands.v1` 에 명령을 낸다 — `ResyncChannelOrder`(#1016 6번 행), `CancelChannelOrder`(35번 행·36번 재설계: 전체취소는 Medusa `channel-cancel`(기본 `/cancel` 은 환불 오류를 삼킨다), 부분취소는 `partial-cancel` 을 `refundMode` 와 함께 부르고, 정산이 끝나지 못하면 `ChannelOrderSettlementFailed`(`retryable`) 를 낸다 — 사실을 낸 뒤 명령을 ack 하고, 다시 부르는 건 core 리컨실러(#36)다, `services/order-cancel/`. 명령에 `answers` 가 있으면 Medusa 실행기 대신 마켓 고객 취소요청 «승인» 갈래다 — core 가 이미 멈춘 뒤라 `CustomerCancelApprover` 가 네이버 `approveCancel`·쿠팡 `stoppedShipment` 를 부른다. env `CHANNEL_CANCEL_APPROVAL_ACT_CHANNELS`(쉼표 목록, 채널별 스위치 — 옛 `CHANNEL_CANCEL_APPROVAL_MODE=act` 는 두 채널 모두)에 든 채널만 부르고 그 밖(기본)은 관찰 모드로 `approval_observe_mode`(재시도 불가) 실패 사실을 낸다. 승인 뒤 재수집은 덤이라 실패해도 던지지 않는다(재배달이 승인을 또 보낸다)). `SettleChannelReturn`(K8 PR6: Medusa 반품 정산 라우트 `returns/:id/settle` 를 부르고, 끝나지 못한 모든 결과는 `ChannelReturnSettlementFailed`(`retryable`·`received`) 로 낸 뒤 ack, 성공은 강제 재수집이 `ChannelReturnSettled` 를 낸다, `ChannelReturnSettleManager`). `PrepayChannelReturn`(K8 PR6b: Medusa 반품 선환불 라우트 `returns/:id/prepay`, 같은 분류를 거절 코드 `return_prepay_rejected` 로 쓴다. 영구 거절은 `return_prepay_rejected:<reason>` 이고 core 는 `return_already_settled` 를 선환불 superseded 로 닫는다. 실패는 `ChannelReturnPrepayFailed`, 성공은 강제 재수집이 `ChannelReturnPrepaid` 를 낸다, `ChannelReturnPrepayManager`). `SettleChannelReturn` 의 `holdDeduction`·`alreadyRefundedAmount`·`closesMissing` 은 Medusa 정산 라우트에 snake_case(`hold_deduction`·`already_refunded_amount`·`closes_missing`)로 싣는다 — camelCase 는 400 이다. 소비자는 `consumers/channel-orders-command.consumer.ts`.
 
 ### 3-5a. 채널 주문 대사 (#1016 45번)
@@ -106,6 +107,21 @@ OrderPollerOrchestrator (@Cron 5분)
 - `productOwnership` · `lineIdentity`(`embedded`/`mapped`) · 축별 `route`
 - `route: 'none'`(비대상)과 `'manual'`(미구현, 운영 큐에 남김)을 **섞지 말 것**
 - `Record<SalesChannel, …>` 가 exhaustive 라 채널 추가 시 컴파일러가 모든 결정을 요구한다
+
+### 3-5c. 마켓에 보낼 재고 (#1246)
+`services/market-stock/` 이 네이버·쿠팡에 보낼 재고를 매분 정해 `market_stock_items.planned_*` 에 남기고, `act` 인 채널에는 보낸다. 스위치 env 는 둘이다(쉼표 목록, 둘 다 비면 꺼짐). `MARKET_STOCK_OBSERVE_CHANNELS` 는 정해서 남기기만 하고, `MARKET_STOCK_ACT_CHANNELS` 는 마켓에 보낸다(둘 다 있으면 act). 판매채널이 꺼져 있으면 보내지 않는다.
+- 회차는 DB 잠금(`services/cycle-lock.ts` 의 `MARKET_STOCK_LOCK`)으로 감싼다. 앞 회차가 아직 돌면 건너뛴다 — 겹치면 옛 수량이 나중에 나갈 수 있다.
+- 마켓에 쓰기 **전에** «다시 보낼 표시»(`requestResend`)를 달고, 성공하면 `markSent` 가 지운다. 응답을 못 받거나 중간에 죽어도 다음 회차가 다시 보낸다.
+- 순서와 기록은 `MarketStockSender` 하나가 맡는다. 채널마다 다른 것(묶는 단위, 조회, 쓰기, 오류 가르기, 거절 뒤 쉬는 시간)만 `MarketStockWriter`(`market-stock.writer.ts`)를 구현한다. DB 를 모른다. 채널은 한 회차 안에서 나란히 돈다.
+- 마켓 장애(응답 없음, 5xx, 429, 401, 네이버는 토큰 발급 실패, 쿠팡은 403)가 상품 3개 연달아 나면 남은 상품은 다음 회차로 미룬다. 상품 하나만의 거절은 세지 않는다.
+- 쿠팡은 거절 뒤 2초 쉰다 — 5초에 오류 8건이면 쿠팡 호출 전체(주문 수집 포함)가 10분 멈춘다. 이미 멈춰 있으면 재고 쓰기는 기다리지 않고 `CoupangPausedError` 를 던진다(회차 잠금을 쥐고 있다). 그 상품은 실패 기록 없이 미룬다.
+- `GET /adapter/market-stock-issues` 가 보내는(`act`) 채널의 실패 상품과 이유를 돌려주고, admin-web 채널 노출 관리가 그대로 보인다. writer 의 `reason` 은 화면에 나가는 문장이다. 더 보낼 것이 없어진 상품의 실패 기록은 회차가 지운다(`settledFailures`).
+수량은 core 가 정한다(`POST /internal/channel-listings/market-quantities`). 이 앱은 core 가 아직 모르는 마켓 주문의 수량(`market_unsettled_order_lines`)만 실어 보낸다.
+- 마켓 주문을 읽는 길(수집 주기, 재시도, 격리 풀기, 즉시 끌어오기)은 모두 주문을 처리하기 **전에** `MarketOrderTracker.observe` 를 부른다. 매핑이 먼저 생기면 새 주문이 «이미 core 에 들어간 주문»으로 보여 팔린 수량을 빼지 못한다.
+- 0 은 언제든 보낸다. 0 이 아닌 값은 `sync_statuses.caught_up_at` 이 차 있을 때(수집이 현재까지 다 읽고 끝난 뒤)만 보낸다.
+- 새 마켓 source 는 스냅샷에 `marketStock` 을, 결과에 `caughtUp` 을 낸다. Medusa 는 내지 않는다.
+- 매 주기 열린 주문을 통째로 훑는 source(`rescansOpenOrders`, 지금은 쿠팡)는 남긴 주문이 목록에 없으면 단건 조회해 다시 본다(`MarketOrderTracker.settleVanished`). 채널에서 바로 출고·취소된 주문의 수량을 계속 빼지 않기 위해서다. 스위치와 상관없이 수집 주기마다 돈다.
+설계 `docs/superpowers/specs/2026-12-31-market-stock-sync-design.md`.
 
 ### 3-6. Core(legacy PIM) → Medusa 상품 동기화 흐름
 ```
@@ -152,7 +168,8 @@ Core(구 PIM) (Kafka) → PimProductEventConsumer → inbox_events
 | user-service | `UserServiceClient` | 사용자 정보 조회 |
 | Core (내부 라우트) | `ChannelListingClient` | 주문 라인의 채널 상품 ID → variant 해석 `GET /internal/channel-listings/resolve` (`CORE_INTERNAL_KEY` + 테넌트 헤더). 실패는 삼키지 않고 그 주문을 처리 실패로 격리한다 |
 | Core (내부 라우트) | `SalesChannelClient` | 활성 판매채널 `site` 목록 조회 (수집 게이트, `CORE_INTERNAL_KEY` 필요) |
-| Core (내부 라우트) | `CoreSalesOrderLookupClient` | 채널 대사의 판매주문 묶음 조회 `POST /internal/sales-orders/lookup` (`CORE_INTERNAL_KEY`). 실패는 «SO 없음»이 아니라 그 주기 건너뛰기 |
+| Core (내부 라우트) | `MarketQuantityClient` | 마켓에 보낼 수량 `POST /internal/channel-listings/market-quantities`. 실패·틀린 응답은 그 채널의 회차를 건너뛴다 |
+| Core (내부 라우트) | `CoreSalesOrderLookupClient` | 채널 대사·마켓 재고의 판매주문 묶음 조회 `POST /internal/sales-orders/lookup` (`CORE_INTERNAL_KEY`). 실패는 «SO 없음»이 아니라 그 주기 건너뛰기 |
 
 ## 5. 스키마 구조
 
@@ -166,6 +183,8 @@ channelAdapterSchema
 ├── pending_orders          — (죽음) writer/reader 0. 삭제 대기 #642
 ├── order_collection_failures — 수집 실패 격리 (channel + externalOrderId + reason 유니크)
 ├── order_reconcile_findings — 채널 대사 결과 (열린 행은 channel + externalOrderId + kind 당 1행, 부분 유니크)
+├── market_unsettled_order_lines — 마켓은 팔았는데 core 에 아직 없는 주문 줄 (channel + externalOrderId + channelItemId PK)
+├── market_stock_items      — 채널 상품별 보낼·보낸 재고 (channel + channelItemId PK)
 ├── inbox_events            — Inbox 패턴 이벤트 큐 (pending → processing → published/failed)
 ├── pim_medusa_mappings     — PIM ↔ Medusa 상품 매핑 (pimMasterId 유니크)
 ├── migration_progress      — 마이그레이션 진행 추적 (일회성 백필 스크립트용)

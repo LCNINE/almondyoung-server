@@ -104,7 +104,7 @@ export function wireLogistics(
   // MatchingLinkResolver(#791) 는 upsert 가 dto.links 에 newSku 를 받을 때만 쓰인다 —
   // 이 그래프의 나머지 서비스들과 같은 방식으로 실제 SkuCatalogService 위에 얹는다(목이 아님).
   const skuCatalogReader = new SkuCatalogReader(dbService);
-  const skuCatalogManager = new SkuCatalogManager(dbService, skuCatalogReader);
+  const skuCatalogManager = new SkuCatalogManager(dbService, skuCatalogReader, sellable);
   const skuCatalogService = new SkuCatalogService(skuCatalogReader, skuCatalogManager);
   const linkResolver = new MatchingLinkResolver(skuCatalogService);
   const productSkuMapping = new ProductSkuMappingService(

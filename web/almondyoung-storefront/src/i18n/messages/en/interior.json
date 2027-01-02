@@ -36,5 +36,119 @@
   "clearAll": "Clear all",
   "count": "<strong>{count}</strong> spaces",
   "allTab": "All",
-  "showCount": "Show {count} spaces"
+  "showCount": "Show {count} spaces",
+  "banner": {
+    "ask": "Need a shop interior?",
+    "name": "{name}!",
+    "short": "Just pick photos you like",
+    "long": "Just pick the photos you like to apply",
+    "cta": "Get a quote",
+    "ad": "Ad"
+  },
+  "bar": {
+    "title": "Could your shop look like this?",
+    "sub": "{name} will send you a quote",
+    "call": "Call",
+    "callNamed": "Call {name}",
+    "cta": "Get a quote for this look"
+  },
+  "quote": {
+    "title": "Interior quote request",
+    "back": "Back",
+    "progress": "{step} / {total}",
+    "next": "Next",
+    "skip": "Skip",
+    "submit": "Send request",
+    "sending": "Sending…",
+    "uploading": "Uploading…",
+    "remove": "Remove {name}",
+    "look": {
+      "title": "Which look do you like?",
+      "sub": "Pick up to 3 photos that come closest",
+      "more": "Show more",
+      "own": "My photo",
+      "ownHint": "Instagram captures and AI images are fine too",
+      "ownAlt": "Photo you uploaded",
+      "likes": "What do you like about it?",
+      "full": "You can pick up to 3"
+    },
+    "likes": {
+      "MOOD": "Overall mood",
+      "COLOR": "Colors",
+      "LIGHT": "Lighting",
+      "COUNTER": "Counter",
+      "LAYOUT": "Layout"
+    },
+    "place": {
+      "title": "Where is your shop, and how big?",
+      "sub": "A rough answer is fine",
+      "region": "Location",
+      "regionHint": "e.g. Jung-dong, Bucheon",
+      "area": "Size",
+      "areaHint": "Numbers only",
+      "pyeong": "py",
+      "toM2": "About {value}㎡",
+      "toPyeong": "About {value} pyeong",
+      "lease": "I'm not sure of the size",
+      "leaseHint": "Upload a photo of the lease. Please cover your ID number",
+      "leaseDone": "Lease uploaded",
+      "leaseDoneHint": "The contractor will check the size from it"
+    },
+    "now": {
+      "title": "Show us how it looks now",
+      "sub": "Anything you have makes the quote more accurate",
+      "site": "Site photos or video",
+      "siteHint": "Take one from the entrance facing in",
+      "plan": "Floor plan",
+      "planHint": "A hand drawing is fine",
+      "count": "{count} uploaded"
+    },
+    "plan": {
+      "title": "When, and what budget?",
+      "sub": "It doesn't have to be exact",
+      "timing": "Timing",
+      "budget": "Budget"
+    },
+    "timings": {
+      "NOW": "Right away",
+      "IN_2_MONTHS": "Within 1–2 months",
+      "AFTER_3_MONTHS": "In 3 months",
+      "UNKNOWN": "Not sure yet"
+    },
+    "budgets": {
+      "UNDER_10M": "Under ₩10M",
+      "10M_30M": "₩10M–30M",
+      "30M_50M": "₩30M–50M",
+      "OVER_50M": "Over ₩50M",
+      "UNDECIDED": "Decide after talking"
+    },
+    "me": {
+      "title": "How can we reach you?",
+      "sub": "Filled in from your account",
+      "name": "Name",
+      "phone": "Phone number",
+      "note": "Anything else",
+      "optional": "(optional)",
+      "noteHint": "e.g. 2 beds, 1 shampoo station",
+      "consent": "I agree to share my request and contact details with {name}",
+      "detail": "Details",
+      "detailWho": "Shared with: {name}",
+      "detailWhat": "What is shared: name, phone number, request details, uploaded files",
+      "detailWhy": "Used for: the interior quote consultation",
+      "detailKeep": "Kept for: 6 months from the day you apply, then deleted",
+      "detailNo": "Without consent you can't apply online, but you can still call"
+    },
+    "done": {
+      "title": "Sent to {name}",
+      "sub": "They will contact you at {phone}",
+      "ok": "OK"
+    },
+    "error": {
+      "upload": "Couldn't upload the file. Please try again",
+      "type": "Only photos, videos and PDFs can be uploaded",
+      "size": "Files can be up to 200MB",
+      "many": "You can't add any more",
+      "submit": "Couldn't send your request. Please try again"
+    }
+  }
 }

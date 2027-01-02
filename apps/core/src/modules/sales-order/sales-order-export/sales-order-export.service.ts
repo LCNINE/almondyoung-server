@@ -9,16 +9,26 @@ import {
 import { SalesOrderExportManager } from './sales-order-export.manager';
 import { SalesOrderExportReader } from './sales-order-export.reader';
 import { SalesOrderExportRequest } from './sales-order-export.types';
+import { SalesOrderSearchAccessService, type SearchUser } from '../services/sales-order-search-access.service';
 
 @Injectable()
 export class SalesOrderExportService {
   constructor(
     private readonly manager: SalesOrderExportManager,
     private readonly reader: SalesOrderExportReader,
+    private readonly searchAccess: SalesOrderSearchAccessService,
   ) {}
 
-  create(dto: CreateSalesOrderExportDto, requestedBy: string): Promise<SalesOrderExportCreatedDto> {
-    return this.manager.create(toRequest(dto), requestedBy);
+  async create(
+    dto: CreateSalesOrderExportDto,
+    requestedBy: string,
+    user: SearchUser,
+  ): Promise<SalesOrderExportCreatedDto> {
+    const request = toRequest(dto);
+    const personalKeywords =
+      request.scope === 'filter' ? await this.searchAccess.authorize(request.filter, user, 'export') : 'exclude';
+
+    return this.manager.create(request, requestedBy, undefined, personalKeywords);
   }
 
   async listMine(requestedBy: string): Promise<SalesOrderExportListDto> {

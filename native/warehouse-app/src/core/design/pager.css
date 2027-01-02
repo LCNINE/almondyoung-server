@@ -1,0 +1,52 @@
+@layer components {
+  .pager {
+    position: sticky;
+    bottom: 8px;
+    z-index: 5;
+    display: flex;
+    justify-content: center;
+    margin-top: 2px;
+    pointer-events: none;
+  }
+  .pgs {
+    pointer-events: auto;
+    display: flex;
+    flex-wrap: wrap;
+    background: #fff;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow:
+      0 0 0 0.5px rgba(0, 0, 0, 0.18),
+      0 6px 18px rgba(0, 0, 0, 0.16);
+  }
+  .pg {
+    height: 30px;
+    min-width: 31px;
+    padding: 0 4px;
+    border: 0;
+    border-right: 0.5px solid rgba(0, 0, 0, 0.14);
+    background: transparent;
+    font-size: 13px;
+    color: #0066cc;
+    font-variant-numeric: tabular-nums;
+  }
+  .pg:last-child {
+    border-right: 0;
+  }
+  .pg.end {
+    padding: 0 10px;
+  }
+  .pg:hover {
+    background: #f0f0f3;
+  }
+  .pg.on,
+  .pg.on:hover {
+    background: #0a6cff;
+    color: #fff;
+    font-weight: 600;
+  }
+  .pg:focus-visible {
+    outline: 2px solid rgba(0, 122, 255, 0.5);
+    outline-offset: -2px;
+  }
+}

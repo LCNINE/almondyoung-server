@@ -18,7 +18,6 @@ jest.setTimeout(180 * 1000);
 medusaIntegrationTestRunner({
   inApp: true,
   env: {},
-  disableAutoTeardown: true,
   testSuite: ({ api, getContainer }) => {
     let adminHeaders: { headers: Record<string, string> };
     let storeHeaders: { headers: Record<string, string> };
@@ -72,9 +71,9 @@ medusaIntegrationTestRunner({
       customerId = cust.id;
 
       // T4·T5 는 /store/carts 를 때리므로 지역·판매채널·퍼블리셔블 키가 필요하다
-      // (coupon-cart.spec.ts:36-90 과 같은 모양). 국가 코드는 리전에 한 번만 배정할 수 있어
-      // beforeEach 가 매번 돌아도 이 픽스처는 최초 한 번만 만든다.
-      if (!regionId) {
+      // (coupon-cart.spec.ts:36-90 과 같은 모양). 테스트 러너가 케이스마다
+      // DB 를 되돌리므로 매번 새로 만든다.
+      {
         const { result: scRes } = await createSalesChannelsWorkflow(container).run({
           input: { salesChannelsData: [{ name: 'Validity SC' }] },
         });

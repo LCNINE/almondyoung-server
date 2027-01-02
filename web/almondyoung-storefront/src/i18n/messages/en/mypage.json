@@ -86,6 +86,10 @@
       "claimSuccess": "Coupon claimed successfully.",
       "claimFailed": "Failed to claim the coupon. Please try again later."
     },
+    "minOrder": "orders of {amount} KRW or more",
+    "noCondition": "No minimum order",
+    "expiresOn": "Until {date}",
+    "copyCode": "Copy code",
     "maxCap": "up to {amount} KRW"
   },
   "point": {
@@ -553,6 +557,11 @@
       "addonBadge": "Add-on",
       "totalPaid": "Total paid",
       "itemQuantity": "Qty {count}",
+      "itemShipment": {
+        "shipping": "Shipping",
+        "preparing": "Preparing",
+        "partial": "{count} of {total} shipping"
+      },
       "itemReturn": {
         "returning": "Return in progress",
         "returned": "Returned",
@@ -655,6 +664,8 @@
         "loading": "Loading…",
         "failed": "We couldn't load the delivery details. Please try again shortly.",
         "empty": "No tracking number yet. It will appear here once your order ships.",
+        "partial": "We'll send the rest as soon as it's ready",
+        "itemQuantity": "{count} item(s)",
         "split": "Your order was sent in {count} parcels",
         "single": "You can check the delivery location on the carrier's site",
         "carrier": "Carrier",
@@ -663,6 +674,7 @@
         "copied": "Copied",
         "openCarrier": "Track on {carrier}"
       },
+      "partialTitle": "Some items are on the way",
       "waybillRegistered": "Tracking added",
       "unknownTitle": "Tracking number added",
       "unknownDescription": "We're still confirming the delivery status. Please check with the carrier",
@@ -1446,7 +1458,8 @@
     "metaSuccess": "Membership subscription complete",
     "metaFail": "Payment failed - Membership",
     "successTitle": "Membership subscription complete",
-    "withdrawNotice": "Haven't used any benefit within 7 days of payment? You can get a full refund.\nIf your membership started before payment, the 7 days count from that day.\nUsing a member price, welcome deal, or members-only coupon even once limits refunds.",
+    "withdrawNotice": "Haven't used any benefit within 7 days of payment? You can get a full refund.\nIf your membership started before payment, the 7 days count from that day.\nUsing a member price, welcome deal, members-only coupon, or Beautytop rank view even once limits refunds.",
+    "beautytopReturn": "See our shop's rank",
     "celebrationAlt": "Celebration icon",
     "welcomeLine1": "Congratulations!",
     "welcomeStrong": "Almondyoung Membership",
@@ -1467,6 +1480,9 @@
     "arrearsFirstTitle": "You have an unpaid membership fee",
     "arrearsFirstDescription": "Please pay the unpaid fee of {amount} KRW first, then you can start your membership again.",
     "arrearsFirstCta": "Review and pay the unpaid fee",
+    "alreadyMemberTitle": "You're already a member",
+    "alreadyMemberDescription": "You can shop at member prices right now.",
+    "alreadyMemberCta": "View my membership",
     "plansLoadFailTitle": "Failed to load membership plans.",
     "plansLoadFailDescription": "Please try again later.",
     "pendingMandateNotice": "Your account is still under bank review, so the first withdrawal happens once it's approved.",
@@ -1506,6 +1522,7 @@
     "registerAutoDebitFirst": "To start a subscription, please register an auto-debit method first.",
     "membershipJoinFailed": "Failed to register the membership.",
     "arrearsFirstToast": "Please pay your unpaid membership fee first.",
+    "alreadyMemberToast": "You're already a member.",
     "startWithTrial": "Start {days}-day free trial",
     "startRecurring": "Start subscription",
     "recurringAfterReview": "Available after account review",

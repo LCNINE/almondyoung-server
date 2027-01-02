@@ -39,9 +39,10 @@ export function usePermissionReader() {
     return context.permissions ?? {};
   };
 }
-export function useWorkPermissions() {
+export function useWorkPermissions(enabled = true) {
   const read = usePermissionReader();
   return useQuery({
+    enabled,
     queryKey: ['work-permissions'],
     queryFn: read,
     staleTime: 0,

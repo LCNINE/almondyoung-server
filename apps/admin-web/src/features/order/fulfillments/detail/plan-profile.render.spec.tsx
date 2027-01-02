@@ -14,6 +14,7 @@ const mockPlan = jest.fn();
 let mockKeySeq = 0;
 
 jest.mock('@/hooks/use-permission', () => ({
+  useCanRun: () => ({ status: 'ready', allowed: true }),
   usePermissionCheck: () => ({ can: () => false, canRun: () => true }),
 }));
 

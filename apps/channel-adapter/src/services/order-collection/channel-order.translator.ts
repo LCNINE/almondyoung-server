@@ -32,7 +32,7 @@ export class ChannelOrderTranslator {
     snapshot: ChannelOrderSnapshot,
   ): Promise<{ outcome: OrderFetchOutcome; lifecycle: OrderLifecycleEventItem[] }> {
     const eligibleForOrderCreation = snapshot.paymentState === 'accepted';
-    const lifecycle = this.buildLifecycleItems(snapshot);
+    const lifecycle = lifecycleItemsOf(snapshot);
 
     const resolutions = await Promise.all(snapshot.lines.map((line) => this.identityResolver.resolve(channel, line)));
 
@@ -48,6 +48,8 @@ export class ChannelOrderTranslator {
           lineId: line.channelOrderItemId,
           cause: resolution.cause,
           ...(line.channelProductId ? { channelProductId: line.channelProductId } : {}),
+          productName: line.productName,
+          quantity: line.quantity,
         },
       ];
     });
@@ -175,42 +177,45 @@ export class ChannelOrderTranslator {
       ...(line.addonOfKey ? { addonOfKey: line.addonOfKey } : {}),
     };
   }
+}
 
-  private buildLifecycleItems(snapshot: ChannelOrderSnapshot): OrderLifecycleEventItem[] {
-    return snapshot.lifecycle.map((observation) => this.toLifecycleItem(snapshot, observation));
+type ObservedOrder = Pick<ChannelOrderSnapshot, 'externalOrderId' | 'sourceUpdatedAt' | 'lifecycle'>;
+
+/** 관측만 옮긴다 — 줄 식별이 필요 없어 스냅샷이 없는 주문에도 쓴다. */
+export function lifecycleItemsOf(order: ObservedOrder): OrderLifecycleEventItem[] {
+  return order.lifecycle.map((observation) => toLifecycleItem(order, observation));
+}
+
+/**
+ * 판별 유니온을 **분기해서** 옮긴다. 한 줄로 스프레드하면 `eventType` 과 `payload` 의 상관관계가
+ * 풀려 캐스팅이 필요해지는데, 계약이 잡아 줄 것을 캐스팅으로 덮는 것이 ADR-0029 가 없애려던
+ * 실패 모드 그 자체다.
+ */
+function toLifecycleItem(order: ObservedOrder, observation: LifecycleObservation): OrderLifecycleEventItem {
+  const base = {
+    externalOrderId: order.externalOrderId,
+    sourceUpdatedAt: order.sourceUpdatedAt,
+    eventKey: observation.eventKey,
+    rawEvent: observation.rawEvent,
+  };
+
+  if (observation.eventType === 'OrderCancelled') {
+    return { ...base, eventType: 'OrderCancelled', payload: observation.payload };
   }
-
-  /**
-   * 판별 유니온을 **분기해서** 옮긴다. 한 줄로 스프레드하면 `eventType` 과 `payload` 의 상관관계가
-   * 풀려 캐스팅이 필요해지는데, 계약이 잡아 줄 것을 캐스팅으로 덮는 것이 ADR-0029 가 없애려던
-   * 실패 모드 그 자체다.
-   */
-  private toLifecycleItem(snapshot: ChannelOrderSnapshot, observation: LifecycleObservation): OrderLifecycleEventItem {
-    const base = {
-      externalOrderId: snapshot.externalOrderId,
-      sourceUpdatedAt: snapshot.sourceUpdatedAt,
-      eventKey: observation.eventKey,
-      rawEvent: observation.rawEvent,
-    };
-
-    if (observation.eventType === 'OrderCancelled') {
-      return { ...base, eventType: 'OrderCancelled', payload: observation.payload };
-    }
-    if (observation.eventType === 'OrderRefundCreated') {
-      return { ...base, eventType: 'OrderRefundCreated', payload: observation.payload };
-    }
-    if (observation.eventType === 'ChannelCancelRequested') {
-      return { ...base, eventType: 'ChannelCancelRequested', payload: observation.payload };
-    }
-    if (observation.eventType === 'ChannelReturnRequested') {
-      return { ...base, eventType: 'ChannelReturnRequested', payload: observation.payload };
-    }
-    if (observation.eventType === 'ChannelReturnCancelled') {
-      return { ...base, eventType: 'ChannelReturnCancelled', payload: observation.payload };
-    }
-    if (observation.eventType === 'ChannelReturnPrepaid') {
-      return { ...base, eventType: 'ChannelReturnPrepaid', payload: observation.payload };
-    }
-    return { ...base, eventType: 'ChannelReturnSettled', payload: observation.payload };
+  if (observation.eventType === 'OrderRefundCreated') {
+    return { ...base, eventType: 'OrderRefundCreated', payload: observation.payload };
   }
+  if (observation.eventType === 'ChannelCancelRequested') {
+    return { ...base, eventType: 'ChannelCancelRequested', payload: observation.payload };
+  }
+  if (observation.eventType === 'ChannelReturnRequested') {
+    return { ...base, eventType: 'ChannelReturnRequested', payload: observation.payload };
+  }
+  if (observation.eventType === 'ChannelReturnCancelled') {
+    return { ...base, eventType: 'ChannelReturnCancelled', payload: observation.payload };
+  }
+  if (observation.eventType === 'ChannelReturnPrepaid') {
+    return { ...base, eventType: 'ChannelReturnPrepaid', payload: observation.payload };
+  }
+  return { ...base, eventType: 'ChannelReturnSettled', payload: observation.payload };
 }

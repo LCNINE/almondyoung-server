@@ -178,7 +178,7 @@ it('tells a signed-in account without warehouse permission to switch accounts in
       '작업 저장소나 서버 연결을 확인하지 못했어요. 연결을 확인해 주세요.'
     )
   ).toBeNull();
-  expect(screen.queryByRole('button', { name: '처리 내역 확인' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '다시 연결' })).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: '다른 계정으로 로그인' }));
 
@@ -205,7 +205,7 @@ it('recovers from a transient IndexedDB open failure after scope succeeds', asyn
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(screen.getByText('입고 실행').closest('[inert]')).not.toBeNull();
 
-  await userEvent.click(screen.getByRole('button', { name: '처리 내역 확인' }));
+  await userEvent.click(screen.getByRole('button', { name: '다시 연결' }));
 
   await waitFor(() =>
     expect(screen.getByText('입고 실행').closest('[inert]')).toBeNull()
@@ -215,6 +215,28 @@ it('recovers from a transient IndexedDB open failure after scope succeeds', asyn
       '작업 저장소나 서버 연결을 확인하지 못했어요. 연결을 확인해 주세요.'
     )
   ).toBeNull();
+});
+
+it('다시 연결을 눌러도 안 되면 아직 안 된다고 말한다', async () => {
+  authed = true;
+  vi.mocked(indexedDB.open)
+    .mockImplementationOnce(() => {
+      throw new Error('indexeddb unavailable');
+    })
+    .mockImplementationOnce(() => {
+      throw new Error('indexeddb unavailable');
+    });
+  renderBoundary(
+    <WorkArea kind="inbound">
+      <button>입고 실행</button>
+    </WorkArea>
+  );
+
+  const again = await screen.findByRole('button', { name: '다시 연결' });
+  expect(screen.queryByText(/아직 연결이 안 돼요/)).toBeNull();
+  await userEvent.click(again);
+
+  expect(await screen.findByText(/아직 연결이 안 돼요/)).toBeInTheDocument();
 });
 
 it('rechecks readiness on reconnect after a transient IndexedDB failure', async () => {
@@ -255,7 +277,11 @@ function renderWithRouter(start: string, station: boolean) {
     ),
   });
   const page = (path: string, text: string) =>
-    createRoute({ getParentRoute: () => root, path, component: () => <p>{text}</p> });
+    createRoute({
+      getParentRoute: () => root,
+      path,
+      component: () => <p>{text}</p>,
+    });
   const router = createRouter({
     routeTree: root.addChildren([
       page('/outbound', '출고 검수 화면'),
@@ -314,9 +340,7 @@ it('다른 화면에서 막혀도 남은 작업의 이름을 말하고 그 작�
   );
   expect(await screen.findByText('간편입고 화면')).toBeInTheDocument();
   // 이미 그 화면이면 가는 단추는 없고 확인 단추는 남는다
-  expect(
-    screen.queryByRole('button', { name: /화면으로 가기/ })
-  ).toBeNull();
+  expect(screen.queryByRole('button', { name: /화면으로 가기/ })).toBeNull();
   expect(
     screen.getByRole('button', { name: '처리 내역 확인' })
   ).toBeInTheDocument();
@@ -388,9 +412,7 @@ it('preserves an uncertain outbound operation when login restores saved work', a
   expect(
     await screen.findByRole('button', { name: '확인할 일 1' })
   ).toBeInTheDocument();
-  expect(
-    screen.queryByText(/처리 여부를 확인하고 있어요/)
-  ).toBeNull();
+  expect(screen.queryByText(/처리 여부를 확인하고 있어요/)).toBeNull();
   expect(screen.getByText('출고 실행').closest('[inert]')).not.toBeNull();
   expect(screen.getByText('다른 상자 찾기').closest('[inert]')).toBeNull();
   expect(await store.get('uncertain-outbound')).toMatchObject({
@@ -450,7 +472,9 @@ it('확인할 일에서 상자별로 다시 확인하고, 결과를 보인 뒤 �
   expect(dialog).toHaveTextContent('송장을 모르는 상자');
   expect(dialog).toHaveTextContent('상품 바코드 8801 ×2');
 
-  await userEvent.click(screen.getAllByRole('button', { name: '다시 확인' })[0]);
+  await userEvent.click(
+    screen.getAllByRole('button', { name: '다시 확인' })[0]
+  );
 
   expect(
     await screen.findByText('반영됐어요. 이 상품은 다시 찍지 마세요.')
@@ -461,7 +485,9 @@ it('확인할 일에서 상자별로 다시 확인하고, 결과를 보인 뒤 �
   expect((await store.get('scan-b'))?.status).toBe('uncertain');
   // 박스를 다시 열 때 이미 반영된 스캔은 재생하지 않고, 뒤에 줄 선 것만 남는다
   expect(
-    await store.draft<Array<{ id: string }>>(`${scope}:scan:outbound:shipment-a`)
+    await store.draft<Array<{ id: string }>>(
+      `${scope}:scan:outbound:shipment-a`
+    )
   ).toEqual([{ id: 'later', data: { barcode: '8802', quantity: 1 } }]);
   expect(
     screen.getByRole('button', { name: '확인할 일 1' })
@@ -637,7 +663,10 @@ function SimpleScanRequest() {
   return (
     <WorkArea
       kind="outbound"
-      scanAllowance={{ path: '/shipments/shipment-1/simple-outbound-scans', operationId: 'simple-1' }}
+      scanAllowance={{
+        path: '/shipments/shipment-1/simple-outbound-scans',
+        operationId: 'simple-1',
+      }}
     >
       <button
         onClick={() => {
@@ -662,23 +691,34 @@ it('단순출고 스캔도 첫 전송 중엔 막지 않고, 결과가 불확실�
   });
   const defaultHandler = fetchHandler;
   fetchHandler = async (...args) =>
-    String(args[0]).endsWith('/shipments/shipment-1/simple-outbound-scans') ? scanResponse : defaultHandler(...args);
+    String(args[0]).endsWith('/shipments/shipment-1/simple-outbound-scans')
+      ? scanResponse
+      : defaultHandler(...args);
   authed = true;
   renderBoundary(<SimpleScanRequest />);
-  await waitFor(() => expect(screen.getByText('단순 스캔').closest('[inert]')).toBeNull());
+  await waitFor(() =>
+    expect(screen.getByText('단순 스캔').closest('[inert]')).toBeNull()
+  );
 
   await userEvent.click(screen.getByRole('button', { name: '단순 스캔' }));
   await waitFor(() =>
     expect(
-      fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/shipments/shipment-1/simple-outbound-scans'))
+      fetchMock.mock.calls.some((call) =>
+        String(call[0]).endsWith('/shipments/shipment-1/simple-outbound-scans')
+      )
     ).toBe(true)
   );
   expect(screen.getByText('단순 스캔').closest('[inert]')).toBeNull();
 
   resolveScan(Response.json({ error: 'Unauthorized' }, { status: 401 }));
 
-  await waitFor(() => expect(screen.getByText('단순 스캔').closest('[inert]')).not.toBeNull());
-  expect(await createOperationStore().get('simple-1')).toMatchObject({ status: 'uncertain', attempts: 1 });
+  await waitFor(() =>
+    expect(screen.getByText('단순 스캔').closest('[inert]')).not.toBeNull()
+  );
+  expect(await createOperationStore().get('simple-1')).toMatchObject({
+    status: 'uncertain',
+    attempts: 1,
+  });
 });
 
 function AdjustmentThenInbound() {

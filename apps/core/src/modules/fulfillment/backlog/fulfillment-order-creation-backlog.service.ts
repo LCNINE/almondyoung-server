@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectTypedDb } from '@app/db/decorators';
 import { DbService } from '@app/db';
 import { DbTx, FulfillmentOrderCreationBacklog, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { FulfillmentWorkflowGate } from '../services/fulfillment-workflow-gate.service';
 
 export type FulfillmentCreationMissingLine = {
@@ -101,7 +101,7 @@ export class FulfillmentOrderCreationBacklogService {
         SELECT id
         FROM ${wmsTables.fulfillmentOrderCreationBacklogs}
         WHERE (
-          status IN ('pending', 'failed')
+          (status = 'pending' OR (status = 'failed' AND failure_reason IS DISTINCT FROM 'WalletRefundReviewRequired'))
           AND next_attempt_at <= NOW()
         )
         OR (
@@ -137,6 +137,138 @@ export class FulfillmentOrderCreationBacklogService {
 
   async markNotRequired(backlogId: string, tx?: DbTx) {
     return this.updateTerminal(backlogId, 'not_required', null, tx);
+  }
+
+  /** Wallet 정본이 전액 환불을 확인했다. FO는 만들지 않고 취소 확인만 정체 보드에 남긴다. */
+  async markNotRequiredForWalletRefund(backlogId: string, tx?: DbTx) {
+    return this.dbService.run(
+      (trx) =>
+        trx
+          .update(wmsTables.fulfillmentOrderCreationBacklogs)
+          .set({
+            status: 'not_required',
+            failureReason: 'WalletFullyRefunded',
+            failureDetails: null,
+            waitingVariantIds: [],
+            lockedAt: null,
+            completedAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(wmsTables.fulfillmentOrderCreationBacklogs.id, backlogId),
+              eq(wmsTables.fulfillmentOrderCreationBacklogs.status, 'processing'),
+            ),
+          )
+          .returning(),
+      tx,
+    );
+  }
+
+  /** 다섯 번째 모름부터 자동 재시도를 멈춘다. 원인과 연속 횟수는 DB에 남는다. */
+  async markWalletUnknown(backlogId: string, walletUnknownAttempts: number, tx?: DbTx) {
+    const reviewRequired = walletUnknownAttempts >= 5;
+
+    return this.dbService.run(
+      (trx) =>
+        trx
+          .update(wmsTables.fulfillmentOrderCreationBacklogs)
+          .set({
+            status: 'failed',
+            failureReason: reviewRequired ? 'WalletRefundReviewRequired' : 'WalletRefundStateUnknown',
+            failureDetails: { walletUnknownAttempts },
+            nextAttemptAt: this.calculateNextAttempt(walletUnknownAttempts),
+            lockedAt: null,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(wmsTables.fulfillmentOrderCreationBacklogs.id, backlogId),
+              eq(wmsTables.fulfillmentOrderCreationBacklogs.status, 'processing'),
+            ),
+          )
+          .returning(),
+      tx,
+    );
+  }
+
+  /** 환불이 진행 중이면 완료 여부가 정해질 때까지 출고를 보류한다. */
+  /** 전액 환불이 끝나기를 기다리는 주문인가. 판매주문을 잠근 뒤에 물어야 기다림의 시작과 엇갈리지 않는다 */
+  async isWaitingForFullRefund(salesOrderId: string, tx: DbTx): Promise<boolean> {
+    const [row] = await tx
+      .select({ id: wmsTables.salesOrderRefundWaits.id })
+      .from(wmsTables.salesOrderRefundWaits)
+      .where(
+        and(
+          eq(wmsTables.salesOrderRefundWaits.salesOrderId, salesOrderId),
+          isNull(wmsTables.salesOrderRefundWaits.outcome),
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
+  }
+
+  async markWalletPending(backlogId: string, attempts: number, tx?: DbTx) {
+    return this.dbService.run(
+      (trx) =>
+        trx
+          .update(wmsTables.fulfillmentOrderCreationBacklogs)
+          .set({
+            status: 'failed',
+            failureReason: 'WalletRefundPendingBeforeFulfillment',
+            failureDetails: null,
+            nextAttemptAt: this.calculateNextAttempt(attempts),
+            lockedAt: null,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(wmsTables.fulfillmentOrderCreationBacklogs.id, backlogId),
+              eq(wmsTables.fulfillmentOrderCreationBacklogs.status, 'processing'),
+            ),
+          )
+          .returning(),
+      tx,
+    );
+  }
+
+  /** 담당자가 Wallet 복구를 확인한 뒤 같은 주문을 다시 판정한다. 다른 실패나 종결은 건드리지 않는다. */
+  async requeueWalletReview(salesOrderId: string, tx?: DbTx): Promise<number> {
+    return this.requeueWalletReviewsMatching(salesOrderId, tx);
+  }
+
+  /** 같은 CAS 조건으로 현재 테넌트의 수동 확인 대기 전부를 다시 판정한다. */
+  async requeueAllWalletReviews(tx?: DbTx): Promise<number> {
+    return this.requeueWalletReviewsMatching(undefined, tx);
+  }
+
+  private async requeueWalletReviewsMatching(salesOrderId: string | undefined, tx?: DbTx): Promise<number> {
+    if (!this.workflowGate.shouldRunFoCreation()) return 0;
+
+    const where = and(
+      ...(salesOrderId ? [eq(wmsTables.fulfillmentOrderCreationBacklogs.salesOrderId, salesOrderId)] : []),
+      eq(wmsTables.fulfillmentOrderCreationBacklogs.status, 'failed'),
+      eq(wmsTables.fulfillmentOrderCreationBacklogs.failureReason, 'WalletRefundReviewRequired'),
+    );
+
+    const updated = await this.dbService.run(
+      (trx) =>
+        trx
+          .update(wmsTables.fulfillmentOrderCreationBacklogs)
+          .set({
+            status: 'pending',
+            failureReason: null,
+            failureDetails: null,
+            nextAttemptAt: new Date(),
+            lockedAt: null,
+            updatedAt: new Date(),
+          })
+          .where(where)
+          .returning({ id: wmsTables.fulfillmentOrderCreationBacklogs.id }),
+      tx,
+    );
+
+    return updated.length;
   }
 
   async markAwaitingMatching(backlogId: string, missingLines: FulfillmentCreationMissingLine[], tx?: DbTx) {

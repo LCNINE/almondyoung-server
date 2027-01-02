@@ -1,0 +1,54 @@
+{
+  "metaTitle": "Data Breach Report",
+  "title": "Data Breach Report",
+  "intro": {
+    "target": "If you received a data breach notice from Hyosung FMS, please report it here, even if you have had no financial loss.",
+    "cause": "The incident occurred in the systems of Hyosung FMS, our payment processor. We will gather your reports and demand compensation from Hyosung FMS.",
+    "phishing": "Almondyoung never asks for card numbers, passwords, or verification codes. Any contact asking for them is a scam.",
+    "support": "Almondyoung Support 1877-7184"
+  },
+  "form": {
+    "name": "Name",
+    "phone": "Mobile number",
+    "phoneHint": "The number that received the Hyosung FMS message",
+    "capture": "Screenshot of the Hyosung FMS notice",
+    "captureHint": "Required · up to 3",
+    "addCapture": "Add image",
+    "removeCapture": "Remove screenshot",
+    "damage": "Damage details",
+    "damageHint": "Optional",
+    "damagePlaceholder": "Describe what happened, such as more spam calls or texts, or financial loss.",
+    "consent": "I agree to the collection and use of my personal information (required)",
+    "consentToggle": "View details",
+    "submit": "Submit report",
+    "submitting": "Submitting…"
+  },
+  "consent": {
+    "itemsLabel": "Items collected",
+    "items": "Name, mobile number, notice screenshot, damage details",
+    "purposeLabel": "Purpose",
+    "purpose": "Assessing the scale of the breach, and compensation talks and dispute handling with the payment processor",
+    "retentionLabel": "Retention",
+    "retention": "Until compensation talks and disputes end, then destroyed without delay",
+    "provisionLabel": "Sharing",
+    "provision": "Collected reports may be passed to the payment processor (Hyosung FMS) for compensation talks.",
+    "refusal": "You may decline, in which case we cannot accept your report."
+  },
+  "error": {
+    "nameRequired": "Please enter your name.",
+    "phoneInvalid": "Please check your mobile number.",
+    "captureRequired": "Please upload a screenshot of the notice.",
+    "consentRequired": "Please agree to the collection and use of personal information.",
+    "imageUnreadable": "This image can't be uploaded. Please choose a screenshot of the message.",
+    "imageTooLarge": "The images are too large. Please use fewer images or choose another screenshot.",
+    "tooManyImages": "You can upload up to 3 screenshots.",
+    "rateLimited": "Submissions are temporarily limited. Please try again later or call support at 1877-7184.",
+    "unavailable": "We couldn't accept your report. Please try again later or call support at 1877-7184."
+  },
+  "done": {
+    "title": "Report received",
+    "body": "Thank you for your report. We will let you know how the compensation talks progress.",
+    "again": "Submit another",
+    "home": "Home"
+  }
+}

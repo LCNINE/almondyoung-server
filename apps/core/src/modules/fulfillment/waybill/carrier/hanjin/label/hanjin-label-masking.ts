@@ -60,10 +60,19 @@ const JIBUN_THROUGH_DONG = /^(.*?\S(?:동|읍|면))(?=\s|$)/u;
  * 어느 쪽도 못 찾으면 앞 두 마디(시·도 + 시·군·구)만 남긴다 — 덜 보여주는 쪽으로 실패한다.
  */
 export function maskAddress(baseAddress: string): string {
+  return `${addressHead(baseAddress)} ${MASK.repeat(4)}`;
+}
+
+/** 주소에서 남길 앞부분 — 도로명이면 건물번호까지, 지번이면 읍면동까지, 둘 다 아니면 앞 두 마디. */
+function addressHead(baseAddress: string): string {
   const trimmed = baseAddress.trim();
-  const kept =
-    ROAD_THROUGH_BUILDING_NO.exec(trimmed)?.[1] ??
-    JIBUN_THROUGH_DONG.exec(trimmed)?.[1] ??
-    trimmed.split(/\s+/).slice(0, 2).join(' ');
-  return `${kept} ${MASK.repeat(4)}`;
+
+  return recognizedAddressHead(trimmed) ?? trimmed.split(/\s+/).slice(0, 2).join(' ');
+}
+
+/** 도로명이면 건물번호까지, 지번이면 읍면동까지. 경계를 못 찾으면 null */
+export function recognizedAddressHead(baseAddress: string): string | null {
+  const trimmed = baseAddress.trim();
+
+  return ROAD_THROUGH_BUILDING_NO.exec(trimmed)?.[1] ?? JIBUN_THROUGH_DONG.exec(trimmed)?.[1] ?? null;
 }

@@ -1,4 +1,5 @@
-export type RecentKind = 'waybill' | 'scan' | 'returned' | 'shipped' | 'printed' | 'error' | 'check';
+export type RecentKind =
+  'waybill' | 'scan' | 'returned' | 'shipped' | 'printed' | 'error' | 'check';
 
 export interface RecentEntry {
   id: number;
@@ -15,7 +16,10 @@ export const RECENT_LIMIT = 8;
 let nextId = 0;
 
 /** 새것이 위. 화면 상태로만 둔다 — 탭을 옮기면 사라진다(계획이 정함) */
-export function pushRecent(list: readonly RecentEntry[], entry: Omit<RecentEntry, 'id'>): RecentEntry[] {
+export function pushRecent(
+  list: readonly RecentEntry[],
+  entry: Omit<RecentEntry, 'id'>
+): RecentEntry[] {
   nextId += 1;
   return [{ ...entry, id: nextId }, ...list].slice(0, RECENT_LIMIT);
 }
@@ -23,5 +27,7 @@ export function pushRecent(list: readonly RecentEntry[], entry: Omit<RecentEntry
 /** 기기 시계 HH:MM:SS */
 export function clockOf(at: number): string {
   const d = new Date(at);
-  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
+  return [d.getHours(), d.getMinutes(), d.getSeconds()]
+    .map((n) => String(n).padStart(2, '0'))
+    .join(':');
 }

@@ -12,6 +12,7 @@ import {
 import { DbTransaction, QuantityDiscountOverride, QuantityDiscountTier } from '../../catalog.types';
 import { deleteEntitiesIfUnmapped } from '../version-isolation/delete-if-unmapped';
 import { lockProductMasters } from '../products/services/product-master-lock';
+import { assertDraftEditor } from '../products/services/draft-owner';
 import { PricingCalculatorService } from './pricing-calculator.service';
 import { QuantityDiscountReader, QuantityDiscountReadModel } from './quantity-discount.reader';
 import {
@@ -46,11 +47,13 @@ export class QuantityDiscountManager {
     versionId: string,
     input: QuantityDiscountInput,
     tx?: DbTransaction,
+    editorId?: string,
   ): Promise<QuantityDiscountReadModel | null> {
     return this.dbService.run(async (trx) => {
       // 발행과 같은 잠금을 먼저 잡고 상태를 읽는다 — 아니면 draft 확인과 저장 사이에 발행이 끼어 active 버전의 표가 바뀐다.
       await lockProductMasters(trx, [masterId]);
       await this.assertDraftVersion(masterId, versionId, trx);
+      await assertDraftEditor(trx, versionId, editorId);
 
       const basis = await this.calculator.calculatePriceBasis(versionId, trx);
       const live = new Set(basis.map((b) => b.combination));
@@ -65,7 +68,9 @@ export class QuantityDiscountManager {
         return null;
       }
 
-      await this.throwIfInvalid(masterId, versionId, validateQuantityDiscount(table, basis), table, trx);
+      const onSale = basis.filter((b) => b.active);
+      const violations = validateQuantityDiscount(table, onSale, { allowUnpriced: true });
+      await this.throwIfInvalid(masterId, versionId, violations, table, trx);
 
       const values = {
         enabled: table.enabled,
@@ -123,13 +128,20 @@ export class QuantityDiscountManager {
   }
 
   /** 정가·멤버십가 규칙이 바뀐 뒤, 이미 저장된 구간표가 여전히 «회원가 ≤ 일반가» 인지 다시 본다. */
-  async assertCompatibleWithPrices(masterId: string, versionId: string, tx?: DbTransaction): Promise<void> {
+  async assertCompatibleWithPrices(
+    masterId: string,
+    versionId: string,
+    tx?: DbTransaction,
+    options: { allowUnpriced?: boolean } = {},
+  ): Promise<void> {
     await this.dbService.run(async (trx) => {
       const saved = await this.reader.findForVersion(masterId, versionId, trx);
       if (!saved) return;
 
       const basis = await this.calculator.calculatePriceBasis(versionId, trx);
-      await this.throwIfInvalid(masterId, versionId, validateQuantityDiscount(saved, basis), saved, trx);
+      const onSale = basis.filter((b) => b.active);
+      const violations = validateQuantityDiscount(saved, onSale, options);
+      await this.throwIfInvalid(masterId, versionId, violations, saved, trx);
     }, tx);
   }
 

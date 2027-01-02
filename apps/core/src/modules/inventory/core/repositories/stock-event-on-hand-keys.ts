@@ -1,4 +1,5 @@
 import { StockStateEnum } from '../../schema/enum-values';
+import { OnHandChange } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 import { StockKeyRef } from '../../shared/ports/stock-allocation.port';
 
 /** 원장 이벤트에서 ON_HAND 합을 가늠하는 데 필요한 칸 */
@@ -35,4 +36,10 @@ export function onHandChangesOf(event: OnHandSides & { quantity: number }): (Sto
     delta:
       event.fromState === 'ON_HAND' && event.fromWarehouseId === key.warehouseId ? -event.quantity : event.quantity,
   }));
+}
+
+export function recalculationChangesOf(event: OnHandSides & { quantity: number }): OnHandChange[] {
+  const transferredFrom = event.fromState === 'IN_TRANSFER' ? event.fromWarehouseId : null;
+
+  return onHandChangesOf(event).map((change) => (transferredFrom ? { ...change, transferredFrom } : change));
 }

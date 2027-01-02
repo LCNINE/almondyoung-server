@@ -819,7 +819,10 @@ export class ShipmentRecallService {
 
   private requirePermission(actor: ShipmentRecallActor): void {
     if (
-      !this.checkpoints.check('fulfillment.dispatch_recall', authzSubjectOf(actor), ['fulfillment.dispatch.recall'])
+      !this.checkpoints.check('fulfillment.dispatch_recall', authzSubjectOf(actor), [
+        FULFILLMENT_PERMISSION.DISPATCH_RECALL,
+        FULFILLMENT_PERMISSION.DISPATCH_STATION_RECALL,
+      ])
     ) {
       throw new ForbiddenException(`Missing required permission: ${FULFILLMENT_PERMISSION.DISPATCH_RECALL}`);
     }

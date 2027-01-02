@@ -4,6 +4,7 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 import type {
   OrderKeywordType,
   OrderSecondaryKeywordType,
+  SalesOrderStatus,
 } from '@/lib/types/dto/orders';
 import type { SalesChannelSite } from '@/lib/api/domains/sales-channel/vocabulary';
 
@@ -13,8 +14,13 @@ type Search = {
   secondaryType?: OrderSecondaryKeywordType;
   secondaryKeyword?: string;
   channel?: SalesChannelSite;
+  status?: SalesOrderStatus;
   startDate?: string;
   endDate?: string;
+  unshippedOnly?: boolean;
+  missingWaybillOnly?: boolean;
+  defaultWeek?: boolean;
+  exactOrderNoFirst?: boolean;
 };
 
 function useSearchStateValues(management: boolean) {
@@ -27,8 +33,13 @@ function useSearchStateValues(management: boolean) {
   const [secondaryKeyword, setSecondaryKeyword] = useState('');
   const [secondaryEnabled, setSecondaryEnabled] = useState(false);
   const [channel, setChannel] = useState<SalesChannelSite | ''>('');
+  const [status, setStatus] = useState<SalesOrderStatus | ''>('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [defaultUnshipped, setDefaultUnshipped] = useState(management);
+  const [defaultMissingWaybill, setDefaultMissingWaybill] =
+    useState(management);
+  const [defaultWeek, setDefaultWeek] = useState(management);
   const [search, setSearch] = useState<Search | null>(null);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(20);
@@ -46,10 +57,18 @@ function useSearchStateValues(management: boolean) {
     setSecondaryEnabled,
     channel,
     setChannel,
+    status,
+    setStatus,
     startDate,
     setStartDate,
     endDate,
     setEndDate,
+    defaultUnshipped,
+    setDefaultUnshipped,
+    defaultMissingWaybill,
+    setDefaultMissingWaybill,
+    defaultWeek,
+    setDefaultWeek,
     search,
     setSearch,
     page,

@@ -6,9 +6,21 @@ import type { ActionSpec } from '../actions';
  */
 export const INBOUND_BOX_ACTIONS = {
   listAs: { id: 'inbound-box-list-as', key: 'F8', label: '리스트대로' },
-  unplanned: { id: 'inbound-box-unplanned', key: 'F9', label: '리스트에 없던 물건' },
+  unplanned: {
+    id: 'inbound-box-unplanned',
+    key: 'F9',
+    label: '리스트에 없던 물건',
+  },
   confirm: { id: 'inbound-box-confirm', key: 'F10', label: '확정' },
-  cancelReceipt: { id: 'inbound-box-cancel-receipt', key: 'F11', label: '확정 취소' },
-  addUnlisted: { id: 'inbound-box-add-unlisted', key: 'F12', label: '리스트에 없는 상자로 받기' },
+  cancelReceipt: {
+    id: 'inbound-box-cancel-receipt',
+    key: 'F11',
+    label: '확정 취소',
+  },
+  addUnlisted: {
+    id: 'inbound-box-add-unlisted',
+    key: 'F12',
+    label: '리스트에 없는 상자로 받기',
+  },
   back: { id: 'inbound-box-back', key: 'Escape', label: '대기' },
 } as const satisfies Record<string, ActionSpec>;

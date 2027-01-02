@@ -1,10 +1,33 @@
 import { type InferInsertModel, type InferSelectModel, relations, sql } from 'drizzle-orm';
-import { boolean, date, index, integer, jsonb, pgTable, text, timestamp, unique, uuid, varchar } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+  varchar,
+} from 'drizzle-orm/pg-core';
 import { v7 as uuidv7 } from 'uuid';
 
 export type CsCaseStatus = 'open' | 'pending' | 'closed';
 export type CsCasePriority = 'low' | 'normal' | 'high' | 'urgent';
 export type CsCaseSourceChannel = 'kakao' | 'web_messenger' | 'manual';
+export const CS_CONTACT_REASONS = [
+  'product_stock',
+  'order_change',
+  'shipping',
+  'cancel_refund',
+  'return_exchange',
+  'received_item_issue',
+  'payment_receipt',
+  'other',
+] as const;
+export type CsContactReason = (typeof CS_CONTACT_REASONS)[number];
 /** 통화함 · 부재 · 문자·카톡 보냄 */
 export type OrderContactOutcome = 'reached' | 'no_answer' | 'messaged';
 export type CsCaseEventType = 'status_changed' | 'assigned' | 'unassigned' | 'label_added' | 'label_removed';
@@ -19,6 +42,7 @@ export const csCases = pgTable(
     priority: varchar('priority', { length: 32 }).$type<CsCasePriority>().notNull().default('normal'),
     subject: varchar('subject', { length: 255 }).notNull(),
     description: text('description'),
+    contactReason: varchar('contact_reason', { length: 32 }).$type<CsContactReason>(),
     sourceChannel: varchar('source_channel', { length: 32 }).$type<CsCaseSourceChannel>().notNull().default('kakao'),
     externalThreadRef: varchar('external_thread_ref', { length: 255 }),
     customerId: uuid('customer_id'),

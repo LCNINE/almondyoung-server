@@ -9,6 +9,7 @@ import { LocationOutboundController } from '../controllers/location-outbound.con
 import { SimpleOutboundController } from '../controllers/simple-outbound.controller';
 import { ShipmentWaybillReader } from '../reader/shipment-waybill.reader';
 import { LocationOutboundService } from './location-outbound.service';
+import { StationWaybillCommandsService } from './station-waybill-commands.service';
 import { SimpleOutboundService } from './simple-outbound.service';
 import { randomUUID } from 'crypto';
 import { and, eq, sql as sqlQuery } from 'drizzle-orm';
@@ -662,6 +663,7 @@ describeIfDb('LocationOutboundService — real inventory', () => {
           // 라이브 enforce 와 같은 인가 — 권한 라우트는 새 판정이 정한다.
           ...enforcedPermissionProvidersForTesting(byRole),
           { provide: LocationOutboundService, useValue: service },
+          { provide: StationWaybillCommandsService, useValue: {} }, // 송장 무효·회수 라우트는 여기서 부르지 않는다
           { provide: SimpleOutboundService, useValue: wiring.assembleSimpleOutbound(tx) },
           {
             provide: OutboundScanRejectionManager,

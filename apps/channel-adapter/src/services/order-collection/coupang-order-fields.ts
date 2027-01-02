@@ -147,6 +147,7 @@ function firstNonBlank(...values: Array<string | null | undefined>): string {
 export function parseCoupangOrderSheet(raw: unknown): CoupangOrderSheetInfo {
   const sheet = parseOrThrow(OrderSheetSchema, raw, '쿠팡 발주서');
   const { receiver } = sheet;
+  const deliveryNote = sheet.parcelPrintMessage?.trim();
   return {
     shipmentBoxId: sheet.shipmentBoxId,
     orderId: sheet.orderId,
@@ -160,6 +161,7 @@ export function parseCoupangOrderSheet(raw: unknown): CoupangOrderSheetInfo {
       postalCode: receiver.postCode ?? '',
       roadAddress: receiver.addr1,
       detailAddress: receiver.addr2 ?? '',
+      ...(deliveryNote ? { deliveryNote } : {}),
     },
     items: sheet.orderItems.map((item) => ({
       vendorItemId: String(item.vendorItemId),

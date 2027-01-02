@@ -182,7 +182,10 @@ export class SalesOrderFilterDto {
   @IsUUID('all', { each: true })
   preparationShipmentIds?: string[];
 
-  @ApiPropertyOptional({ description: '이 결제(wallet intent)들의 주문만(쉼표 목록) — 송금 대기 환불의 주문을 찾는다', isArray: true })
+  @ApiPropertyOptional({
+    description: '이 결제(wallet intent)들의 주문만(쉼표 목록) — 송금 대기 환불의 주문을 찾는다',
+    isArray: true,
+  })
   @Transform(toList)
   @IsOptional()
   @IsArray()
@@ -212,6 +215,24 @@ export class SalesOrderFilterDto {
   @IsBoolean()
   directAwaitingInvoice?: boolean;
 
+  @ApiPropertyOptional({ description: 'CS: 아직 보낼 상품이 남은 주문만' })
+  @IsOptional()
+  @Transform(toBool)
+  @IsBoolean()
+  unshippedOnly?: boolean;
+
+  @ApiPropertyOptional({ description: 'CS: 살아 있는 상자 또는 인쇄 건에 송장이 없는 주문만' })
+  @IsOptional()
+  @Transform(toBool)
+  @IsBoolean()
+  missingWaybillOnly?: boolean;
+
+  @ApiPropertyOptional({ description: 'CS: 통합·주문번호 검색에서 정확한 주문번호를 먼저 표시' })
+  @IsOptional()
+  @Transform(toBool)
+  @IsBoolean()
+  csExactOrderNoFirst?: boolean;
+
   @ApiPropertyOptional({ description: '환불 실패/수동처리 주문만' })
   @IsOptional()
   @Transform(toBool)
@@ -221,6 +242,7 @@ export class SalesOrderFilterDto {
   @ApiPropertyOptional({ description: '키워드' })
   @IsOptional()
   @IsString()
+  @MaxLength(128)
   keyword?: string;
 
   @ApiPropertyOptional({ description: '키워드 검색 대상', enum: ORDER_KEYWORD_TYPES })

@@ -116,6 +116,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // /new 는 "준비 중" 문구뿐이라 제외 (page.tsx 에서도 noindex)
     entry("/cs", "weekly", 0.5),
     entry("/shop-trade", "weekly", 0.7),
+    entry("/beautytop", "weekly", 0.6),
     // 개업 레이더는 정해 둔 조합만 연다 — 목록 밖 주소는 원천을 부르지 않고 없는 페이지로 끝난다
     entry("/beautytop/opening", "weekly", 0.5),
     ...listOpeningAreas().map((a) =>

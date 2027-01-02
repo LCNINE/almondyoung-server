@@ -20,6 +20,33 @@ const REVIEWED_SIZE_TARGETS = [
     hash: '486d5ccd646df2b60fec7d45b60aa2131c8c9b8bbd677130fc5130754300f9c7',
     relation: 'public.sales_order_lines',
   },
+  // ADD COLUMN 잠금 범위를 배포 전에 카탈로그 추정치로 확인한다. 행 값은 읽지 않는다.
+  {
+    step: 'idx195-product-versions-size',
+    folderMillis: 1796872264682,
+    hash: '84e3fc8bec006fae969e6761bfbf6f18970b92737f2c9ecd2246c291ab4cb578',
+    relation: 'public.product_master_versions',
+  },
+  {
+    step: 'idx195-order-lines-size',
+    folderMillis: 1796872264682,
+    hash: '84e3fc8bec006fae969e6761bfbf6f18970b92737f2c9ecd2246c291ab4cb578',
+    relation: 'public.sales_order_lines',
+  },
+  // CHECK 추가가 잠금 아래 훑는 표의 크기를 배포 전에 카탈로그 추정치로 확인한다. 행 값은 읽지 않는다.
+  {
+    step: 'idx199-consignment-handovers-size',
+    folderMillis: 1797300546300,
+    hash: '3ad7d50c805893e5dc54359371ebde9b84ca0708fefa8fae56f52b5c83a30af4',
+    relation: 'public.consignment_waybill_handovers',
+  },
+  // 고유 인덱스 생성이 쓰기를 막고 훑는 표의 크기를 배포 전에 카탈로그 추정치로 확인한다. 행 값은 읽지 않는다.
+  {
+    step: 'idx200-sellmate-waybills-size',
+    folderMillis: 1797382793384,
+    hash: '30f7afe0f63ea7b3fa6f657d58231f30761db8739bcacf824488a9f38ab3983f',
+    relation: 'public.sellmate_waybills',
+  },
 ] as const;
 
 type SizeTarget = (typeof REVIEWED_SIZE_TARGETS)[number];

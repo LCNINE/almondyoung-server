@@ -5,6 +5,8 @@ import {
   carrierTrackingClient,
   type ConfirmCarrierTrackingRequest,
   type ConsignmentWaybillQuery,
+  type RecordConsignmentHandoverRequest,
+  type RecordConsignmentRevocationRequest,
 } from '@/lib/api/domains/orders/carrier-tracking.client';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 import { inventoryQueryKeys } from '../inventory/query-keys';
@@ -121,4 +123,44 @@ export const useConfirmCarrierTracking = () => {
 };
 useConfirmCarrierTracking.permission = [
   'fulfillment.warehouse.operate',
+] as const satisfies PermissionRequirement;
+
+/**
+ * 위탁 업체에 번호를 알렸음을 남긴다. 응답을 못 받았으면 같은 키·같은 내용으로 다시 보낸다 —
+ * 서버가 처음 결과를 돌려주므로 한 번만 남는다.
+ */
+export const useRecordConsignmentHandover = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      request,
+      idempotencyKey,
+    }: {
+      request: RecordConsignmentHandoverRequest;
+      idempotencyKey: string;
+    }) => carrierTrackingClient.recordHandover(request, idempotencyKey),
+    // 거절(번호가 그새 바뀜)이어도 지금 상태가 답이라 다시 읽는다
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.all }),
+  });
+};
+useRecordConsignmentHandover.permission = [
+  'fulfillment.consignment.notify',
+] as const satisfies PermissionRequirement;
+
+/** 알렸던 번호가 지금은 무효라고 업체에 알렸음을 남긴다. 택배사 접수 취소와는 다른 일이다 */
+export const useRecordConsignmentRevocation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      request,
+      idempotencyKey,
+    }: {
+      request: RecordConsignmentRevocationRequest;
+      idempotencyKey: string;
+    }) => carrierTrackingClient.recordRevocation(request, idempotencyKey),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.all }),
+  });
+};
+useRecordConsignmentRevocation.permission = [
+  'fulfillment.consignment.notify',
 ] as const satisfies PermissionRequirement;

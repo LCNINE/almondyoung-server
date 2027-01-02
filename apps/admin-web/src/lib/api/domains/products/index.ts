@@ -13,6 +13,7 @@ import { shopListingsClient } from './shop-listings.client';
 import { sitePopupsClient } from './site-popups.client';
 import { interiorToursClient } from './interior-tours.client';
 import { topNoticesClient } from './top-notices.client';
+import { seasonThemesClient } from './season-themes.client';
 import { bulkClient } from './bulk.client';
 import { bulkSessionClient } from './bulk-session.client';
 import { categoriesClient } from './categories.client';
@@ -39,6 +40,7 @@ export const products = {
   sitePopups: sitePopupsClient,
   interiorTours: interiorToursClient,
   topNotices: topNoticesClient,
+  seasonThemes: seasonThemesClient,
   tags: tagsClient,
   pricing: pricingClient,
   printCatalog: printCatalogClient,

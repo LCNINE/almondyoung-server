@@ -1,6 +1,6 @@
 import { ArgumentsHost, ConflictException, ForbiddenException, Logger } from '@nestjs/common';
 import { GlobalExceptionFilter } from './http-exception.filter';
-import { ConflictError, NotFoundError } from './domain-exceptions';
+import { ConflictError, NotFoundError, TooManyRequestsError } from './domain-exceptions';
 
 describe('domain error response contract', () => {
   it.each([
@@ -8,6 +8,9 @@ describe('domain error response contract', () => {
     'OPERATION_IN_PROGRESS',
     'CLIENT_UPDATE_REQUIRED',
     'SHIPMENT_ALREADY_DISPATCHED',
+    'CS_INTAKE_ACTOR_MISMATCH',
+    'CS_INTAKE_BODY_MISMATCH',
+    'CS_INTAKE_ORDER_MISMATCH',
   ])('preserves %s in both code and error', (code) => {
     let response: unknown;
     const reply = {
@@ -22,6 +25,26 @@ describe('domain error response contract', () => {
     new GlobalExceptionFilter().catch(new ConflictException({ code, message: '작업을 확인해 주세요.' }), host);
     expect(response).toMatchObject({ error: code, code, message: '작업을 확인해 주세요.' });
   });
+});
+
+it('keeps request query values out of exception diagnostics', () => {
+  let response: unknown;
+  const reply = {
+    status: () => reply,
+    send: (body: unknown) => {
+      response = body;
+    },
+  };
+  const host = {
+    switchToHttp: () => ({
+      getResponse: () => reply,
+      getRequest: () => ({ method: 'GET', url: '/sales-orders?keyword=synthetic-secret' }),
+    }),
+  } as ArgumentsHost;
+
+  new GlobalExceptionFilter().catch(new ForbiddenException('blocked'), host);
+
+  expect(JSON.stringify(response)).not.toContain('synthetic-secret');
 });
 
 // 응답 필터를 거친 본문만 돌려주는 가짜 reply/host. details 허용목록 describe 들이 공유한다
@@ -101,6 +124,46 @@ describe('line box details allowlist (#1063)', () => {
     ['LINE_BOX_NOT_DRAFT', { fulfillmentOrderId: 'fo-1', boxes: [null] }],
   ])('drops malformed %s details', (code, details) => {
     expect(render(String(code), details)).not.toHaveProperty('details');
+  });
+});
+
+describe('recent same stock change details', () => {
+  class RecentSame extends ConflictError {
+    getErrorCode() {
+      return 'RECENT_SAME_STOCK_CHANGE';
+    }
+  }
+
+  const hit = { eventId: 'e-1', skuId: 's-1', quantity: 3, occurredAt: '2026-12-23T02:57:00.000Z' };
+  const bodyOf = (rows: unknown) => {
+    let body: unknown;
+    const reply = {
+      status: () => reply,
+      send: (value: unknown) => {
+        body = value;
+      },
+    };
+    const host = {
+      switchToHttp: () => ({ getResponse: () => reply, getRequest: () => ({ method: 'POST', url: '/inbound' }) }),
+    } as ArgumentsHost;
+    new GlobalExceptionFilter().catch(
+      new RecentSame('같은 입고', { recentSameStockChanges: rows as (typeof hit)[] }),
+      host,
+    );
+
+    return body;
+  };
+
+  it('정해진 칸만 내보낸다', () => {
+    expect(bodyOf([{ ...hit, secret: 'hidden' }])).toMatchObject({
+      code: 'RECENT_SAME_STOCK_CHANGE',
+      details: { recentSameStockChanges: [hit] },
+    });
+    expect(JSON.stringify(bodyOf([{ ...hit, secret: 'hidden' }]))).not.toContain('"secret"');
+  });
+
+  it.each([['e-1'], [[{ ...hit, quantity: '3' }]], [[null]]])('모양이 다르면 버린다', (rows) => {
+    expect(bodyOf(rows)).not.toHaveProperty('details');
   });
 });
 
@@ -275,6 +338,13 @@ describe('domain exception details', () => {
     return { status, body };
   }
 
+  it('횟수 제한 예외는 429 로 나간다', () => {
+    const rendered = renderDomain(new TooManyRequestsError('잠시 뒤 다시 시도해 주세요'));
+
+    expect(rendered.status).toBe(429);
+    expect(rendered.body).toMatchObject({ code: 'TOO_MANY_REQUESTS', message: '잠시 뒤 다시 시도해 주세요' });
+  });
+
   it('수기 주문 충돌의 허용 칸만 details 로 응답한다', () => {
     const details = {
       manualOrderConflict: {
@@ -337,6 +407,34 @@ describe('domain exception details', () => {
 });
 
 describe('멱등 키는 오류 응답에 싣지 않는다', () => {
+  it('명령이 제공한 현장 문구는 내보내고 키는 숨긴다', () => {
+    let body: unknown;
+    const reply = {
+      status: () => reply,
+      send: (value: unknown) => {
+        body = value;
+      },
+    };
+    const host = {
+      switchToHttp: () => ({ getResponse: () => reply, getRequest: () => ({ method: 'POST', url: '/' }) }),
+    } as ArgumentsHost;
+
+    new GlobalExceptionFilter().catch(
+      new ConflictException({
+        code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH',
+        message: '앞서 보낸 요청과 내용이 다릅니다.',
+        idempotencyKey: 'key-must-not-leak',
+      }),
+      host,
+    );
+
+    expect(body).toMatchObject({
+      code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH',
+      message: '앞서 보낸 요청과 내용이 다릅니다.',
+    });
+    expect(JSON.stringify(body)).not.toContain('key-must-not-leak');
+  });
+
   it.each(['FULFILLMENT_IDEMPOTENCY_MISMATCH', 'FULFILLMENT_COMMAND_IN_PROGRESS'])('%s', (code) => {
     let body: unknown;
     const reply = {
@@ -360,6 +458,7 @@ describe('멱등 키는 오류 응답에 싣지 않는다', () => {
     );
 
     expect(body).toMatchObject({ code, error: code });
+    expect(body).toHaveProperty('message', '서버 오류가 발생했습니다');
     expect(body).not.toHaveProperty('idempotencyKey');
     expect(JSON.stringify(body)).not.toContain('key-must-not-leak');
   });

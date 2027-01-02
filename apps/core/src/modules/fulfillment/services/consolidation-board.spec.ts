@@ -226,7 +226,7 @@ function optionLine(shipmentId: string, patch: Partial<OptionLine> = {}): Option
   };
 }
 
-const inHouse = new Set(['p1']);
+const warehouseProfiles = new Map([['p1', ['in_house']]]);
 const noProgress: ShipmentProgress = {
   batchByShipment: new Map(),
   trackingByShipment: new Map(),
@@ -234,7 +234,7 @@ const noProgress: ShipmentProgress = {
 };
 
 describe('assembleConsolidationBoard', () => {
-  it('공급사 상자와 in_house 아닌 라인, drop_shipped 라인이 있는 상자를 뺀다', () => {
+  it('공급사 상자와 창고 출고가 아닌 라인, drop_shipped 라인이 있는 상자를 뺀다', () => {
     const groups = assembleConsolidationBoard(
       [
         shipmentRow('a'),
@@ -251,7 +251,7 @@ describe('assembleConsolidationBoard', () => {
         optionLine('x', { skuStockType: 'drop_shipped' }),
       ],
       noProgress,
-      inHouse,
+      warehouseProfiles,
     );
 
     expect(groups).toHaveLength(1);
@@ -268,7 +268,7 @@ describe('assembleConsolidationBoard', () => {
       [shipmentRow('a'), shipmentRow('b')],
       [optionLine('a'), optionLine('b')],
       progress,
-      inHouse,
+      warehouseProfiles,
     );
 
     expect(group.shipments.map((shipment) => [shipment.batchId, shipment.waybillTrackingNo])).toEqual([
@@ -288,7 +288,7 @@ describe('assembleConsolidationBoard', () => {
           ['b', { boxQty: 1, orderQty: 3, boxNo: 2, boxCount: 2, reasonCode: null, reason: null }],
         ]),
       },
-      inHouse,
+      warehouseProfiles,
     );
 
     expect(group.shipments.map((shipment) => shipment.split)).toEqual([
@@ -307,7 +307,7 @@ describe('assembleConsolidationBoard', () => {
         optionLine('b', { skuId: 'sku-1', skuName: '립밤', qty: 1 }),
       ],
       noProgress,
-      inHouse,
+      warehouseProfiles,
     );
 
     expect(group.shipments.map((shipment) => shipment.items)).toEqual([
@@ -332,7 +332,7 @@ describe('assembleConsolidationBoard', () => {
         optionLine('b'),
       ],
       noProgress,
-      inHouse,
+      warehouseProfiles,
     );
 
     expect(group.shipments[0].orderedAt).toEqual(new Date('2026-10-28T00:00:00Z'));
@@ -340,7 +340,7 @@ describe('assembleConsolidationBoard', () => {
     expect(group.canMergeNow).toBe(true);
   });
 
-  it('상품 배송 프로필이 상자와 다르거나 프로필이 in_house 를 지원하지 않으면 뺀다', () => {
+  it('상품 배송 프로필이 상자와 다르거나 프로필이 창고 출고를 지원하지 않으면 뺀다', () => {
     const shipments = [shipmentRow('a'), shipmentRow('b'), shipmentRow('c')];
     const lines = [optionLine('a'), optionLine('b'), optionLine('c')];
 
@@ -349,7 +349,7 @@ describe('assembleConsolidationBoard', () => {
         shipments,
         [optionLine('a'), optionLine('b', { skuProfileId: 'p2' }), optionLine('c')],
         noProgress,
-        inHouse,
+        warehouseProfiles,
       )[0].shipments.map((shipment) => shipment.shipmentId),
     ).toEqual(['a', 'c']);
     expect(
@@ -357,10 +357,58 @@ describe('assembleConsolidationBoard', () => {
         shipments,
         [optionLine('a'), optionLine('b', { skuProfileId: null }), optionLine('c', { salesOrderId: null })],
         noProgress,
-        inHouse,
+        warehouseProfiles,
       ),
     ).toEqual([]);
-    expect(assembleConsolidationBoard(shipments, lines, noProgress, new Set())).toEqual([]);
+    expect(assembleConsolidationBoard(shipments, lines, noProgress, new Map())).toEqual([]);
+    expect(assembleConsolidationBoard(shipments, lines, noProgress, new Map([['p1', ['3pl']]]))).toEqual([]);
+  });
+});
+
+describe('assembleConsolidationBoard 위탁 상자', () => {
+  const vendorProfiles = new Map([
+    ['p1', ['in_house']],
+    ['vendor-a', ['3pl']],
+    ['vendor-b', ['3pl']],
+  ]);
+  const vendorLine = (shipmentId: string, profileId: string) =>
+    optionLine(shipmentId, { fulfillmentMode: '3pl', skuProfileId: profileId });
+
+  it('같은 업체 프로필의 위탁 상자끼리 같은 받는 분이면 묶는다', () => {
+    const groups = assembleConsolidationBoard(
+      [shipmentRow('a', { shippingProfileId: 'vendor-a' }), shipmentRow('b', { shippingProfileId: 'vendor-a' })],
+      [vendorLine('a', 'vendor-a'), vendorLine('b', 'vendor-a')],
+      noProgress,
+      vendorProfiles,
+    );
+
+    expect(groups.map((group) => group.shipments.map((shipment) => shipment.shipmentId))).toEqual([['a', 'b']]);
+  });
+
+  it('다른 업체 위탁 상자나 자사 상자와는 같은 받는 분이어도 묶지 않는다', () => {
+    const groups = assembleConsolidationBoard(
+      [
+        shipmentRow('a', { shippingProfileId: 'vendor-a' }),
+        shipmentRow('b', { shippingProfileId: 'vendor-b' }),
+        shipmentRow('own'),
+      ],
+      [vendorLine('a', 'vendor-a'), vendorLine('b', 'vendor-b'), optionLine('own')],
+      noProgress,
+      vendorProfiles,
+    );
+
+    expect(groups).toEqual([]);
+  });
+
+  it('한 프로필이 자사·위탁을 둘 다 지원해도 모드가 다른 상자는 다른 묶음이다', () => {
+    const groups = assembleConsolidationBoard(
+      [shipmentRow('a'), shipmentRow('b'), shipmentRow('c')],
+      [optionLine('a'), optionLine('b'), optionLine('c', { fulfillmentMode: '3pl' })],
+      noProgress,
+      new Map([['p1', ['in_house', '3pl']]]),
+    );
+
+    expect(groups.map((group) => group.shipments.map((shipment) => shipment.shipmentId))).toEqual([['a', 'b']]);
   });
 });
 

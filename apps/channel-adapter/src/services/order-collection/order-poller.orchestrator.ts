@@ -45,13 +45,15 @@ import {
 import { OrderProcessingStageError, errorMessage } from './order-processing-stage.error';
 import { OrderCollectionFailure } from '../../types';
 import { SalesChannelClient } from '../clients/sales-channel.client';
+import type { MarketOrder } from './channel-order-source.interface';
+import { lifecycleResourceIdOf, ORDER_LIFECYCLE_RESOURCE } from './collected-order.reader';
+import { MarketOrderTracker } from '../market-stock/market-order-tracker';
 import { StartedChannelCycle, startWithChannelCycleLock } from './channel-cycle-lock';
 import { SyncableChannel } from './syncable-channels';
 import { CRON_STARTER, CycleStarter, RunningCycle, runningCycleOf, startedByOf } from './cycle-starter';
 import { coupangRateLimiter } from '../../adapters/coupang/clients/coupang-rate-limiter';
 
 const POLLING_RESOURCE_TYPE_ORDER = 'order';
-const POLLING_RESOURCE_TYPE_ORDER_LIFECYCLE = 'order_lifecycle';
 const WATERMARK_LOOKBACK_MS = 2 * 60 * 1000;
 /** 건너뛴 주문 id 를 로그에 싣되 한 줄이 무한정 길어지지 않게 자른다. */
 const SKIPPED_LOG_SAMPLE_SIZE = 20;
@@ -121,6 +123,7 @@ export class OrderPollerOrchestrator {
     private readonly orderCollectionFailureService: OrderCollectionFailureService,
     private readonly db: DbService<typeof channelAdapterSchema>,
     private readonly salesChannelClient: SalesChannelClient,
+    private readonly marketOrderTracker: MarketOrderTracker,
   ) {}
 
   @CronOnce('*/5 * * * *', { name: 'order-poll' })
@@ -280,7 +283,12 @@ export class OrderPollerOrchestrator {
         lifecycleEvents = [],
         processingFailures = [],
         completedWindowEnd,
+        marketOrders,
+        caughtUp = false,
       } = await provider.fetchOrders(since);
+      // 항목을 처리하기 **전에** 남긴다. 처리하면 매핑이 생겨 새 주문이 «이미 core 에 들어간 주문»으로 보인다.
+      // 실패하면 주기도 실패한다 — 기록 없이 수집만 앞서가면 팔린 수량을 빼지 못한 재고가 마켓에 나간다 (#1246).
+      if (marketOrders) await this.marketOrderTracker.observe(provider.channel, marketOrders);
       const orderedItems: OrderedPollItem[] = [
         ...orders.map((item) => ({ kind: 'order' as const, item })),
         ...failures.map((item) => ({ kind: 'failure' as const, item })),
@@ -327,6 +335,8 @@ export class OrderPollerOrchestrator {
       };
       // 이번 주기에 «주문 후보»가 처리에 성공해 Core 주문이 있는 주문 — 채널 접수 상태로 넘길 후보(`acknowledgeCollected`).
       const acknowledgeCandidates = new Set<string>();
+      // 이번 주기에 core 로 새 사실(생성·변경·취소)이 나간 주문 — 그 상품의 마켓 재고가 바뀌었을 수 있다 (#1246).
+      const emittedOrderIds = new Set<string>();
       let watermark: Date | null = null;
       // An unrecorded lifecycle observation (no Core mapping yet) for an order that is still
       // collectable — currently quarantined and awaiting replay — must NOT let the durable
@@ -433,6 +443,7 @@ export class OrderPollerOrchestrator {
             noteSucceeded(orderedItem.item.externalOrderId, result.wmsOrderId, false);
           }
           emitted += result.emitted;
+          if (result.emitted > 0) emittedOrderIds.add(orderedItem.item.externalOrderId);
           dedupedUnchanged += result.dedupedUnchanged;
           lifecycleRecorded += result.emitted;
           if (!result.recorded && quarantinedExternalOrderIds.has(orderedItem.item.externalOrderId)) {
@@ -472,6 +483,7 @@ export class OrderPollerOrchestrator {
         }
         itemsHandled++;
         emitted += result.emitted;
+        if (result.emitted > 0) emittedOrderIds.add(orderedItem.item.externalOrderId);
         dedupedUnchanged += result.dedupedUnchanged;
         noteSucceeded(
           orderedItem.item.externalOrderId,
@@ -485,6 +497,13 @@ export class OrderPollerOrchestrator {
       }
 
       await this.closeRecoveredProcessingFailures(openProcessingFailures, failedExternalOrderIds, succeededOrders);
+      // 채널 접수 처리(외부 호출 여러 번)보다 먼저다 — 그 사이 내려가면 다음 주기는 이미 낸 사실로 보아 표시하지 않는다.
+      if (marketOrders) {
+        await this.marketOrderTracker.requestResend(provider.channel, marketOrders, emittedOrderIds);
+      }
+      for (const externalOrderId of await this.collectedButUnacknowledged(provider)) {
+        acknowledgeCandidates.add(externalOrderId);
+      }
       await this.acknowledgeCollected(
         provider,
         [...acknowledgeCandidates].filter((externalOrderId) => !failedExternalOrderIds.has(externalOrderId)),
@@ -524,7 +543,8 @@ export class OrderPollerOrchestrator {
         );
       }
 
-      if (processingFailed > 0 && itemsHandled === 0) {
+      const allFailed = processingFailed > 0 && itemsHandled === 0;
+      if (allFailed) {
         // 한 건도 성공하지 못했다 — 계약 배포 사고처럼 모든 적재가 실패하는 경우다. 주문 단위 격리 덕에 워터마크는
         // 전진하므로 sync 상태도 «성공»으로 남는다. warn 으로만 두면 그 사고가 일상적인 격리 로그에 묻힌다.
         this.logger.error(
@@ -536,10 +556,15 @@ export class OrderPollerOrchestrator {
         );
       }
 
+      // 번역·적재 실패는 추적기가 수량을 이미 남겼다. 내용을 못 읽은(fetch) 주문만 모르는 판매이고,
+      // 한 건 몫의 초과 판매는 받아들인다 — 그 한 건이 채널 전체의 재고 전송을 멈추지 않게 한다 (#1246).
+      const unreadOrders = processingFailures.filter((failure) => failure.stage === 'fetch').length;
+
       await this.syncStatusService.recordSyncComplete(channelType, 'orders', {
         eventCount: emitted,
         processingTime: Date.now() - startTime,
         watermark,
+        caughtUp: caughtUp && !(unreadOrders >= 2 && itemsHandled === 0),
       });
 
       this.logger.log(
@@ -551,6 +576,11 @@ export class OrderPollerOrchestrator {
         await this.retryProcessingFailures(provider, cycleStartedAt);
       } catch (error) {
         this.logger.error(`[${provider.channel}] 처리 실패 자동 재시도 중단: ${errorMessage(error)}`);
+      }
+      try {
+        await this.settleVanishedMarketOrders(provider, marketOrders, processingFailures);
+      } catch (error) {
+        this.logger.error(`[${provider.channel}] 목록에서 사라진 주문 정리 중단: ${errorMessage(error)}`);
       }
     } catch (error) {
       await this.syncStatusService.recordSyncFailure(channelType, 'orders', {
@@ -673,6 +703,7 @@ export class OrderPollerOrchestrator {
     // 매핑을 고친 뒤에도 그 주문의 취소·환불이 영영 Core 에 가지 않는다.
     let fetched: OrderFetchOutcome | null;
     let lifecycle: OrderLifecycleEventItem[] = [];
+    let marketOrder: MarketOrder | undefined;
     if (isSyncableProvider(provider)) {
       let syncFetch: OrderSyncFetch | null;
       try {
@@ -683,6 +714,8 @@ export class OrderPollerOrchestrator {
       }
       fetched = syncFetch?.outcome ?? null;
       lifecycle = syncFetch?.lifecycle ?? [];
+      marketOrder = syncFetch?.marketOrder;
+      if (marketOrder) await this.marketOrderTracker.observe(provider.channel, [marketOrder]);
     } else if (this.isReplayableProvider(provider)) {
       fetched = await provider.fetchOrder(failure.externalOrderId);
     } else {
@@ -769,6 +802,7 @@ export class OrderPollerOrchestrator {
       emitted += lifecycleResult.emitted;
       dedupedUnchanged += lifecycleResult.dedupedUnchanged;
     }
+    if (marketOrder && emitted > 0) await this.requestResendOf(provider.channel, marketOrder);
 
     await this.orderCollectionFailureService.markReplayed(failure.id, result.wmsOrderId);
 
@@ -963,7 +997,7 @@ export class OrderPollerOrchestrator {
     // Medusa 의 키(`cancelled`, `refund:<id>`)는 이미 안정적이라 payload 도 키마다 고정이었다 —
     // 즉 "해시가 바뀌면 재발행" 과 "처음이면 발행" 이 Medusa 에서는 같은 판정을 낸다. 해시 값
     // 자체도 계속 같은 입력으로 계산해 기록하므로 기존 행의 저장 바이트가 달라지지 않는다.
-    const lifecycleResourceId = `${item.externalOrderId}:${item.eventKey}`;
+    const lifecycleResourceId = lifecycleResourceIdOf(item.externalOrderId, item.eventKey);
     const newHash = this.pollingHashService.computeHash({
       eventType: item.eventType,
       payload,
@@ -976,7 +1010,7 @@ export class OrderPollerOrchestrator {
     const claimed = await this.db.db.transaction(async (tx) => {
       const won = await this.pollingHashService.claimFirstSeen(
         provider.channel,
-        POLLING_RESOURCE_TYPE_ORDER_LIFECYCLE,
+        ORDER_LIFECYCLE_RESOURCE,
         lifecycleResourceId,
         newHash,
         tx,
@@ -1095,6 +1129,10 @@ export class OrderPollerOrchestrator {
     fetched: OrderSyncFetch,
     options: { force?: boolean },
   ): Promise<SyncFetchResult> {
+    const { marketOrder } = fetched;
+    // 폴링 주기와 같은 순서 — 매핑이 생기기 전에 남긴다 (#1246).
+    if (marketOrder) await this.marketOrderTracker.observe(provider.channel, [marketOrder]);
+
     let result: SyncFetchResult;
     try {
       result = await this.syncFetched(provider, fetched.outcome, options);
@@ -1117,7 +1155,38 @@ export class OrderPollerOrchestrator {
         wmsOrderId: result.wmsOrderId ?? lifecycleResult.wmsOrderId,
       };
     }
+    if (marketOrder && result.emitted > 0) await this.requestResendOf(provider.channel, marketOrder);
     return result;
+  }
+
+  private requestResendOf(channel: SalesChannel, order: MarketOrder): Promise<void> {
+    return this.marketOrderTracker.requestResend(channel, [order], new Set([order.externalOrderId]));
+  }
+
+  /** 목록에 있었는데 읽지 못한 주문(`fetch`)은 사라진 것이 아니라 본 것으로 친다 (#1246). */
+  private async settleVanishedMarketOrders(
+    provider: ChannelOrderProvider,
+    marketOrders: readonly MarketOrder[] | undefined,
+    processingFailures: readonly OrderProcessingFailureItem[],
+  ): Promise<void> {
+    const read = provider.readMarketOrder?.bind(provider);
+    if (!read || !marketOrders) return;
+
+    const seen = new Set([
+      ...marketOrders.map((order) => order.externalOrderId),
+      ...processingFailures.filter((failure) => failure.stage === 'fetch').map((failure) => failure.externalOrderId),
+    ]);
+    const { released, failed } = await this.marketOrderTracker.settleVanished(provider.channel, seen, read);
+    if (released.length > 0) {
+      this.logger.log(
+        `[${provider.channel}] 목록에서 사라진 주문 ${released.length}건의 줄을 지웠다: ${released.join(', ')}`,
+      );
+    }
+    if (failed.length > 0) {
+      this.logger.warn(
+        `[${provider.channel}] 목록에서 사라진 주문을 조회하지 못해 계속 뺀다: ${failed.map(({ externalOrderId, error }) => `${externalOrderId}(${error})`).join(', ')}`,
+      );
+    }
   }
 
   /** 채널 주기 끝의 자동 재시도 (스펙 §6.1·§6.2). syncable 이 아닌 provider 는 행을 그대로 둔다. */
@@ -1166,7 +1235,7 @@ export class OrderPollerOrchestrator {
         : fail('fetch', errorMessage(error), {});
     }
     if (!fetched) {
-      return fail('fetch', `채널에서 주문을 찾지 못했다: ${row.externalOrderId}`, {});
+      return fail('fetch', `채널에서 주문을 찾지 못했다(취소·반품됐을 수 있다): ${row.externalOrderId}`, {});
     }
 
     let result: SyncFetchResult;
@@ -1250,7 +1319,25 @@ export class OrderPollerOrchestrator {
   }
 
   /**
-   * 수집이 커밋된 주문을 채널에서 접수 상태로 넘긴다 (쿠팡 상품준비중, #1245). 훅이 없는 provider 는 아무것도 안 한다.
+   * 채널에 접수되지 않은 채 남은 주문 중 **우리가 수집한 것** (#1244). 매핑이 없는 주문은 다른 곳이 처리하는 몫이라 건드리지 않는다.
+   * 조회 실패는 로그만 — 이번 주기에 수집한 주문은 그대로 넘긴다.
+   */
+  private async collectedButUnacknowledged(provider: ChannelOrderProvider): Promise<string[]> {
+    if (!provider.listUnacknowledged) return [];
+    try {
+      const externalOrderIds = await provider.listUnacknowledged();
+      const collected = await this.findCollectedOrders(provider.channel, externalOrderIds);
+      return externalOrderIds.filter((externalOrderId) => collected.has(externalOrderId));
+    } catch (error) {
+      this.logger.error(
+        `[${provider.channel}] 접수 안 된 주문을 되짚지 못했다 — 다음 주기가 다시 본다: ${errorMessage(error)}`,
+      );
+      return [];
+    }
+  }
+
+  /**
+   * 수집이 커밋된 주문을 채널에서 접수 상태로 넘긴다 (쿠팡 상품준비중 #1245, 네이버 발주확인 #1244). 훅이 없는 provider 는 아무것도 안 한다.
    * 실패는 로그만 — 주기 결과·워터마크를 바꾸지 않는다. 그 주문은 채널에 결제완료로 남아 다음 주기가 다시 넘긴다.
    */
   private async acknowledgeCollected(provider: ChannelOrderProvider, externalOrderIds: string[]): Promise<void> {

@@ -285,6 +285,7 @@ export type OptionValueReadModel = {
   optionGroupId: string;
   displayName: string;
   colorCode: string | null;
+  imageUrl?: string | null;
   sortOrder: number;
   createdAt: Date;
 };

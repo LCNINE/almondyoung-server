@@ -5,7 +5,8 @@ import { BARCODE_LABEL_PRINTER_KEY } from '../../core/hardware/print/labelPrinte
 import type { LabelBatch } from './labelApi';
 import { usePrintLabels } from './usePrintLabels';
 
-const prefs = () => createMemoryPrefs({ [BARCODE_LABEL_PRINTER_KEY]: 'spooler://TX400' });
+const prefs = () =>
+  createMemoryPrefs({ [BARCODE_LABEL_PRINTER_KEY]: 'spooler://TX400' });
 const batch = (over: Partial<LabelBatch> = {}): LabelBatch => ({
   format: 'zpl',
   data: '^XA^XZ',
@@ -17,8 +18,12 @@ const batch = (over: Partial<LabelBatch> = {}): LabelBatch => ({
 describe('usePrintLabels', () => {
   it('라벨 칸이 비면 fetch 를 부르지 않는다', async () => {
     const fetch = vi.fn(async () => batch());
-    const { result } = renderHook(() => usePrintLabels(createMemoryPrefs(), vi.fn()));
-    await expect(act(() => result.current.run(fetch))).resolves.toEqual({ kind: 'no-printer' });
+    const { result } = renderHook(() =>
+      usePrintLabels(createMemoryPrefs(), vi.fn())
+    );
+    await expect(act(() => result.current.run(fetch))).resolves.toEqual({
+      kind: 'no-printer',
+    });
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -33,7 +38,9 @@ describe('usePrintLabels', () => {
   it('data 가 비면 보내지 않는다', async () => {
     const print = vi.fn(async () => {});
     const { result } = renderHook(() => usePrintLabels(prefs(), print));
-    const r = await act(() => result.current.run(async () => batch({ data: '', labels: 0 })));
+    const r = await act(() =>
+      result.current.run(async () => batch({ data: '', labels: 0 }))
+    );
     expect(r.kind).toBe('nothing');
     expect(print).not.toHaveBeenCalled();
   });

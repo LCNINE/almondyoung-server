@@ -30,14 +30,17 @@ export default function ProductPrice({
 
   const unitPrice = tierUnitPrice ?? selectedPrice.calculated_price_number
   const subtotal = unitPrice * quantity
-  const percentageDiff = getPercentageDiff(selectedPrice.original_price_number, unitPrice)
+  const percentageDiff = getPercentageDiff(
+    selectedPrice.original_price_number,
+    unitPrice
+  )
 
   const hasDiscount = Number(percentageDiff) > 0
 
   return (
-    <div className="relative flex flex-col">
+    <div className="flex flex-col items-end">
       {hasDiscount && (
-        <span className="absolute -top-4 right-0 text-xs text-gray-400 line-through">
+        <span className="text-xs text-gray-400 line-through">
           {(selectedPrice.original_price_number * quantity).toLocaleString()}
           {t("won")}
         </span>
@@ -54,9 +57,7 @@ export default function ProductPrice({
           {subtotal.toLocaleString()}
           {t("won")}
         </span>
-
       </div>
-
     </div>
   )
 }

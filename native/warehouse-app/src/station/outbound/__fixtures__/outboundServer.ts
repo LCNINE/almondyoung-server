@@ -1,7 +1,15 @@
 /* 스테이션 출고 화면 테스트의 가짜 core — 엔드포인트 모양은 실제와 같고 상태는 메모리에 둔다. 테스트 전용 */
 import 'fake-indexeddb/auto';
-import { ApiError, ConflictError, NetworkError, type ApiClient } from '../../../core/data/httpClient';
-import type { WorkPermissions, WorkRuntime } from '../../../core/operations/OperationContext';
+import {
+  ApiError,
+  ConflictError,
+  NetworkError,
+  type ApiClient,
+} from '../../../core/data/httpClient';
+import type {
+  WorkPermissions,
+  WorkRuntime,
+} from '../../../core/operations/OperationContext';
 import { createOperationRunner } from '../../../core/operations/operationRunner';
 import { createOperationStore } from '../../../core/operations/operationStore';
 import type {
@@ -11,6 +19,7 @@ import type {
   SplitShare,
   WithdrawalRemoval,
 } from '../../../domains/outbound/types';
+import type { PrintRequest } from '../../../domains/outbound/printRequests';
 import type { LabelState } from '../../../domains/outbound/waybillLabel';
 import type { BatchPickList } from '../../../domains/outbound/pickList';
 
@@ -34,6 +43,10 @@ export interface FakeBox {
   batchId: string;
   recipient?: string;
   deliveryNote?: string | null;
+  /** 받는 분 가린 주소·연락처와 주문 금액 — 빼면 기본값, null 이면 core 가 모르는 경우 */
+  addressMasked?: string | null;
+  phoneMasked?: string | null;
+  orderAmount?: number | null;
   labelState?: LabelState;
   workItemStatus?: string;
   shipped?: boolean;
@@ -69,6 +82,8 @@ export interface OutboundServerConfig {
   excludeOutcome: 'withdrawing' | 'removed' | 'fail';
   refills: unknown[];
   refillsFail: boolean;
+  printRequests: PrintRequest[];
+  printRequestsFail: boolean;
   batches: { picking: OutboundBatchSummary[]; created: OutboundBatchSummary[] };
   batchesFail: boolean;
   /** createdFrom 조회 응답. null 이면 진행 중·시작 전 목록을 합쳐 준다 */
@@ -95,7 +110,8 @@ export interface OutboundServerConfig {
 }
 
 export function batchSummary(
-  patch: Partial<OutboundBatchSummary> & Pick<OutboundBatchSummary, 'id' | 'batchNumber'>
+  patch: Partial<OutboundBatchSummary> &
+    Pick<OutboundBatchSummary, 'id' | 'batchNumber'>
 ): OutboundBatchSummary {
   return {
     name: '오전',
@@ -124,6 +140,8 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     excludeOutcome: 'withdrawing',
     refills: [],
     refillsFail: false,
+    printRequests: [],
+    printRequestsFail: false,
     batches: { picking: [], created: [] },
     batchesFail: false,
     batchesSince: null,
@@ -140,13 +158,34 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     pickListGate: null,
   };
   /** 내 되돌림 바구니 — 상자에서 꺼낸 상품이 쌓인다 */
-  const returnBin: Array<{ skuId: string; skuCode: string; skuName: string; sourceLocationId: string; locationCode: string; qty: number }> = [];
+  const returnBin: Array<{
+    skuId: string;
+    skuCode: string;
+    skuName: string;
+    sourceLocationId: string;
+    locationCode: string;
+    qty: number;
+  }> = [];
   const requests: Req[] = [];
   const scanCalls: string[] = [];
-  const scans: Array<{ key: string; shipmentId: string; barcode: string; quantity: number }> = [];
+  const scans: Array<{
+    key: string;
+    shipmentId: string;
+    barcode: string;
+    quantity: number;
+  }> = [];
   const forces: Array<{ shipmentId: string; reason: string }> = [];
+  const resets: string[] = [];
+  const voids: Array<{ trackingNo: string; warehouseId: string }> = [];
+  const recalls: Array<{ trackingNo: string; warehouseId: string }> = [];
+  const voidedNos = new Set<string>();
+  const waybillReplies = new Map<
+    string,
+    { trackingNo: string; recipientMasked: string }
+  >();
   /** 반영된 결품(멱등 키당 한 번) */
-  const shortPicks: Array<{ shipmentId: string; key: string; body: unknown }> = [];
+  const shortPicks: Array<{ shipmentId: string; key: string; body: unknown }> =
+    [];
   /** 받은 결품 요청 전부(같은 키로 다시 온 것 포함) */
   const shortPickCalls: Array<{ key: string; body: unknown }> = [];
   const shortPickReplies = new Map<string, unknown>();
@@ -154,7 +193,11 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
   let lookupGate: Promise<void> | null = null;
   let listGate: Promise<void> | null = null;
   let shortPickGate: Promise<void> | null = null;
-  const excludes: Array<{ batchId: string; shipmentId: string; reason: string }> = [];
+  const excludes: Array<{
+    batchId: string;
+    shipmentId: string;
+    reason: string;
+  }> = [];
   const confirmedPrints: string[] = [];
   const applied = new Map<string, SimpleOutboundState>();
   let sendGate: Promise<void> | null = null;
@@ -163,16 +206,24 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
   let losing = false;
   let offline = false;
 
-  const byTracking = (trackingNo: string) => boxes.find((b) => b.trackingNo === trackingNo);
+  const byTracking = (trackingNo: string) =>
+    boxes.find((b) => b.trackingNo === trackingNo);
   const byId = (shipmentId: string) => {
     const box = boxes.find((b) => b.shipmentId === shipmentId);
     if (!box) throw new Error(`unknown shipment ${shipmentId}`);
     return box;
   };
-  const pickedOf = (box: LiveBox, lineId: string) => box.picked.get(lineId) ?? 0;
+  const pickedOf = (box: LiveBox, lineId: string) =>
+    box.picked.get(lineId) ?? 0;
   const active = (box: LiveBox) => !box.shipped && !box.withdrawn;
   const workItemStatusOf = (box: LiveBox) =>
-    box.shipped ? 'completed' : box.withdrawn ? 'excluded' : box.labelState === 'withdrawing' ? 'withdrawing' : box.workItemStatus;
+    box.shipped
+      ? 'completed'
+      : box.withdrawn
+        ? 'excluded'
+        : box.labelState === 'withdrawing'
+          ? 'withdrawing'
+          : box.workItemStatus;
 
   function outState(box: LiveBox): SimpleOutboundState {
     return {
@@ -215,9 +266,16 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
       trackingNo: box.trackingNo,
       carrier: 'HANJIN',
       waybillStatus: 'registered',
-      shipmentStatus: box.shipped ? 'shipped' : box.cancelWaiting ? 'recovery_required' : 'planned',
+      shipmentStatus: box.shipped
+        ? 'shipped'
+        : box.cancelWaiting
+          ? 'recovery_required'
+          : 'planned',
       ...(box.cancelWaiting && !box.legacy
-        ? { recoveryCode: 'CANCEL_REPLAN_PENDING', pendingCancellation: box.cancelWaiting }
+        ? {
+            recoveryCode: 'CANCEL_REPLAN_PENDING',
+            pendingCancellation: box.cancelWaiting,
+          }
         : {}),
       batchId: active(box) ? box.batchId : null,
       workItemId: active(box) ? `wi-${box.shipmentId}` : null,
@@ -243,21 +301,47 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
               })),
             }),
       })),
-      labelState: box.withdrawn ? 'withdrawn' : box.shipped ? null : box.labelState,
+      labelState: box.withdrawn
+        ? 'withdrawn'
+        : box.shipped
+          ? null
+          : box.labelState,
       labelChanges:
         box.labelState === 'reprint_required'
-          ? [{ locationCode: 'B-11-1', skuId: box.lines[0].skuId, name: box.lines[0].name, printedQty: 3, currentQty: 2 }]
+          ? [
+              {
+                locationCode: 'B-11-1',
+                skuId: box.lines[0].skuId,
+                name: box.lines[0].name,
+                printedQty: 3,
+                currentQty: 2,
+              },
+            ]
           : [],
       labelIssue: null,
-      removals: active(box) && box.labelState === 'withdrawing' ? box.removals : [],
+      removals:
+        active(box) && box.labelState === 'withdrawing' ? box.removals : [],
       exitTo: box.withdrawn ? (box.canceling ? 'canceled' : 'draft') : null,
       ...(box.legacy
         ? {}
         : {
             deliveryNote: box.deliveryNote ?? null,
+            recipientAddressMasked:
+              box.addressMasked === undefined
+                ? '서울 마포구 월드컵북로 ***'
+                : box.addressMasked,
+            recipientPhoneMasked:
+              box.phoneMasked === undefined ? '010-****-1234' : box.phoneMasked,
+            orderAmount:
+              box.orderAmount === undefined ? 28960 : box.orderAmount,
             split: box.split ?? null,
             shortPickContext: active(box)
-              ? { workItemLeaseVersion: 3, sessionId: `ses-${box.batchId}`, sessionVersion: 5, manifestVersion: 2 }
+              ? {
+                  workItemLeaseVersion: 3,
+                  sessionId: `ses-${box.batchId}`,
+                  sessionVersion: 5,
+                  manifestVersion: 2,
+                }
               : null,
           }),
     };
@@ -270,7 +354,8 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     // 빼기보다 먼저 도착한 스캔은 받는다 — 판정은 도착 순간의 상태로
     const leaving = byId(shipmentId).labelState === 'withdrawing';
     if (sendGate) await sendGate;
-    if (leaving && !applied.has(key)) throw new ConflictError('leaving its batch', 'SHIPMENT_WITHDRAWN');
+    if (leaving && !applied.has(key))
+      throw new ConflictError('leaving its batch', 'SHIPMENT_WITHDRAWN');
     if (!applied.has(key)) {
       const box = byId(shipmentId);
       const line = box.lines.find((l) => l.barcode === body.barcode);
@@ -284,12 +369,19 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
           false,
           config.skuNames[body.barcode]
         );
-      if (pickedOf(box, line.id) + body.quantity > line.qty) throw new ConflictError('overscan', 'SIMPLE_OUTBOUND_OVERSCAN');
+      if (pickedOf(box, line.id) + body.quantity > line.qty)
+        throw new ConflictError('overscan', 'SIMPLE_OUTBOUND_OVERSCAN');
       box.picked.set(line.id, pickedOf(box, line.id) + body.quantity);
       box.workItemStatus = 'picking';
       box.lineVersion += 1;
-      if (box.lines.every((l) => pickedOf(box, l.id) >= l.qty)) box.shipped = true;
-      scans.push({ key, shipmentId, barcode: body.barcode, quantity: body.quantity });
+      if (box.lines.every((l) => pickedOf(box, l.id) >= l.qty))
+        box.shipped = true;
+      scans.push({
+        key,
+        shipmentId,
+        barcode: body.barcode,
+        quantity: body.quantity,
+      });
       applied.set(key, outState(box));
     }
     if (losing) throw new NetworkError('응답 유실');
@@ -302,10 +394,64 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
       const box = byId(shipmentId);
       for (const l of box.lines) box.picked.set(l.id, l.qty);
       box.shipped = true;
-      forces.push({ shipmentId, reason: (o.body as { reason: string }).reason });
+      forces.push({
+        shipmentId,
+        reason: (o.body as { reason: string }).reason,
+      });
       applied.set(key, outState(box));
     }
     return applied.get(key);
+  }
+
+  function resetBox(o: Req, shipmentId: string) {
+    const key = o.idempotencyKey ?? '';
+    if (!applied.has(key)) {
+      const box = byId(shipmentId);
+      if (box.shipped)
+        throw new ConflictError('shipped', 'SIMPLE_OUTBOUND_ALREADY_SHIPPED');
+      box.picked.clear();
+      box.workItemStatus = 'queued';
+      resets.push(shipmentId);
+      applied.set(key, outState(box));
+    }
+    return applied.get(key);
+  }
+
+  function waybillCommand(o: Req, command: 'void' | 'recall') {
+    const key = o.idempotencyKey ?? '';
+    const body = o.body as { trackingNo: string; warehouseId: string };
+    const replay = waybillReplies.get(key);
+    if (replay && replay.trackingNo !== body.trackingNo)
+      throw new ConflictError(
+        'idempotency key reused',
+        'FULFILLMENT_IDEMPOTENCY_MISMATCH'
+      );
+    if (!replay) {
+      const box = byTracking(body.trackingNo);
+      if (!box || voidedNos.has(body.trackingNo))
+        throw new ApiError(`POST ${o.path} → 404`, 404, 'NOT_FOUND');
+      if (command === 'void' && box.shipped)
+        throw new ConflictError(
+          '이미 발송된 송장이에요. 발송취소를 쓰세요',
+          'STATION_WAYBILL_ALREADY_DISPATCHED'
+        );
+      if (command === 'recall' && !box.shipped)
+        throw new ConflictError(
+          '발송되지 않은 송장이에요',
+          'STATION_WAYBILL_NOT_DISPATCHED'
+        );
+      if (command === 'recall') box.shipped = false;
+      voidedNos.add(body.trackingNo);
+      (command === 'void' ? voids : recalls).push({
+        trackingNo: body.trackingNo,
+        warehouseId: body.warehouseId,
+      });
+      waybillReplies.set(key, {
+        trackingNo: body.trackingNo,
+        recipientMasked: box.recipient ?? '김*영',
+      });
+    }
+    return waybillReplies.get(key);
   }
 
   /** 멱등 키 — core 처럼 같은 키면 저장한 응답을 돌려준다(fulfillment-command.service.ts) */
@@ -313,7 +459,8 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     const key = o.idempotencyKey ?? '';
     shortPickCalls.push({ key, body: o.body });
     if (shortPickGate) await shortPickGate;
-    if (!shortPickReplies.has(key)) shortPickReplies.set(key, applyShortPick(o, shipmentId, key));
+    if (!shortPickReplies.has(key))
+      shortPickReplies.set(key, applyShortPick(o, shipmentId, key));
     // 서버는 반영했는데 응답을 잃었다
     if (loseShortPick) {
       loseShortPick = false;
@@ -326,7 +473,9 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     const box = byId(shipmentId);
     shortPicks.push({ shipmentId, key, body: o.body });
     const outcome = config.shortPickOutcome;
-    const lines = (o.body as { lines: Array<{ shipmentLineId: string; shortQty: number }> }).lines;
+    const lines = (
+      o.body as { lines: Array<{ shipmentLineId: string; shortQty: number }> }
+    ).lines;
     box.lineVersion += 1;
     if (outcome === 'refilled') box.labelState = 'reprint_required';
     if (outcome === 'withdrawing') {
@@ -345,7 +494,8 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
         outcome === 'refilled'
           ? lines.map((l) => ({
               shipmentLineId: l.shipmentLineId,
-              skuId: box.lines.find((x) => x.id === l.shipmentLineId)?.skuId ?? '',
+              skuId:
+                box.lines.find((x) => x.id === l.shipmentLineId)?.skuId ?? '',
               sourceLocationId: 'loc-C-07-1',
               locationCode: 'C-07-1',
               qty: l.shortQty,
@@ -357,8 +507,16 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
 
   function excludeBox(o: Req, batchId: string, shipmentId: string) {
     const box = byId(shipmentId);
-    if (config.excludeOutcome === 'fail') throw new ConflictError('cannot exclude', 'OUTBOUND_BATCH_SHIPMENT_NOT_REMOVABLE');
-    excludes.push({ batchId, shipmentId, reason: (o.body as { reason: string }).reason });
+    if (config.excludeOutcome === 'fail')
+      throw new ConflictError(
+        'cannot exclude',
+        'OUTBOUND_BATCH_SHIPMENT_NOT_REMOVABLE'
+      );
+    excludes.push({
+      batchId,
+      shipmentId,
+      reason: (o.body as { reason: string }).reason,
+    });
     if (config.excludeOutcome === 'withdrawing') {
       box.labelState = 'withdrawing';
       box.removals = removalsOf(box);
@@ -370,11 +528,21 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
 
   function removeToBin(o: Req, shipmentId: string) {
     const box = byId(shipmentId);
-    const line = box.lines.find((l) => l.barcode === (o.body as { barcode: string }).barcode);
-    const removal = line && box.removals.find((r) => r.shipmentLineId === line.id && r.boxQty > 0);
+    if (box.withdrawn)
+      throw new ConflictError('not withdrawing', 'SHIPMENT_NOT_WITHDRAWING');
+    const line = box.lines.find(
+      (l) => l.barcode === (o.body as { barcode: string }).barcode
+    );
+    const removal =
+      line &&
+      box.removals.find((r) => r.shipmentLineId === line.id && r.boxQty > 0);
     if (!removal) throw new ConflictError('not pending', 'REMOVAL_NOT_PENDING');
     removal.boxQty -= 1;
-    const held = returnBin.find((item) => item.skuId === removal.skuId && item.sourceLocationId === removal.sourceLocationId);
+    const held = returnBin.find(
+      (item) =>
+        item.skuId === removal.skuId &&
+        item.sourceLocationId === removal.sourceLocationId
+    );
     if (held) held.qty += 1;
     else
       returnBin.push({
@@ -419,9 +587,21 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
       if (writeGate) await writeGate;
       return reply(forceBox(o, force[1]));
     }
+    const reset = /^\/shipments\/([^/]+)\/simple-outbound-resets$/.exec(path);
+    if (reset) {
+      if (writeGate) await writeGate;
+      return reply(resetBox(o, reset[1]));
+    }
+    const waybillCmd = /^\/shipments\/by-waybill\/(void|recall)$/.exec(path);
+    if (waybillCmd && method === 'POST') {
+      if (writeGate) await writeGate;
+      return reply(waybillCommand(o, waybillCmd[1] as 'void' | 'recall'));
+    }
     const short = /^\/shipments\/([^/]+)\/short-picks$/.exec(path);
     if (short) return reply(await shortPick(o, short[1]));
-    const exclude = /^\/outbound-batches\/([^/]+)\/shipments\/([^/]+)$/.exec(path);
+    const exclude = /^\/outbound-batches\/([^/]+)\/shipments\/([^/]+)$/.exec(
+      path
+    );
     if (exclude && method === 'DELETE') {
       if (writeGate) await writeGate;
       return reply(excludeBox(o, exclude[1], exclude[2]));
@@ -439,7 +619,9 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
         revision: 2,
       });
     }
-    const labelPrint = /^\/shipments\/([^/]+)\/waybill\/label-prints$/.exec(path);
+    const labelPrint = /^\/shipments\/([^/]+)\/waybill\/label-prints$/.exec(
+      path
+    );
     if (labelPrint) {
       const box = byId(labelPrint[1]);
       box.labelState = 'current';
@@ -451,7 +633,44 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     if (path === '/return-bins/mine') {
       if (returnBinGate) await returnBinGate;
       if (config.returnBinFail) throw new ApiError(`GET ${o.path} → 503`, 503);
-      return reply({ id: 'rb-1', barcode: 'RB-me', warehouseId: params.get('warehouseId'), items: returnBin.filter((item) => item.qty > 0) });
+      return reply({
+        id: 'rb-1',
+        barcode: 'RB-me',
+        warehouseId: params.get('warehouseId'),
+        items: returnBin.filter((item) => item.qty > 0),
+      });
+    }
+    if (path === '/waybill-print-requests/open') {
+      if (config.printRequestsFail)
+        throw new ApiError(`GET ${o.path} → 503`, 503);
+      return reply(config.printRequests);
+    }
+    const printRequest =
+      /^\/waybill-print-requests\/([^/]+)\/(start|finish)$/.exec(path);
+    if (printRequest) {
+      const [, id, action] = printRequest;
+      const row = config.printRequests.find((r) => r.id === id);
+      const seen = (o.body as { attempts: number }).attempts;
+      if (!row)
+        throw new ConflictError(
+          `WAYBILL_PRINT_REQUEST_CLOSED: ${id} is already printed`,
+          'CONFLICT'
+        );
+      if (row.attempts !== seen)
+        throw new ConflictError(
+          `WAYBILL_PRINT_REQUEST_CHANGED: ${id} attempts ${row.attempts}, seen ${seen}`,
+          'CONFLICT'
+        );
+      const next = {
+        ...row,
+        attempts: row.attempts + 1,
+        lastAttemptAt: '2026-10-02T05:10:00.000Z',
+      };
+      config.printRequests =
+        action === 'start'
+          ? config.printRequests.map((r) => (r.id === id ? next : r))
+          : config.printRequests.filter((r) => r.id !== id);
+      return reply(action === 'start' ? next : row);
     }
     if (path === '/outbound-refills/pending') {
       if (listGate) await listGate;
@@ -462,7 +681,9 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
       // 실제 서버처럼 시작만 하고 아무 박스도 건드리지 않은 배치는 created 목록에 남는다(startedAt 만 찍힌다)
       const { batchId } = o.body as { batchId: string };
       config.batches.created = config.batches.created.map((batch) =>
-        batch.id === batchId ? { ...batch, startedAt: '2026-10-02T05:00:00.000Z' } : batch
+        batch.id === batchId
+          ? { ...batch, startedAt: '2026-10-02T05:00:00.000Z' }
+          : batch
       );
       return reply({ state: 'started', batchId, sessionId: `ps-${batchId}` });
     }
@@ -470,11 +691,22 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
       if (listGate) await listGate;
       if (config.batchesFail) throw new ApiError(`GET ${o.path} → 503`, 503);
       if (params.has('createdFrom')) {
-        if (config.batchesSinceFail) throw new ApiError(`GET ${o.path} → 503`, 503);
-        return reply(config.batchesSince ?? [...config.batches.picking, ...config.batches.created]);
+        if (config.batchesSinceFail)
+          throw new ApiError(`GET ${o.path} → 503`, 503);
+        return reply(
+          config.batchesSince ?? [
+            ...config.batches.picking,
+            ...config.batches.created,
+          ]
+        );
       }
-      if (config.batchesFailStatus === params.get('status')) throw new ApiError(`GET ${o.path} → 503`, 503);
-      return reply(params.get('status') === 'created' ? config.batches.created : config.batches.picking);
+      if (config.batchesFailStatus === params.get('status'))
+        throw new ApiError(`GET ${o.path} → 503`, 503);
+      return reply(
+        params.get('status') === 'created'
+          ? config.batches.created
+          : config.batches.picking
+      );
     }
     const pickList = /^\/outbound-batches\/([^/]+)\/pick-list$/.exec(path);
     if (pickList) {
@@ -489,10 +721,17 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
       return reply(
         boxes
           .filter((b) => b.batchId === items[1])
-          .map((b) => ({ id: `wi-${b.shipmentId}`, shipmentId: b.shipmentId, status: workItemStatusOf(b) }))
+          .map((b) => ({
+            id: `wi-${b.shipmentId}`,
+            shipmentId: b.shipmentId,
+            status: workItemStatusOf(b),
+          }))
       );
-    const states = /^\/outbound-batches\/([^/]+)\/waybill-label-states$/.exec(path);
-    if (states && config.labelStatesFail) throw new ApiError(`GET ${o.path} → 503`, 503);
+    const states = /^\/outbound-batches\/([^/]+)\/waybill-label-states$/.exec(
+      path
+    );
+    if (states && config.labelStatesFail)
+      throw new ApiError(`GET ${o.path} → 503`, 503);
     if (states)
       return reply(
         boxes
@@ -510,7 +749,11 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
                   trackingNo: b.trackingNo,
                   recipientMasked: b.recipient ?? '김*영',
                   ...(b.orderNos
-                    ? { orderNos: b.orderNos, carrier: 'HANJIN', skuKinds: new Set(b.lines.map((l) => l.skuId)).size }
+                    ? {
+                        orderNos: b.orderNos,
+                        carrier: 'HANJIN',
+                        skuKinds: new Set(b.lines.map((l) => l.skuId)).size,
+                      }
                     : {}),
                 }),
           }))
@@ -525,6 +768,9 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
     scanCalls,
     scans,
     forces,
+    resets,
+    voids,
+    recalls,
     shortPicks,
     shortPickCalls,
     excludes,
@@ -622,7 +868,10 @@ export type OutboundServer = ReturnType<typeof createOutboundServer>;
 
 export function createTestRuntime(
   server: Pick<OutboundServer, 'request'>,
-  permissions: WorkPermissions = { shortPick: true, stationForceDispatch: true },
+  permissions: WorkPermissions = {
+    shortPick: true,
+    stationForceDispatch: true,
+  },
   store = createOperationStore(crypto.randomUUID())
 ): WorkRuntime {
   const runner = createOperationRunner({

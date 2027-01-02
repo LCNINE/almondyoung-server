@@ -125,6 +125,14 @@ function PutawaySheetContent({
   const [remember, setRemember] = useState(true);
   const activeIdentity = useRef('');
   activeIdentity.current = `${warehouseId}:${target.lineId}`;
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   async function submitPutaway() {
     if (!dest || submitLock.current) return;
     submitLock.current = true;
@@ -134,7 +142,7 @@ function PutawaySheetContent({
     const revision = intentRevision.current;
     try {
       const latest = await receipt.refresh();
-      if (identity !== activeIdentity.current) return;
+      if (!mounted.current || identity !== activeIdentity.current) return;
       if (revision !== intentRevision.current) {
         setNotice(
           '입력이 바뀌었어요. 수량과 대상지를 확인한 뒤 다시 적치해 주세요.'
@@ -169,16 +177,17 @@ function PutawaySheetContent({
         summary: workSummary([{ name: target.skuName, quantity }]),
       });
       if (
+        mounted.current &&
         identity === activeIdentity.current &&
         revision === intentRevision.current
       )
         onDone(dest, quantity, result?.usualShelfSet === true);
     } catch (error) {
-      if (identity === activeIdentity.current)
+      if (mounted.current && identity === activeIdentity.current)
         setNotice(receiptFeedback(error, 'putaway'));
     } finally {
       submitLock.current = false;
-      setChecking(false);
+      if (mounted.current) setChecking(false);
     }
   }
 

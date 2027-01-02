@@ -17,6 +17,7 @@ export function ListDialog({
   onClose,
   locked = false,
   className,
+  bodyClassName,
   footer,
   children,
 }: {
@@ -25,6 +26,7 @@ export function ListDialog({
   /** 처리 중에는 닫지 않는다 */
   locked?: boolean;
   className?: string;
+  bodyClassName?: string;
   footer?: ReactNode;
   children: ReactNode;
 }) {
@@ -42,7 +44,11 @@ export function ListDialog({
             {title}
           </DialogTitle>
         </DialogHeader>
-        <div className="min-h-0 flex-1 overflow-auto pt-1.5">{children}</div>
+        <div
+          className={cn('min-h-0 flex-1 overflow-auto pt-1.5', bodyClassName)}
+        >
+          {children}
+        </div>
         {footer && (
           <div className="flex shrink-0 flex-wrap justify-center gap-1 pt-4">
             {footer}

@@ -49,7 +49,7 @@ export function QuickCatalog({
   return (
     <div className="flex min-w-0 flex-col gap-[17px]">
       <form
-        className="flex items-center gap-2 rounded-[10px] border border-[#e4e4e7] bg-white px-[15px] py-3"
+        className="flex min-h-16 items-center gap-3.5 rounded-2xl bg-white px-6"
         onSubmit={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -58,10 +58,7 @@ export function QuickCatalog({
           setSearch(term.trim());
         }}
       >
-        <Search
-          className="h-[23px] w-[23px] shrink-0 text-[#2563eb]"
-          aria-hidden
-        />
+        <Search className="h-6 w-6 shrink-0 text-[#52525b]" aria-hidden />
         <label htmlFor={id} className="sr-only">
           상품명·코드 검색
         </label>
@@ -70,9 +67,9 @@ export function QuickCatalog({
           disabled={disabled}
           value={term}
           onChange={(e) => setTerm(e.target.value)}
-          placeholder="상품명 · 코드 검색"
+          placeholder="바코드가 없으면 상품명이나 코드로 찾기"
           autoComplete="off"
-          className="min-w-0 flex-1 border-0 bg-transparent p-[5px] text-sm outline-none"
+          className="min-w-0 flex-1 border-0 bg-transparent text-lg outline-none placeholder:text-[#a1a1aa]"
         />
         <Button
           type="submit"
@@ -111,11 +108,7 @@ export function QuickCatalog({
         </div>
       ) : null}
 
-      {!search ? (
-        <p className="rounded-[10px] border border-dashed border-[#e4e4e7] p-[30px] text-center text-[13px] text-[#71717a]">
-          상품명이나 코드로 검색하거나 바코드를 스캔해 주세요.
-        </p>
-      ) : !blocked && total === 0 ? (
+      {!search ? null : !blocked && total === 0 ? (
         <p className="p-[30px] text-center text-[13px] text-[#71717a]">
           검색 결과가 없어요. 상품명이나 코드를 다시 확인해 주세요.
         </p>

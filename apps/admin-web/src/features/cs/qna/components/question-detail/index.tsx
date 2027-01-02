@@ -20,7 +20,7 @@ import {
   CarouselNext,
   type CarouselApi,
 } from '@/components/ui/carousel';
-import { ChevronRight, LockIcon, PackageIcon, ReceiptIcon } from 'lucide-react';
+import { ChevronDown, ChevronRight, LockIcon, PackageIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useMastersByIds } from '@/lib/services/products/queries';
 import { useMedusaOrderById } from '@/lib/services/medusa-customers';
@@ -92,30 +92,33 @@ function OrderStrip({
   lineItemIds: string[];
 }) {
   const { data, isLoading, isError } = useMedusaOrderById(orderId);
+  const [othersOpen, setOthersOpen] = useState(false);
   const order = data?.order;
-  const picked = new Set(lineItemIds);
-  // 고객이 고른 상품을 위로 올린다
-  const items = [...(order?.items ?? [])].sort(
-    (a, b) => Number(picked.has(b.id)) - Number(picked.has(a.id))
-  );
+  const allItems = order?.items ?? [];
+  const pickedItems = allItems.filter((item) => lineItemIds.includes(item.id));
+  // 고른 상품이 없으면 접을 기준이 없으니 전부 보여 준다
+  const others = pickedItems.length
+    ? allItems.filter((item) => !lineItemIds.includes(item.id))
+    : [];
+  const shown = pickedItems.length ? pickedItems : allItems;
 
   return (
     <div className="mb-5 overflow-hidden rounded-lg border">
-      <div className="bg-muted/40 flex items-center gap-3 border-b p-3">
-        <div className="bg-background flex size-10 shrink-0 items-center justify-center rounded-md border">
-          <ReceiptIcon className="text-muted-foreground size-4" />
-        </div>
+      <div className="bg-muted/40 flex items-center gap-3 border-b px-4 py-3">
         <div className="min-w-0 flex-1">
-          <p className="text-muted-foreground text-xs">
-            {order
-              ? `문의한 주문 · ${new Date(order.created_at).toLocaleDateString('ko-KR')} 주문 · ${fulfillmentStatusLabel(order.fulfillment_status)}`
-              : '문의한 주문'}
-          </p>
-          <p className="text-sm font-semibold">
+          <p className="text-[15px] font-bold">
             주문 #{order?.display_id ?? orderDisplayId}
-            {order &&
-              ` · ${order.items?.length ?? 0}건 · ${formatCurrency(order.total, order.currency_code)}`}
           </p>
+          {order && (
+            <p className="mt-0.5 text-[13px] text-neutral-600">
+              {[
+                `${new Date(order.created_at).toLocaleDateString('ko-KR')} 주문`,
+                fulfillmentStatusLabel(order.fulfillment_status),
+                `상품 ${allItems.length}건`,
+                formatCurrency(order.total, order.currency_code),
+              ].join(' · ')}
+            </p>
+          )}
         </div>
         <Link
           href={`/order/history?orderNo=${encodeURIComponent(orderId)}`}
@@ -128,56 +131,106 @@ function OrderStrip({
       </div>
 
       {isLoading ? (
-        <p className="text-muted-foreground p-3 text-sm">불러오는 중…</p>
+        <p className="text-muted-foreground p-4 text-sm">불러오는 중…</p>
       ) : isError || !order ? (
-        <p className="text-muted-foreground p-3 text-sm">
+        <p className="text-muted-foreground p-4 text-sm">
           주문 정보를 불러오지 못했어요
         </p>
       ) : (
-        <ul className="divide-y">
-          {items.map((item) => {
-            const thumbnail = resolvePublicFileUrl(item.thumbnail);
-
-            return (
-              <li key={item.id} className="flex items-center gap-3 px-3 py-2.5">
-                <div className="bg-muted relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md">
-                  {thumbnail ? (
-                    <Image
-                      src={thumbnail}
-                      alt=""
-                      fill
-                      unoptimized
-                      className="object-cover"
-                    />
-                  ) : (
-                    <PackageIcon className="text-muted-foreground size-4" />
-                  )}
-                </div>
+        <>
+          {pickedItems.length > 0 && (
+            <p className="px-4 pt-3 text-[13px] font-semibold text-neutral-700">
+              문의한 상품
+            </p>
+          )}
+          <ul className="py-1">
+            {shown.map((item) => (
+              <li key={item.id} className="flex items-center gap-3 px-4 py-2">
+                <ItemThumbnail thumbnail={item.thumbnail} className="size-12" />
                 <div className="min-w-0 flex-1">
-                  <p
-                    className={
-                      picked.has(item.id)
-                        ? 'truncate text-sm font-semibold'
-                        : 'text-muted-foreground truncate text-sm'
-                    }
-                  >
+                  <p className="truncate text-[15px] font-semibold">
                     {item.product_title ?? item.title}
                   </p>
-                  <p className="text-muted-foreground text-xs">
+                  <p className="mt-0.5 text-[13px] text-neutral-600">
                     {[item.variant_title, `${item.quantity}개`]
                       .filter(Boolean)
                       .join(' · ')}
                   </p>
                 </div>
-                {picked.has(item.id) && (
-                  <span className="bg-foreground text-background inline-flex h-[22px] shrink-0 items-center rounded-full px-2 text-[11px] font-semibold">
-                    문의한 상품
-                  </span>
-                )}
               </li>
-            );
-          })}
-        </ul>
+            ))}
+          </ul>
+
+          {others.length > 0 && (
+            <>
+              <button
+                type="button"
+                aria-expanded={othersOpen}
+                onClick={() => setOthersOpen((open) => !open)}
+                className="hover:bg-muted/40 flex h-11 w-full cursor-pointer items-center gap-1.5 border-t px-4 text-left text-sm text-neutral-800"
+              >
+                <span className="flex-1">
+                  같은 주문의 다른 상품 {others.length}개
+                </span>
+                <span className="text-[13px] text-neutral-600">
+                  {othersOpen ? '접기' : '펼치기'}
+                </span>
+                <ChevronDown
+                  className={`size-4 text-neutral-600 transition-transform ${othersOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+
+              {othersOpen && (
+                <ul className="border-t py-1">
+                  {others.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex items-center gap-2.5 px-4 py-1.5"
+                    >
+                      <ItemThumbnail
+                        thumbnail={item.thumbnail}
+                        className="size-7"
+                      />
+                      <span className="min-w-0 flex-1 truncate text-sm text-neutral-900">
+                        {item.product_title ?? item.title}
+                      </span>
+                      {item.variant_title && (
+                        <span className="shrink-0 text-[13px] text-neutral-600">
+                          {item.variant_title}
+                        </span>
+                      )}
+                      <span className="w-9 shrink-0 text-right text-[13px] text-neutral-800 tabular-nums">
+                        {item.quantity}개
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function ItemThumbnail({
+  thumbnail,
+  className,
+}: {
+  thumbnail: string | null | undefined;
+  className: string;
+}) {
+  const src = resolvePublicFileUrl(thumbnail);
+
+  return (
+    <div
+      className={`bg-muted relative flex shrink-0 items-center justify-center overflow-hidden rounded-md border ${className}`}
+    >
+      {src ? (
+        <Image src={src} alt="" fill unoptimized className="object-cover" />
+      ) : (
+        <PackageIcon className="text-muted-foreground size-4" />
       )}
     </div>
   );

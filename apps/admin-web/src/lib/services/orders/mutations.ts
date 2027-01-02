@@ -51,6 +51,35 @@ function commandKey(idempotencyKey?: string): string {
   return idempotencyKey ?? crypto.randomUUID();
 }
 
+/** Wallet 장애 확인을 멈춘 주문만 담당자가 다시 판정 대기열에 넣는다. */
+export const useRecheckWalletRefund = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: orders.progress.recheckWalletRefund,
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['order-progress'] });
+    },
+  });
+};
+useRecheckWalletRefund.permission = [
+  'order.order.cancel',
+] as const satisfies PermissionRequirement;
+
+export const useRecheckAllWalletRefunds = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: orders.progress.recheckAllWalletRefunds,
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['order-progress'] });
+    },
+  });
+};
+useRecheckAllWalletRefunds.permission = [
+  'order.order.cancel',
+] as const satisfies PermissionRequirement;
+
 // 주문 관련 뮤테이션
 export const useCreateSalesOrder = () => {
   const queryClient = useQueryClient();
@@ -545,6 +574,9 @@ export const useSplitUnreservedShipment = () => {
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['order-progress'] });
     queryClient.invalidateQueries({ queryKey: orderQueryKeys.fulfillments });
+    // CS 작업대의 상태 띠와 «할 수 있는 일»도 상자를 본다
+    queryClient.invalidateQueries({ queryKey: ['sales-orders', 'work-view'] });
+    queryClient.invalidateQueries({ queryKey: ['order-action-readiness'] });
     // 메인·통계·주문내역의 «출고 불가» 카드가 같은 집합을 센다 — 나누면 숫자가 줄어야 한다
     queryClient.invalidateQueries({ queryKey: orderQueryKeys.orderStats });
   };
@@ -852,6 +884,15 @@ export const useShipHold = () => {
     onSuccess: (_, { shipmentId }) => {
       invalidateShipment(queryClient, shipmentId);
       queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
+    },
+    onError: (error) => {
+      const status = parseServerError(error).status;
+      if (status === 400 || status === 403 || status === 404) return;
+
+      // 응답 유실이나 경합 뒤에는 주문 작업 현황을 다시 읽는다.
+      void queryClient.invalidateQueries({
+        queryKey: ['sales-orders', 'work-view'],
+      });
     },
   });
 };
@@ -1267,13 +1308,13 @@ useBatchIssueWaybills.permission = [
 
 // 무시·다시 확인: 409(이미 닫힘·새 변경에 대체됨)는 다시 읽은 목록이 답이라 알리지 않고, 그 밖의 실패만 알린다.
 // toast 를 mutate 호출별 콜백이 아니라 여기 두는 건, 호출별 콜백은 마지막 호출에만 불려 다른 행을 연달아 누르면 앞 실패가 묻히기 때문이다.
-export const useDismissChannelChange = () => {
+export const useDismissChannelChange = ({ quiet = false }: { quiet?: boolean } = {}) => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, note }: { id: string; note?: string }) =>
       orders.amendments.dismiss(id, note),
     onError: (error) => {
-      if (!isConflict(error)) toast.error('무시하지 못했습니다.');
+      if (!quiet && !isConflict(error)) toast.error('무시하지 못했습니다.');
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: orderQueryKeys.amendments });
@@ -1284,12 +1325,12 @@ useDismissChannelChange.permission = [
   'order.order.write',
 ] as const satisfies PermissionRequirement;
 
-export const useResyncChannelChange = () => {
+export const useResyncChannelChange = ({ quiet = false }: { quiet?: boolean } = {}) => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => orders.amendments.resync(id),
     onError: (error) => {
-      if (!isConflict(error)) toast.error('다시 확인을 요청하지 못했습니다.');
+      if (!quiet && !isConflict(error)) toast.error('다시 확인을 요청하지 못했습니다.');
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: orderQueryKeys.amendments });

@@ -54,11 +54,9 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
         recalculateAndPublishForSkus: draftRecalc,
       } as never),
       reader: new InboundShipmentReader(dbService, matcher),
-      receiving: new InboundShipmentReceivingManager(
-        kernel,
-        new InventoryIdempotencyService(dbService),
-        { recalculateAndPublishForSkus } as never,
-      ),
+      receiving: new InboundShipmentReceivingManager(kernel, new InventoryIdempotencyService(dbService), {
+        recalculateAndPublishForSkus,
+      } as never),
       recalculateAndPublishForSkus,
     };
   }
@@ -1072,6 +1070,23 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
       const result = await built.receiving.cancelBoxReceipt(s.shipmentId, box, request, ACTOR, trx);
 
       expect(result).toMatchObject({ boxId: box, shipmentStatus: 'expected' });
+      const edits = () =>
+        trx
+          .select({
+            kind: wmsTables.stockEventEdits.kind,
+            work: wmsTables.stockEventEdits.work,
+            quantityBefore: wmsTables.stockEventEdits.quantityBefore,
+            quantityAfter: wmsTables.stockEventEdits.quantityAfter,
+            stockQtyAfter: wmsTables.stockEventEdits.stockQtyAfter,
+          })
+          .from(wmsTables.stockEventEdits)
+          .where(eq(wmsTables.stockEventEdits.warehouseIdBefore, f.warehouseId))
+          .orderBy(wmsTables.stockEventEdits.quantityBefore);
+      const canceled = { kind: 'delete', work: '상자 입고 취소', quantityAfter: 0, stockQtyAfter: 0 };
+      expect(await edits()).toEqual([
+        { ...canceled, quantityBefore: 5 },
+        { ...canceled, quantityBefore: 20 },
+      ]);
       expect(await boxRow(trx, box)).toMatchObject({ status: 'open', receiptId: null, receivedAt: null });
       const receiptLines = await trx
         .select()
@@ -1090,6 +1105,7 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
 
       // 같은 키 재시도는 같은 응답
       expect(await built.receiving.cancelBoxReceipt(s.shipmentId, box, { ...request }, ACTOR, trx)).toEqual(result);
+      expect(await edits()).toHaveLength(2);
       // 열린 상자를 또 취소하면 409
       await expect(built.receiving.cancelBoxReceipt(s.shipmentId, box, cancelDto(), ACTOR, trx)).rejects.toBeInstanceOf(
         ConflictError,
@@ -1102,6 +1118,69 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
       expect(live).toHaveLength(2);
       const view = await built.reader.detail(s.shipmentId, trx);
       expect(view.lines.find((l) => l.id === s.lineOf(1))?.countedQty).toBe(20);
+    });
+  });
+
+  it('같은 상품이 여러 줄인 상자를 취소하면 모든 줄의 재고 전후가 작업 전후로 같다', async () => {
+    await inRollbackTx(db, async (trx) => {
+      const f = await seed(trx);
+      const built = build(trx);
+      const s = await shipment(trx, built, f.warehouseId, [
+        row(1, 'L1', 2, f.barcodes[0]),
+        row(2, 'L1', 3, f.barcodes[0]),
+      ]);
+      const box = s.boxOf('L1');
+      const counts = dto([
+        { lineId: s.lineOf(1), countedQty: 2, method: 'counted' },
+        { lineId: s.lineOf(2), countedQty: 3, method: 'counted' },
+      ]);
+      await built.receiving.receiveBox(s.shipmentId, box, counts, ACTOR, trx);
+
+      await built.receiving.cancelBoxReceipt(s.shipmentId, box, cancelDto(), ACTOR, trx);
+
+      const edits = wmsTables.stockEventEdits;
+      const rows = await trx
+        .select({ quantity: edits.quantityBefore, before: edits.stockQtyBefore, after: edits.stockQtyAfter })
+        .from(edits)
+        .where(eq(edits.warehouseIdBefore, f.warehouseId))
+        .orderBy(edits.quantityBefore);
+      expect(rows).toEqual([
+        { quantity: 2, before: 5, after: 0 },
+        { quantity: 3, before: 5, after: 0 },
+      ]);
+    });
+  });
+
+  it('기록을 잠그는 사이 취소되고 0개로 다시 확정된 상자는 취소하지 않는다', async () => {
+    await inRollbackTx(db, async (trx) => {
+      const f = await seed(trx);
+      const built = build(trx);
+      const s = await shipment(trx, built, f.warehouseId, [row(1, 'L1', 4, f.barcodes[0])]);
+      const box = s.boxOf('L1');
+      const count = (countedQty: number) => dto([{ lineId: s.lineOf(1), countedQty, method: 'counted' }]);
+      await built.receiving.receiveBox(s.shipmentId, box, count(4), ACTOR, trx);
+      const dialect = new PgDialect();
+      const execute = trx.execute.bind(trx) as (query: Parameters<DbTx['execute']>[0]) => ReturnType<DbTx['execute']>;
+      const spy = jest.spyOn(trx, 'execute').mockImplementation((query) => {
+        const key = typeof query === 'string' ? '' : String(dialect.sqlToQuery(query.getSQL()).params[0]);
+        if (!key.startsWith('stock_event_edit:')) return execute(query);
+
+        spy.mockRestore();
+        const meanwhile = async () => {
+          await built.receiving.cancelBoxReceipt(s.shipmentId, box, cancelDto(), ACTOR, trx);
+          await built.receiving.receiveBox(s.shipmentId, box, count(0), ACTOR, trx);
+
+          return execute(query);
+        };
+
+        return meanwhile() as unknown as ReturnType<DbTx['execute']>;
+      });
+
+      await expect(built.receiving.cancelBoxReceipt(s.shipmentId, box, cancelDto(), ACTOR, trx)).rejects.toThrow(
+        '방금 이 상자의 입고가 바뀌었어요',
+      );
+
+      expect(await boxRow(trx, box)).toMatchObject({ status: 'received', receiptId: null });
     });
   });
 
@@ -1188,7 +1267,7 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
 
       const attempt = built.receiving.cancelBoxReceipt(s.shipmentId, box, cancelDto(), ACTOR, trx);
       await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
-      await expect(attempt).rejects.toThrow('cannot cancel: putaway exists; move all back to origin first');
+      await expect(attempt).rejects.toThrow('적치한 물건이 있어 취소할 수 없어요. 적치를 먼저 취소해 주세요');
       expect(await boxRow(trx, box)).toMatchObject({ status: 'received' });
       expect((await countsOf(trx, box)).every((c) => c.canceledAt === null)).toBe(true);
       expect(built.recalculateAndPublishForSkus).not.toHaveBeenCalled();
@@ -1443,7 +1522,7 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
       // 호출자가 준 트랜잭션 안에서는 세이브포인트가 있어야 첫 줄의 취소가 함께 되돌아간다
       await expect(
         trx.transaction((sp) => built.receiving.cancelBoxReceipt(s.shipmentId, box, cancelDto(), ACTOR, sp)),
-      ).rejects.toThrow('cannot cancel: putaway exists; move all back to origin first');
+      ).rejects.toThrow('적치한 물건이 있어 취소할 수 없어요. 적치를 먼저 취소해 주세요');
 
       expect(spy.mock.calls.map(([input]) => input.receiptLineId)).toEqual([lo.id, hi.id]);
       const [first] = await trx
@@ -1519,8 +1598,8 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
         const { sql: text, params } = dialect.sqlToQuery(query.getSQL());
         if (text.includes('pg_advisory_xact_lock')) {
           const key = String(params[0]);
-          // 요청 키 잠금은 같은 키끼리만 줄을 세운다 — 재고·품목 잠금 순서와 상관없다
-          if (!key.startsWith('operation-key:'))
+          // 요청 키와 기록 수정 잠금은 같은 키끼리만 줄을 세운다 — 재고·품목 잠금 순서와 상관없다
+          if (!key.startsWith('operation-key:') && !key.startsWith('stock_event_edit:'))
             log.push(key.includes(':') ? `stock:${key}` : `variant:${key}`);
         }
       }

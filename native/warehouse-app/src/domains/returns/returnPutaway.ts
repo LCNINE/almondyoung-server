@@ -8,7 +8,12 @@ export interface ReturnLocation {
 export type PutawayStep =
   | { kind: 'loading' }
   | { kind: 'product'; bin: ReturnBinContents }
-  | { kind: 'location'; bin: ReturnBinContents; productBarcode: string; locations: ReturnLocation[] };
+  | {
+      kind: 'location';
+      bin: ReturnBinContents;
+      productBarcode: string;
+      locations: ReturnLocation[];
+    };
 
 export function returnLocations(errors: unknown): ReturnLocation[] {
   if (!Array.isArray(errors)) return [];
@@ -22,10 +27,13 @@ export function returnLocations(errors: unknown): ReturnLocation[] {
       'qty' in entry &&
       typeof entry.qty === 'number' &&
       Number.isSafeInteger(entry.qty) &&
-      entry.qty > 0,
+      entry.qty > 0
   );
 }
 
-export function afterPutaway(bin: ReturnBinContents, items: ReturnBinItem[]): PutawayStep {
+export function afterPutaway(
+  bin: ReturnBinContents,
+  items: ReturnBinItem[]
+): PutawayStep {
   return { kind: 'product', bin: { ...bin, items } };
 }

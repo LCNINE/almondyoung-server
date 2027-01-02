@@ -1,6 +1,15 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { shouldIgnoreIncomingRequest } from './telemetry';
+import { queryFreeIncomingAttributes, shouldIgnoreIncomingRequest } from './telemetry';
+
+it('Core trace URL에서 검색어를 제거하고 경로만 남긴다', () => {
+  expect(queryFreeIncomingAttributes('/sales-orders?keyword=synthetic-secret')).toEqual({
+    'http.target': '/sales-orders',
+    'http.url': '',
+    'url.full': '',
+    'url.query': '',
+  });
+});
 
 describe('shouldIgnoreIncomingRequest', () => {
   it('/metrics 를 제외한다', () => {

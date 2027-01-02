@@ -63,7 +63,9 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
         }
         exclusiveKeyHandlers.current = [...exclusiveKeyHandlers.current, h];
         return () => {
-          exclusiveKeyHandlers.current = exclusiveKeyHandlers.current.filter((x) => x !== h);
+          exclusiveKeyHandlers.current = exclusiveKeyHandlers.current.filter(
+            (x) => x !== h
+          );
         };
       },
       emit(e) {
@@ -109,7 +111,10 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
         emitKeys(human.feed(ev.key, at));
         clearTimeout(flushTimer);
         // 미뤄 둔 글자는 묶음 간격이 지나면 사람 것으로 확정한다
-        flushTimer = setTimeout(() => emitKeys(human.flush(performance.now())), 60);
+        flushTimer = setTimeout(
+          () => emitKeys(human.flush(performance.now())),
+          60
+        );
       }
       const code = buffer.feed(ev.key, at);
       if (code) {

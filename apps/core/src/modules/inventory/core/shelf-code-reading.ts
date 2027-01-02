@@ -44,3 +44,14 @@ export function readShelfCode(normalized: string): ShelfCodeReading {
 
   return { kind: 'exception', raw: normalized };
 }
+
+/** 사람이 적은 선반 번호로 볼 수 있는 꼴(바른 꼴·자릿수만 빠진 꼴)만 읽는다. 대시를 잘못 친 꼴과 커스텀 칸은 null. */
+export function readShelfNumber(normalized: string): Located | null {
+  const reading = readShelfCode(normalized);
+
+  if (reading.kind === 'exact' || (reading.kind === 'fixed' && reading.rule === 'zero-pad')) {
+    return reading;
+  }
+
+  return null;
+}

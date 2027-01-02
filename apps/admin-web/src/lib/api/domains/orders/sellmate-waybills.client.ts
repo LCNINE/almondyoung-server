@@ -4,11 +4,19 @@
 import { ALMONDYOUNG_API_BASE_URL } from '@/const';
 import { client } from '../../client';
 
+export interface SellmateWaybillRowItem {
+  productName: string;
+  option: string;
+  quantity: number;
+}
+
 export interface SellmateWaybillRow {
   line: number;
   orderNo: string;
   carrier: string;
   trackingNo: string;
+  /** 이 송장에 담긴 상품. 파일에서 읽지 못하면 보내지 않는다 */
+  items?: SellmateWaybillRowItem[];
 }
 
 export type SellmateWaybillVerdict = 'attach' | 'unchanged' | 'error';
@@ -19,9 +27,9 @@ export type SellmateWaybillErrorCode =
   | 'ORDER_CANCELLED'
   | 'TRACKING_MISSING'
   | 'CARRIER_UNKNOWN'
-  | 'TRACKING_TAKEN'
   | 'ORDER_HAS_WMS_WAYBILL'
-  | 'TRACKING_VOIDED';
+  | 'TRACKING_VOIDED'
+  | 'TRACKING_IN_WMS';
 
 export interface SellmateWaybillCounts {
   orders: number;
@@ -44,6 +52,8 @@ export interface SellmateWaybillPreview {
 export interface SellmateWaybillApplied {
   uploadId: string;
   counts: SellmateWaybillCounts;
+  /** 담긴 상품을 알 수 없는 송장 수 */
+  unknownItemWaybills: number;
 }
 
 export interface SellmateWaybillUploadLog {

@@ -25,6 +25,7 @@ export class WarehouseWorkContextController {
     const inboundShipmentOperate = this.checkpoints.check('inventory.work_context', subject, [
       'inventory.stock.operate',
     ]);
+    const createShelf = this.checkpoints.check('inventory.work_context', subject, ['inventory.master.write']);
 
     return {
       actorId,
@@ -40,6 +41,7 @@ export class WarehouseWorkContextController {
         shortPick,
         // 선적 상자 입고(확정·확정 취소·리스트에 없는 상자) — 스테이션 F10·F11·F12
         inboundShipmentOperate,
+        createShelf,
       },
       capabilities: {
         stocktakingAddCountItem: true as const,

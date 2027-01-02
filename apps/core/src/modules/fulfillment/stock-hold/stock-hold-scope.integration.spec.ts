@@ -8,7 +8,7 @@ import { makeDb, makeDbService, wireLogistics, Wired } from '../services/__suppo
 import { addOrder, putInBatch, seedWorld } from '../stock-allocation/__support__/allocation-world';
 import { lockStockHoldScope } from './stock-hold-scope';
 
-const DATABASE_URL = process.env.STOCK_HOLD_TEST_DATABASE_URL;
+const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 
 /** 별도 폐기형 DB 전용. 경쟁 연결이 시드 행을 볼 수 있도록 준비 트랜잭션은 커밋한다. */

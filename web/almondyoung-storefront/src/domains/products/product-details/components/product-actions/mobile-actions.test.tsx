@@ -20,7 +20,11 @@ vi.mock("@/components/ui/drawer", () => ({
   DrawerTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
 }))
 vi.mock("./almond-design-notice", () => ({ AlmondDesignNotice: () => null }))
-vi.mock("./selected-item-row", () => ({ default: () => null }))
+vi.mock("./selected-item-row", () => ({
+  default: ({ item, addon }: { item: { label: string }; addon?: boolean }) => (
+    <div data-testid={addon ? "addon-row" : "main-row"}>{item.label}</div>
+  ),
+}))
 vi.mock("./option-select", () => ({
   default: () => <div>옵션 선택 컨트롤</div>,
 }))
@@ -112,10 +116,9 @@ describe("mobile quantity discount entry", () => {
     expect(container.querySelector('[data-testid="drawer"]')).toBeNull()
     openOffers()
     expect(container.querySelector('[data-testid="drawer"]')).not.toBeNull()
-    expect(container.textContent).toContain("멤버십 회원은 이렇게 할인받아요")
     expect(
-      container.querySelectorAll("[data-member-bundle-quantity]")
-    ).toHaveLength(2)
+      container.querySelectorAll("[data-member-tier-quantity]")
+    ).toHaveLength(1)
     expect(
       container.querySelector('a[href="/kr/mypage/membership"]')
     ).not.toBeNull()
@@ -131,7 +134,7 @@ describe("mobile quantity discount entry", () => {
     )
   })
 
-  it("shows a guest the member-only cards in the purchase sheet", () => {
+  it("shows a guest the member-only prices in the purchase sheet", () => {
     renderActions({
       selectedItems: [
         { variantId: "v1", variant, quantity: 1, label: "빨강", price: {} },
@@ -139,8 +142,7 @@ describe("mobile quantity discount entry", () => {
     })
     openOffers()
     expect(container.textContent).toContain("개당 7,000원")
-    expect(container.textContent).toContain("4개 총 28,000원")
-    expect(container.querySelector("button[data-bundle-quantity]")).toBeNull()
+    expect(container.textContent).toContain("4개에")
   })
 
   it("keeps member prices private in both the sticky entry and sheet", () => {
@@ -154,6 +156,9 @@ describe("mobile quantity discount entry", () => {
     openOffers()
     expect(container.textContent).toContain(
       "4개부터 수량 할인 · 할인가 회원 공개"
+    )
+    expect(container.textContent).toContain(
+      "멤버십 회원은 4개부터 더 싸게 살 수 있어요"
     )
     expect(container.textContent).not.toContain("7,000")
     expect(container.textContent).not.toContain("0%")
@@ -177,6 +182,11 @@ const addonChoices = [
     label: "보관 케이스",
     soldOut: false,
     membersOnly: false,
+    thumbnail: null,
+    href: null,
+    price: 3000,
+    originalPrice: null,
+    membership: null,
     variant: {
       id: "a1",
       calculated_price: {
@@ -191,6 +201,11 @@ const addonChoices = [
     label: "리필 팁",
     soldOut: true,
     membersOnly: false,
+    thumbnail: null,
+    href: null,
+    price: 2000,
+    originalPrice: null,
+    membership: null,
     variant: {
       id: "a2",
       calculated_price: {
@@ -208,6 +223,7 @@ function renderSimple(
   renderActions({
     product: {
       id: "p1",
+      title: "아몬드 상품",
       metadata: {},
       variants: [plainVariant],
       options: [],
@@ -277,5 +293,31 @@ describe("mobile add-ons", () => {
     const drawer = container.querySelector('[data-testid="drawer"]')!
     expect(drawer.querySelector('[role="checkbox"]')).toBeNull()
     expect(drawer.textContent).not.toContain("선택 옵션")
+  })
+
+  it("labels the main row with the product title once an add-on is selected", () => {
+    const addonItem = {
+      variantId: "a1",
+      variant: plainVariant,
+      quantity: 1,
+      label: "보관 케이스",
+      price: {},
+    }
+    renderSimple({ addonChoices: addonChoices as never })
+    clickCart()
+    const before = container.querySelector('[data-testid="main-row"]')!
+    expect(before.textContent).toBe("기본")
+
+    renderSimple({
+      addonChoices: addonChoices as never,
+      selectedAddons: [addonItem] as never,
+    })
+    const drawer = container.querySelector('[data-testid="drawer"]')!
+    expect(drawer.querySelector('[data-testid="main-row"]')!.textContent).toBe(
+      "아몬드 상품"
+    )
+    expect(drawer.querySelector('[data-testid="addon-row"]')!.textContent).toBe(
+      "보관 케이스"
+    )
   })
 })

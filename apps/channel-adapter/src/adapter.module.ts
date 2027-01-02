@@ -115,6 +115,7 @@ import { OrderCollectionFailuresController } from './controllers/order-collectio
 import { OrderCollectionController } from './controllers/order-collection.controller';
 import { ChannelOrderSyncController } from './controllers/channel-order-sync.controller';
 import { OrderReconcileFindingsController } from './controllers/order-reconcile-findings.controller';
+import { MarketStockIssuesController } from './controllers/market-stock-issues.controller';
 import { ReservationReconcileRunsController } from './controllers/reservation-reconcile-runs.controller';
 import { OrderReconcileSweepController } from './controllers/order-reconcile-sweep.controller';
 import { CoreSalesOrderLookupClient } from './services/clients/core-sales-order-lookup.client';
@@ -129,6 +130,7 @@ import { ChannelDispatchOperationsController } from './controllers/channel-dispa
 import { CHANNEL_ORDER_PROVIDER } from './services/order-collection/channel-order-provider.interface';
 import { MedusaOrderSource } from './services/order-collection/medusa-order.source';
 import { NaverOrderSource } from './services/order-collection/naver-order.source';
+import { CollectedOrderReader } from './services/order-collection/collected-order.reader';
 import { CoupangOrderSource } from './services/order-collection/coupang-order.source';
 import { ChannelOrderTranslator } from './services/order-collection/channel-order.translator';
 import { ChannelLineIdentityResolver } from './services/order-collection/channel-line-identity.resolver';
@@ -137,6 +139,15 @@ import { OrderCollectionFailureService } from './services/order-collection/order
 import { OrderCollectionRunService } from './services/order-collection/order-collection-run.service';
 import { OrderCollectionStatusReader } from './services/order-collection/order-collection-status.reader';
 import { OrderPollerOrchestrator } from './services/order-collection/order-poller.orchestrator';
+import { MarketStockRepository } from './services/market-stock/market-stock.repository';
+import { MarketOrderTracker } from './services/market-stock/market-order-tracker';
+import { MarketStockIssueReader } from './services/market-stock/market-stock-issue.reader';
+import { MarketStockManager } from './services/market-stock/market-stock.manager';
+import { MarketStockJob } from './services/market-stock/market-stock.job';
+import { MarketStockSender } from './services/market-stock/market-stock.sender';
+import { NaverStockWriter } from './services/market-stock/naver-stock.writer';
+import { CoupangStockWriter } from './services/market-stock/coupang-stock.writer';
+import { MarketQuantityClient } from './services/clients/market-quantity.client';
 import { ChannelOrderCancelManager } from './services/order-cancel/channel-order-cancel.manager';
 import { CustomerCancelApprover } from './services/order-cancel/customer-cancel-approver';
 import { ChannelReturnSettleManager } from './services/order-cancel/channel-return-settle.manager';
@@ -304,6 +315,7 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
           ChannelOrderSyncController,
           OrderReconcileFindingsController,
           ReservationReconcileRunsController,
+          MarketStockIssuesController,
           OrderReconcileSweepController,
           ChannelOrdersCommandConsumer,
         ]),
@@ -314,7 +326,10 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
     // 권한 판정 — 라우트 인가를 결정한다(설정으로 끌 수 없다). 인증 가드 뒤에 둔다.
     { provide: APP_GUARD, useClass: PermissionGuard },
     // 개인정보 표시 제한 — 다른 응답 인터셉터보다 바깥에서 최종 본문을 본다.
-    ...piiMaskingProviders({ service: 'channel-adapter', recorder: process.env.KAFKA_BROKERS ? OutboxPiiAccessRecorder : UnavailablePiiAccessRecorder }),
+    ...piiMaskingProviders({
+      service: 'channel-adapter',
+      recorder: process.env.KAFKA_BROKERS ? OutboxPiiAccessRecorder : UnavailablePiiAccessRecorder,
+    }),
     SyncStatusService,
     ...(!IS_SAFE_DEMO_MODE
       ? [
@@ -392,6 +407,7 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
           ChannelOrderTranslator,
           MedusaOrderSource,
           NaverOrderSource,
+          CollectedOrderReader,
           CoupangOrderSource,
           {
             provide: CHANNEL_ORDER_PROVIDER,
@@ -411,8 +427,25 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
         ]
       : [{ provide: CHANNEL_ORDER_PROVIDER, useValue: [] }]),
     OrderPollerOrchestrator,
+    // 오케스트레이터가 주입받으므로 데모 모드에서도 등록한다 (#1246)
+    MarketStockRepository,
+    MarketOrderTracker,
+    CoreSalesOrderLookupClient,
     OrderCollectionFailureService,
     ...(!IS_SAFE_DEMO_MODE ? [OrderCollectionStatusReader, OrderCollectionRunService] : []),
+
+    // 마켓에 보낼 재고를 매분 정해 남기고, `MARKET_STOCK_ACT_CHANNELS` 의 채널에는 보낸다 (#1246)
+    ...(!IS_SAFE_DEMO_MODE
+      ? [
+          MarketQuantityClient,
+          NaverStockWriter,
+          CoupangStockWriter,
+          MarketStockSender,
+          MarketStockManager,
+          MarketStockJob,
+          MarketStockIssueReader,
+        ]
+      : []),
 
     // 채널 주문 대사 (#1016 45번). source 는 «since 이후 갱신 전부»를 주는 열린 질의만 — 지금은 Medusa.
     ...(!IS_SAFE_DEMO_MODE
@@ -422,7 +455,6 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
             useFactory: (medusa: MedusaOrderSource) => [medusa],
             inject: [MedusaOrderSource],
           },
-          CoreSalesOrderLookupClient,
           OrderReconcileFindingRepository,
           ChannelOrderRedeliveryManager,
           ChannelOrderReconcileManager,

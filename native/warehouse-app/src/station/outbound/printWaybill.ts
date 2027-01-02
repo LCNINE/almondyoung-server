@@ -1,6 +1,10 @@
 import type { DevicePrefs } from '../../core/data/devicePrefs';
 import type { ApiClient } from '../../core/data/httpClient';
-import { NO_PRINTER_MESSAGE, readLabelPrinter, type PrintRaw } from '../../core/hardware/print/labelPrinter';
+import {
+  NO_PRINTER_MESSAGE,
+  readLabelPrinter,
+  type PrintRaw,
+} from '../../core/hardware/print/labelPrinter';
 import {
   confirmLabelPrinted,
   fetchWaybillLabel,
@@ -24,7 +28,8 @@ export async function printWaybill(
     await printOneLabel(
       {
         fetchLabel: (id) => fetchWaybillLabel(deps.api, id, target),
-        confirm: (id, fingerprint) => confirmLabelPrinted(deps.api, id, fingerprint),
+        confirm: (id, fingerprint) =>
+          confirmLabelPrinted(deps.api, id, fingerprint),
         print: deps.print,
         target,
       },

@@ -15,6 +15,7 @@ import type { ProductSellableQuantityChangedPayload } from '@packages/event-cont
 import type { ChannelCancelRefundMode } from '@packages/event-contracts/streams';
 import { LIFECYCLE_PAYMENT_STATUSES, PAYMENT_ACCEPTED_STATUSES } from './medusa-order-status';
 import { recordAutoIssueOutcome, recordAutoIssueFailure } from '../../observability/coupon-issue.metrics';
+import { MEDUSA_INCOMPLETE_RESPONSE, MEDUSA_LOCK_BUSY, MEDUSA_ROUTE_MISSING } from './transient-error';
 
 type CoreShippingProjectionStatus = 'partially_shipped' | 'shipped' | 'partially_delivered' | 'delivered' | 'recalled';
 
@@ -178,6 +179,7 @@ const PROJECTION_OWNED_VARIANT_METADATA_KEYS = [
   'inboundDate',
   'inboundApproximate',
   'discontinuing',
+  'unlimitedStock',
 ] as const;
 
 const ORDER_FIELDS = [
@@ -1132,7 +1134,7 @@ export class MedusaClient {
   }
 
   // handle로 medusa product 조회
-  async findProductByHandle(handle: string): Promise<MedusaProduct | null> {
+  async findProductByHandle(handle: string, options?: { requireProductList?: boolean }): Promise<MedusaProduct | null> {
     try {
       this.logger.debug(`Finding Medusa product by handle: ${handle}`);
 
@@ -1140,6 +1142,12 @@ export class MedusaClient {
         handle,
         limit: 1,
       });
+
+      if (options?.requireProductList && !Array.isArray(products)) {
+        throw Object.assign(new Error('Medusa product list response is missing the products array'), {
+          code: MEDUSA_INCOMPLETE_RESPONSE,
+        });
+      }
 
       if (!products || products.length === 0) {
         this.logger.debug(`No Medusa product found for handle: ${handle}`);
@@ -1757,6 +1765,10 @@ export class MedusaClient {
     const hasDiscontinuingProjection = Object.prototype.hasOwnProperty.call(input, 'discontinuing');
     const desiredDiscontinuing = input.discontinuing ? true : undefined;
     const discontinuingChanged = hasDiscontinuingProjection && previousMetadata.discontinuing !== desiredDiscontinuing;
+    const hasUnlimitedStockProjection = Object.prototype.hasOwnProperty.call(input, 'unlimitedStock');
+    const desiredUnlimitedStock = input.unlimitedStock ? true : undefined;
+    const unlimitedStockChanged =
+      hasUnlimitedStockProjection && previousMetadata.unlimitedStock !== desiredUnlimitedStock;
     const restockChanged =
       hasRestockProjection &&
       (previousMetadata.inboundDate !== desiredInboundDate ||
@@ -1765,7 +1777,8 @@ export class MedusaClient {
       previousMetadata.comingSoon !== desiredComingSoon ||
       previousMetadata.comingSoonDate !== desiredComingSoonDate ||
       restockChanged ||
-      discontinuingChanged
+      discontinuingChanged ||
+      unlimitedStockChanged
     ) {
       const metadata = { ...previousMetadata };
       // 해제 시엔 키를 남기지 않는다 — 남으면 다음 품절 때 "곧 출시 예정" 이 되살아난다.
@@ -1785,6 +1798,10 @@ export class MedusaClient {
       if (hasDiscontinuingProjection) {
         delete metadata.discontinuing;
         if (desiredDiscontinuing) metadata.discontinuing = true;
+      }
+      if (hasUnlimitedStockProjection) {
+        delete metadata.unlimitedStock;
+        if (desiredUnlimitedStock) metadata.unlimitedStock = true;
       }
 
       variantUpdate.metadata = metadata;
@@ -1823,29 +1840,32 @@ export class MedusaClient {
     }
   }
 
-  // medusa product 업데이트
+  /**
+   * 기존 상품 수정. Medusa 2.16 부터 기본 상품 수정 라우트가 `options` 를 받지 않아 우리 라우트로 보낸다(#1215).
+   * 라우트가 없는 Medusa 의 404 는 `MEDUSA_ROUTE_MISSING` 을 달아 던진다 — «상품 없음»으로 읽으면 상품을 중복 생성한다.
+   */
   async updateProduct(medusaProductId: string, payload: Partial<MedusaProductPayload>): Promise<MedusaProduct> {
-    try {
-      this.logger.log(`Updating Medusa product: ${medusaProductId}`);
+    this.logger.log(`Updating Medusa product: ${medusaProductId}`);
+    const { status, body } = await this.postAdmin(
+      `/admin/product-sync/products/${encodeURIComponent(medusaProductId)}`,
+      { ...payload },
+    );
 
-      // MedusaProductPayload는 커스텀 타입이므로 SDK 타입으로 변환 필요
-      const { product } = await this.sdk.admin.product.update(
-        medusaProductId,
-        payload as unknown as HttpTypes.AdminUpdateProduct,
-      );
-
-      if (!product) {
-        throw new Error('Medusa API returned no product in response');
-      }
-
-      this.logger.log(`Updated Medusa product: ${product.id} (${product.handle})`);
-      return product as MedusaProduct;
-    } catch (error) {
-      const fetchError = error as FetchError;
-      this.logger.error(`Failed to update Medusa product: ${medusaProductId}`, fetchError.message);
-      // Re-throw original error so caller can inspect status/type and decide fallback (create)
-      throw error;
+    if (status < 200 || status >= 300) {
+      const message = typeof body.message === 'string' ? body.message : `status ${status}`;
+      this.logger.error(`Failed to update Medusa product: ${medusaProductId} (status=${status})`, message);
+      const routeMissing = status === 404 && body.type !== 'not_found';
+      throw Object.assign(new Error(message), { status, ...(routeMissing ? { code: MEDUSA_ROUTE_MISSING } : {}) });
     }
+    if (!isJsonObject(body.product)) {
+      throw Object.assign(new Error('Medusa API returned no product in response'), {
+        code: MEDUSA_INCOMPLETE_RESPONSE,
+      });
+    }
+
+    const product = body.product as unknown as MedusaProduct;
+    this.logger.log(`Updated Medusa product: ${product.id} (${product.handle})`);
+    return product;
   }
 
   // upsert: medusaProductId가 있으면 update, 없으면 create
@@ -1865,10 +1885,10 @@ export class MedusaClient {
         return { product, action: 'updated' };
       } catch (err) {
         // 이전에 존재하던 product id가 삭제되었을 경우 create로 재시도
-        const fetchError = err as FetchError;
+        const fetchError = err as FetchError & { code?: string };
         const status = fetchError.status;
         const is404 = status === 404 || /status code 404/i.test(fetchError.message || '');
-        if (is404) {
+        if (is404 && fetchError.code !== MEDUSA_ROUTE_MISSING) {
           this.logger.warn(`Medusa product ${medusaProductId} not found. Recreating with handle ${payload.handle}`);
         } else {
           throw err;
@@ -2317,56 +2337,29 @@ export class MedusaClient {
     (this.priceListIdByName ??= new Map()).set(name, id);
   }
 
-  async addPricesToPriceList(
-    priceListId: string,
-    prices: Array<{
-      amount: number;
-      currency_code: string;
-      variant_id: string;
-      min_quantity?: number;
-      max_quantity?: number;
-    }>,
-  ): Promise<void> {
-    try {
-      this.logger.debug(`Adding prices to list ${priceListId}`);
-      // Medusa v2 Admin API: Custom batch route - use client.fetch
-      await this.sdk.client.fetch(`/admin/price-lists/${priceListId}/prices/batch`, {
-        method: 'post',
-        body: { create: prices },
-      });
-      this.logger.log(`Added ${prices.length} prices to list ${priceListId}`);
-    } catch (error) {
-      const fetchError = error as FetchError;
-      this.logger.error(`Failed to add prices to list ${priceListId}: ${fetchError.message}`);
-      throw new Error(`Medusa addPricesToPriceList failed: ${fetchError.message}`, { cause: fetchError });
-    }
-  }
-
   /**
-   * Remove ALL of a product's prices from a price list.
-   *
-   * `addPricesToPriceList` is append-only (`{create}`), so re-syncing a product accumulates
-   * duplicate price rows for the same variant. Medusa applies the lowest matching price, so a
-   * stale-lower duplicate silently wins over the intended new value. Calling this before adding
-   * makes a re-sync a replace: the products remove route resolves the product's variants →
-   * price_sets → price_list price ids server-side and batch-deletes them (no client-side scan of
-   * the whole list, which the price-list prices endpoint offers no variant filter for).
+   * 상품 하나의 멤버십가를 Medusa 가 한 워크플로로 교체한다(이미 있는 가격은 금액만 고친다). 빈 배열이면 모두 뺀다.
+   * 라우트가 없는 Medusa 의 404 는 `MEDUSA_ROUTE_MISSING` 을 달아 던져, 배포가 끝날 때까지 다시 시도하게 한다.
    */
-  async removeProductFromPriceList(priceListId: string, productId: string): Promise<void> {
-    try {
-      this.logger.debug(`Removing product ${productId} prices from list ${priceListId}`);
-      // Medusa v2 Admin API: POST /admin/price-lists/:id/products {remove} deletes the product's
-      // price-list prices in one server-side batch.
-      await this.sdk.client.fetch(`/admin/price-lists/${priceListId}/products`, {
-        method: 'post',
-        body: { remove: [productId] },
-      });
-      this.logger.log(`Removed product ${productId} prices from list ${priceListId}`);
-    } catch (error) {
-      const fetchError = error as FetchError;
-      this.logger.error(`Failed to remove product ${productId} from list ${priceListId}: ${fetchError.message}`);
-      throw new Error(`Medusa removeProductFromPriceList failed: ${fetchError.message}`, { cause: fetchError });
-    }
+  async syncProductMembershipPrices(
+    productId: string,
+    priceListId: string,
+    prices: MembershipVariantPrice[],
+  ): Promise<void> {
+    const { status, body } = await this.postAdmin(
+      `/admin/membership-prices/products/${encodeURIComponent(productId)}`,
+      { price_list_id: priceListId, prices },
+    );
+    if (status >= 200 && status < 300) return;
+
+    const message = typeof body.message === 'string' ? body.message : `status ${status}`;
+    this.logger.error(`Failed to sync membership prices of product ${productId} (status=${status}): ${message}`);
+    const routeMissing = status === 404 && body.type !== 'not_found';
+    const code = routeMissing ? MEDUSA_ROUTE_MISSING : status === 409 ? MEDUSA_LOCK_BUSY : undefined;
+    throw Object.assign(new Error(`Medusa syncProductMembershipPrices failed: ${message}`), {
+      status,
+      ...(code ? { code } : {}),
+    });
   }
 
   /**
@@ -2912,6 +2905,8 @@ function toLineItemReservationResult(row: Record<string, unknown>): LineItemRese
 }
 
 export type QuantityDiscountTierPrice = { variant_id: string; min_quantity: number; amount: number };
+export type MembershipVariantPrice = { variant_id: string; amount: number };
+
 export type QuantityDiscountSyncBody = {
   period: { starts_at: string | null; ends_at: string | null } | null;
   general: QuantityDiscountTierPrice[];

@@ -5,10 +5,16 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SessionProvider } from '../../app/session-context';
 import { ApiClientProvider } from '../../core/data/ApiClientProvider';
-import { createMemoryPrefs, type DevicePrefs } from '../../core/data/devicePrefs';
+import {
+  createMemoryPrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
 import { ConflictError, type ApiClient } from '../../core/data/httpClient';
 import type { Session } from '../../core/auth/session';
-import { LABEL_PRINTER_KEY, PrinterError } from '../../core/hardware/print/labelPrinter';
+import {
+  LABEL_PRINTER_KEY,
+  PrinterError,
+} from '../../core/hardware/print/labelPrinter';
 import { BatchLabelPrintButton } from './BatchLabelPrintButton';
 
 const session = {
@@ -50,9 +56,19 @@ function mount(opts: {
         if (statesCalls === 1 && opts.holdFirstStates) {
           const early = opts.states?.() ?? [];
           await opts.holdFirstStates;
-          return early.map((s) => ({ workItemId: `w-${s.shipmentId}`, changes: [], issue: null, ...s }));
+          return early.map((s) => ({
+            workItemId: `w-${s.shipmentId}`,
+            changes: [],
+            issue: null,
+            ...s,
+          }));
         }
-        return (opts.states?.() ?? []).map((s) => ({ workItemId: `w-${s.shipmentId}`, changes: [], issue: null, ...s }));
+        return (opts.states?.() ?? []).map((s) => ({
+          workItemId: `w-${s.shipmentId}`,
+          changes: [],
+          issue: null,
+          ...s,
+        }));
       }
       if (/\/label-prints$/.test(o.path)) {
         confirms.push({ path: o.path, body: o.body });
@@ -68,12 +84,21 @@ function mount(opts: {
       if (m) {
         return opts.label
           ? opts.label(m[1])
-          : { waybillId: `w-${m[1]}`, trackingNo: `T-${m[1]}`, format: 'zpl', data: `^XA${m[1]}^XZ`, pages: 1, fingerprint: `fp-${m[1]}`, revision: 1 };
+          : {
+              waybillId: `w-${m[1]}`,
+              trackingNo: `T-${m[1]}`,
+              format: 'zpl',
+              data: `^XA${m[1]}^XZ`,
+              pages: 1,
+              fingerprint: `fp-${m[1]}`,
+              revision: 1,
+            };
       }
       throw new Error(`GET ${o.path} → 404`);
     }) as unknown as ApiClient['request'],
   };
-  const prefs = opts.prefs ?? createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'spooler://XP' });
+  const prefs =
+    opts.prefs ?? createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'spooler://XP' });
   const print = vi.fn(opts.print ?? (async () => {}));
   const wrapper = ({ children }: { children: ReactNode }) => (
     <SessionProvider session={session}>
@@ -108,11 +133,19 @@ describe('BatchLabelPrintButton', () => {
   it('출고·제외 상자를 빼고 확인 후 순서대로 찍고 기록한다', async () => {
     const { print, prefs } = mount({ workItems: items });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    const dialog = await screen.findByRole('dialog', { name: '송장 2건을 인쇄할까요?' });
+    const dialog = await screen.findByRole('dialog', {
+      name: '송장 2건을 인쇄할까요?',
+    });
     await userEvent.click(within(dialog).getByRole('button', { name: '인쇄' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('보냄 2 · 실패 0 · 미인쇄 0');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '보냄 2 · 실패 0 · 미인쇄 0'
+    );
     // 스풀러가 받았다는 뜻일 뿐 종이가 나왔다는 뜻이 아니다.
-    expect(screen.getByText('«보냄»은 인쇄 대기열이 받았다는 뜻이에요. 종이 2장이 나왔는지 프린터에서 확인해 주세요.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '«보냄»은 인쇄 대기열이 받았다는 뜻이에요. 종이 2장이 나왔는지 프린터에서 확인해 주세요.'
+      )
+    ).toBeInTheDocument();
     // 거절 건이 없으면 사유 목록도 없다.
     expect(screen.queryByRole('list')).toBeNull();
     expect(print.mock.calls).toEqual([
@@ -145,34 +178,65 @@ describe('BatchLabelPrintButton', () => {
   it('거절 건은 사유별로 묶어 보이고, 「바뀐·미출력 송장만 다시」는 그 건만 다시 부른다', async () => {
     let failB = true;
     const { paths } = mount({
-      states: () => (failB ? [{ shipmentId: 'a', state: 'current' }, { shipmentId: 'b', state: 'never_printed' }] : []),
+      states: () =>
+        failB
+          ? [
+              { shipmentId: 'a', state: 'current' },
+              { shipmentId: 'b', state: 'never_printed' },
+            ]
+          : [],
       workItems: [
         { id: '1', shipmentId: 'a', status: 'queued' },
         { id: '2', shipmentId: 'b', status: 'queued' },
       ],
       label: async (id) => {
         if (id === 'b' && failB)
-          throw new ConflictError('WAYBILL_STALE: waybill w-b changed', 'CONFLICT');
-        return { waybillId: `w-${id}`, trackingNo: `T-${id}`, format: 'zpl', data: `^XA${id}^XZ`, pages: 1, fingerprint: `fp-${id}`, revision: 1 };
+          throw new ConflictError(
+            'WAYBILL_STALE: waybill w-b changed',
+            'CONFLICT'
+          );
+        return {
+          waybillId: `w-${id}`,
+          trackingNo: `T-${id}`,
+          format: 'zpl',
+          data: `^XA${id}^XZ`,
+          pages: 1,
+          fingerprint: `fp-${id}`,
+          revision: 1,
+        };
       },
     });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('보냄 1 · 실패 1 · 미인쇄 0');
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: '인쇄',
+      })
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '보냄 1 · 실패 1 · 미인쇄 0'
+    );
     expect(screen.getByText(/재발급을 요청해 주세요/)).toHaveTextContent('1건');
 
     expect(await screen.findByText('재출력 필요 1')).toBeInTheDocument();
     paths.length = 0;
-    await userEvent.click(screen.getByRole('button', { name: '바뀐·미출력 송장만 다시' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: '바뀐·미출력 송장만 다시' })
+    );
     // 방금 한 장을 찍어 이 기기 기록이 생겼지만, 다시 보내는 건 안 나온 건뿐이라 중복 경고는 거짓말이다.
-    const retryDialog = await screen.findByRole('dialog', { name: '송장 1건을 인쇄할까요?' });
+    const retryDialog = await screen.findByRole('dialog', {
+      name: '송장 1건을 인쇄할까요?',
+    });
     failB = false;
     expect(retryDialog).toHaveTextContent(
       '바뀌었거나 인쇄되지 않은 1건만 다시 보내요. 인쇄가 끝날 때까지 이 화면을 떠나지 마세요.'
     );
     expect(retryDialog).not.toHaveTextContent('이미 인쇄했어요');
-    await userEvent.click(within(retryDialog).getByRole('button', { name: '인쇄' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('보냄 1 · 실패 0 · 미인쇄 0');
+    await userEvent.click(
+      within(retryDialog).getByRole('button', { name: '인쇄' })
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '보냄 1 · 실패 0 · 미인쇄 0'
+    );
     expect(paths).toEqual(['/shipments/b/waybill/label']);
   });
 
@@ -187,8 +251,14 @@ describe('BatchLabelPrintButton', () => {
       },
     });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('보냄 0 · 실패 0 · 미인쇄 2');
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: '인쇄',
+      })
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '보냄 0 · 실패 0 · 미인쇄 2'
+    );
     expect(screen.queryByText(/종이 \d+장이 나왔는지/)).toBeNull();
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('프린터로 보내지 못했어요');
@@ -199,8 +269,14 @@ describe('BatchLabelPrintButton', () => {
   it('보낸 결과는 «프린터로 보냄»으로 적고 종이가 나왔다고 말하지 않는다', async () => {
     mount({ workItems: [{ id: '1', shipmentId: 'a', status: 'queued' }] });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('프린터로 보냄 1 · 실패 0 · 미인쇄 0');
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: '인쇄',
+      })
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '프린터로 보냄 1 · 실패 0 · 미인쇄 0'
+    );
     expect(screen.queryByText(/인쇄 완료|출력 완료/)).toBeNull();
   });
 
@@ -218,35 +294,60 @@ describe('BatchLabelPrintButton', () => {
       }),
     });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    const dialog = await screen.findByRole('dialog', { name: '송장 2건을 인쇄할까요?' });
+    const dialog = await screen.findByRole('dialog', {
+      name: '송장 2건을 인쇄할까요?',
+    });
     await userEvent.click(within(dialog).getByRole('button', { name: '인쇄' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('보냄 2 · 실패 0 · 미인쇄 0');
-    expect(screen.getByText('«보냄»은 인쇄 대기열이 받았다는 뜻이에요. 종이 4장이 나왔는지 프린터에서 확인해 주세요.')).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '보냄 2 · 실패 0 · 미인쇄 0'
+    );
+    expect(
+      screen.getByText(
+        '«보냄»은 인쇄 대기열이 받았다는 뜻이에요. 종이 4장이 나왔는지 프린터에서 확인해 주세요.'
+      )
+    ).toBeInTheDocument();
   });
 
   it('드라이버가 거절하면 전원·연결이 아니라 거절 사유만 알린다', async () => {
     mount({
       workItems: [{ id: '1', shipmentId: 'a', status: 'queued' }],
       print: async () => {
-        throw new PrinterError('printer paper too small: 800x400, label 800x984');
+        throw new PrinterError(
+          'printer paper too small: 800x400, label 800x984'
+        );
       },
     });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: '인쇄',
+      })
+    );
     const alert = await screen.findByText(/드라이버의 용지가 송장보다 작아요/);
-    expect(alert.closest('[role="alert"]')).not.toHaveTextContent('프린터로 보내지 못했어요');
+    expect(alert.closest('[role="alert"]')).not.toHaveTextContent(
+      '프린터로 보내지 못했어요'
+    );
   });
 
   it('한 장도 못 찍었으면 이 기기 인쇄 기록을 남기지 않는다', async () => {
     const { prefs } = mount({
       workItems: [{ id: '1', shipmentId: 'a', status: 'queued' }],
       label: async () => {
-        throw new ConflictError('WAYBILL_NOT_DISPATCHABLE: shipment a', 'CONFLICT');
+        throw new ConflictError(
+          'WAYBILL_NOT_DISPATCHABLE: shipment a',
+          'CONFLICT'
+        );
       },
     });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('보냄 0 · 실패 1');
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: '인쇄',
+      })
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '보냄 0 · 실패 1'
+    );
     expect(prefs.get(BATCH_KEY)).toBeNull();
   });
 
@@ -269,16 +370,40 @@ describe('BatchLabelPrintButton', () => {
       label: (id) =>
         id === 'a'
           ? new Promise((resolve) => (release = resolve))
-          : Promise.resolve({ waybillId: `w-${id}`, trackingNo: `T-${id}`, format: 'zpl', data: `^XA${id}^XZ`, pages: 1, fingerprint: `fp-${id}`, revision: 1 }),
+          : Promise.resolve({
+              waybillId: `w-${id}`,
+              trackingNo: `T-${id}`,
+              format: 'zpl',
+              data: `^XA${id}^XZ`,
+              pages: 1,
+              fingerprint: `fp-${id}`,
+              revision: 1,
+            }),
     });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: '인쇄',
+      })
+    );
     await userEvent.click(await screen.findByRole('button', { name: '중지' }));
-    release({ waybillId: 'w-a', trackingNo: 'T-a', format: 'zpl', data: '^XAa^XZ', pages: 1, fingerprint: 'fp-a', revision: 1 });
-    expect(await screen.findByRole('status')).toHaveTextContent('보냄 1 · 실패 0 · 미인쇄 1');
+    release({
+      waybillId: 'w-a',
+      trackingNo: 'T-a',
+      format: 'zpl',
+      data: '^XAa^XZ',
+      pages: 1,
+      fingerprint: 'fp-a',
+      revision: 1,
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '보냄 1 · 실패 0 · 미인쇄 1'
+    );
     expect(print.mock.calls).toEqual([['spooler://XP', '^XAa^XZ']]);
     expect(screen.queryByRole('button', { name: '중지' })).toBeNull();
-    expect(screen.getByRole('button', { name: '바뀐·미출력 송장만 다시' })).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: '바뀐·미출력 송장만 다시' })
+    ).toBeEnabled();
   });
 
   // 인쇄 중 예외가 새면 phase 가 running 에 남아 화면 이동이 영영 막힌다.
@@ -294,8 +419,14 @@ describe('BatchLabelPrintButton', () => {
     const running: boolean[] = [];
     mount({ workItems: items, prefs, onRunningChange: (r) => running.push(r) });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('알 수 없는 오류가 발생했어요.');
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: '인쇄',
+      })
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '알 수 없는 오류가 발생했어요.'
+    );
     expect(screen.getByRole('button', { name: '송장 인쇄' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: '중지' })).toBeNull();
     expect(running).toEqual([true, false]);
@@ -304,7 +435,9 @@ describe('BatchLabelPrintButton', () => {
   it('인쇄할 상자가 없으면 확인창 없이 알린다', async () => {
     mount({ workItems: [{ id: '1', shipmentId: 'a', status: 'completed' }] });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('인쇄할 상자가 없어요');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '인쇄할 상자가 없어요'
+    );
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -312,19 +445,27 @@ describe('BatchLabelPrintButton', () => {
     let current: Item[] = [{ id: '1', shipmentId: 'a', status: 'queued' }];
     mount({ workItems: async () => current });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: '인쇄',
+      })
+    );
     await screen.findByRole('status');
 
     current = [{ id: '1', shipmentId: 'a', status: 'completed' }];
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('인쇄할 상자가 없어요');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '인쇄할 상자가 없어요'
+    );
     expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('프린터 미설정이면 조회도 하지 않고 안내한다', async () => {
     const { paths } = mount({ workItems: items, prefs: createMemoryPrefs() });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('설정에서 지정해 주세요');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '설정에서 지정해 주세요'
+    );
     expect(paths).toEqual([]);
   });
 
@@ -335,7 +476,9 @@ describe('BatchLabelPrintButton', () => {
       },
     });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('서버에 문제가 있어요');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '서버에 문제가 있어요'
+    );
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(prefs.get(BATCH_KEY)).toBeNull();
   });
@@ -356,11 +499,21 @@ describe('BatchLabelPrintButton', () => {
   it('인쇄한 건마다 지문으로 출력 확인을 보낸다', async () => {
     const { confirms } = mount({ workItems: items });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: '인쇄',
+      })
+    );
     await screen.findByRole('status');
     expect(confirms).toEqual([
-      { path: '/shipments/a/waybill/label-prints', body: { fingerprint: 'fp-a' } },
-      { path: '/shipments/c/waybill/label-prints', body: { fingerprint: 'fp-c' } },
+      {
+        path: '/shipments/a/waybill/label-prints',
+        body: { fingerprint: 'fp-a' },
+      },
+      {
+        path: '/shipments/c/waybill/label-prints',
+        body: { fingerprint: 'fp-c' },
+      },
     ]);
   });
 
@@ -374,16 +527,26 @@ describe('BatchLabelPrintButton', () => {
     });
     expect(await screen.findByText('재출력 필요 1')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: '인쇄',
+      })
+    );
     await screen.findByRole('status');
     paths.length = 0;
     confirms.length = 0;
-    await userEvent.click(screen.getByRole('button', { name: '바뀐·미출력 송장만 다시' }));
-    const dialog = await screen.findByRole('dialog', { name: '송장 1건을 인쇄할까요?' });
+    await userEvent.click(
+      screen.getByRole('button', { name: '바뀐·미출력 송장만 다시' })
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: '송장 1건을 인쇄할까요?',
+    });
     await userEvent.click(within(dialog).getByRole('button', { name: '인쇄' }));
     await screen.findByText('보냄 1 · 실패 0 · 미인쇄 0', { exact: false });
     expect(paths).toEqual(['/shipments/c/waybill/label']);
-    expect(confirms.map((c) => c.path)).toEqual(['/shipments/c/waybill/label-prints']);
+    expect(confirms.map((c) => c.path)).toEqual([
+      '/shipments/c/waybill/label-prints',
+    ]);
   });
 
   it('서버 판정에 재출력 대상이 있으면 이 기기에서 인쇄한 적이 없어도 「바뀐·미출력 송장만 다시」가 보인다', async () => {
@@ -395,19 +558,30 @@ describe('BatchLabelPrintButton', () => {
       ],
     });
     expect(await screen.findByText('재출력 필요 2')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: '바뀐·미출력 송장만 다시' }));
-    const dialog = await screen.findByRole('dialog', { name: '송장 2건을 인쇄할까요?' });
-    expect(dialog).toHaveTextContent('바뀌었거나 인쇄되지 않은 2건만 다시 보내요.');
+    await userEvent.click(
+      screen.getByRole('button', { name: '바뀐·미출력 송장만 다시' })
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: '송장 2건을 인쇄할까요?',
+    });
+    expect(dialog).toHaveTextContent(
+      '바뀌었거나 인쇄되지 않은 2건만 다시 보내요.'
+    );
     // 대상은 누를 때 서버에서 새로 받는다 — work-items 는 부르지 않는다.
     expect(paths).not.toContain('/outbound-batches/b-1/work-items');
   });
 
   it('재출력 대상이 0 이면 「바뀐·미출력 송장만 다시」가 없다', async () => {
-    mount({ workItems: items, states: () => [{ shipmentId: 'a', state: 'current' }] });
+    mount({
+      workItems: items,
+      states: () => [{ shipmentId: 'a', state: 'current' }],
+    });
     await screen.findByRole('button', { name: '송장 인쇄' });
     // 판정 조회가 끝날 때까지 기다린다 — 끝나기 전엔 원래 없다.
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.queryByRole('button', { name: '바뀐·미출력 송장만 다시' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: '바뀐·미출력 송장만 다시' })
+    ).toBeNull();
     expect(screen.queryByText(/재출력 필요/)).toBeNull();
   });
 
@@ -419,9 +593,13 @@ describe('BatchLabelPrintButton', () => {
         { shipmentId: 'c', state: 'never_printed' },
       ],
     });
-    const printButton = await screen.findByRole('button', { name: '송장 인쇄' });
+    const printButton = await screen.findByRole('button', {
+      name: '송장 인쇄',
+    });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.queryByRole('button', { name: '바뀐·미출력 송장만 다시' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: '바뀐·미출력 송장만 다시' })
+    ).toBeNull();
     expect(screen.queryByText(/재출력 필요/)).toBeNull();
     expect(printButton.className).not.toContain('bg-white');
   });
@@ -434,16 +612,29 @@ describe('BatchLabelPrintButton', () => {
         { shipmentId: 'c', state: 'never_printed' },
       ],
     });
-    const retry = await screen.findByRole('button', { name: '바뀐·미출력 송장만 다시' });
+    const retry = await screen.findByRole('button', {
+      name: '바뀐·미출력 송장만 다시',
+    });
     expect(retry.className).not.toContain('bg-white');
-    expect(screen.getByRole('button', { name: '송장 인쇄' }).className).toContain('bg-white');
+    expect(
+      screen.getByRole('button', { name: '송장 인쇄' }).className
+    ).toContain('bg-white');
   });
 
   it('인쇄가 나가면 다음 할 일을 이어 말한다', async () => {
-    mount({ workItems: items, afterPrinted: 'F1 «출고 검수»에서 송장을 찍으세요.' });
+    mount({
+      workItems: items,
+      afterPrinted: 'F1 «출고 검수»에서 송장을 찍으세요.',
+    });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
-    expect(await screen.findByText('F1 «출고 검수»에서 송장을 찍으세요.')).toBeInTheDocument();
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: '인쇄',
+      })
+    );
+    expect(
+      await screen.findByText('F1 «출고 검수»에서 송장을 찍으세요.')
+    ).toBeInTheDocument();
   });
 
   it('한 장도 안 나갔으면 다음 할 일을 말하지 않는다', async () => {
@@ -455,9 +646,15 @@ describe('BatchLabelPrintButton', () => {
       },
     });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: '인쇄',
+      })
+    );
     await screen.findByRole('status');
-    expect(screen.queryByText('F1 «출고 검수»에서 송장을 찍으세요.')).toBeNull();
+    expect(
+      screen.queryByText('F1 «출고 검수»에서 송장을 찍으세요.')
+    ).toBeNull();
   });
 
   it('아무것도 나가지 않은 배치에 판정 밖 상자(외부 송장 등)가 섞여 있어도 «다시» 를 따로 두지 않는다', async () => {
@@ -470,7 +667,9 @@ describe('BatchLabelPrintButton', () => {
     });
     await screen.findByRole('button', { name: '송장 인쇄' });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.queryByRole('button', { name: '바뀐·미출력 송장만 다시' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: '바뀐·미출력 송장만 다시' })
+    ).toBeNull();
   });
 
   it('화면을 연 뒤 다른 기기가 일부를 뽑았으면 «송장 인쇄» 확인창이 알리고 «다시» 가 나타난다', async () => {
@@ -478,27 +677,50 @@ describe('BatchLabelPrintButton', () => {
     mount({
       workItems: items,
       states: () => [
-        { shipmentId: 'a', state: printedElsewhere ? 'current' : 'never_printed' },
+        {
+          shipmentId: 'a',
+          state: printedElsewhere ? 'current' : 'never_printed',
+        },
         { shipmentId: 'c', state: 'never_printed' },
       ],
     });
-    const printButton = await screen.findByRole('button', { name: '송장 인쇄' });
+    const printButton = await screen.findByRole('button', {
+      name: '송장 인쇄',
+    });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.queryByRole('button', { name: '바뀐·미출력 송장만 다시' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: '바뀐·미출력 송장만 다시' })
+    ).toBeNull();
     printedElsewhere = true;
     await userEvent.click(printButton);
-    const dialog = await screen.findByRole('dialog', { name: '송장 2건을 인쇄할까요?' });
+    const dialog = await screen.findByRole('dialog', {
+      name: '송장 2건을 인쇄할까요?',
+    });
     expect(dialog).toHaveTextContent('이미 인쇄한 송장이 1건 있어요');
     await userEvent.click(within(dialog).getByRole('button', { name: '취소' }));
-    expect(await screen.findByRole('button', { name: '바뀐·미출력 송장만 다시' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: '바뀐·미출력 송장만 다시' })
+    ).toBeInTheDocument();
   });
 
   it('송장은 나갔는데 출력 확인 기록만 실패해도 다음 할 일을 말한다', async () => {
-    mount({ workItems: items, afterPrinted: 'F1 «출고 검수»에서 송장을 찍으세요.', confirmFails: true });
+    mount({
+      workItems: items,
+      afterPrinted: 'F1 «출고 검수»에서 송장을 찍으세요.',
+      confirmFails: true,
+    });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('보냄 0 · 실패 2');
-    expect(screen.getByText('F1 «출고 검수»에서 송장을 찍으세요.')).toBeInTheDocument();
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: '인쇄',
+      })
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '보냄 0 · 실패 2'
+    );
+    expect(
+      screen.getByText('F1 «출고 검수»에서 송장을 찍으세요.')
+    ).toBeInTheDocument();
   });
 
   it('화면을 열며 시작한 판정 조회가 아직 돌고 있어도 «송장 인쇄» 는 새 판정으로 확인창을 띄운다', async () => {
@@ -508,23 +730,33 @@ describe('BatchLabelPrintButton', () => {
       workItems: items,
       holdFirstStates: new Promise<void>((resolve) => (releaseFirst = resolve)),
       states: () => [
-        { shipmentId: 'a', state: printedElsewhere ? 'current' : 'never_printed' },
+        {
+          shipmentId: 'a',
+          state: printedElsewhere ? 'current' : 'never_printed',
+        },
         { shipmentId: 'c', state: 'never_printed' },
       ],
     });
     printedElsewhere = true;
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    const dialog = await screen.findByRole('dialog', { name: '송장 2건을 인쇄할까요?' });
+    const dialog = await screen.findByRole('dialog', {
+      name: '송장 2건을 인쇄할까요?',
+    });
     expect(dialog).toHaveTextContent('이미 인쇄한 송장이 1건 있어요');
     // 늦게 끝난 첫 조회(«아무것도 안 나감»)가 새 판정을 덮지 않는다
     releaseFirst();
     await userEvent.click(within(dialog).getByRole('button', { name: '취소' }));
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.getByRole('button', { name: '바뀐·미출력 송장만 다시' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: '바뀐·미출력 송장만 다시' })
+    ).toBeInTheDocument();
   });
 
   it('이 기기에서 인쇄한 적이 있어도 서버가 아는 이미 나간 송장 수와 안 나온 것만 뽑는 길을 먼저 알린다', async () => {
-    const prefs = createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'spooler://XP', [BATCH_KEY]: '2026-09-27T00:12:00.000Z' });
+    const prefs = createMemoryPrefs({
+      [LABEL_PRINTER_KEY]: 'spooler://XP',
+      [BATCH_KEY]: '2026-09-27T00:12:00.000Z',
+    });
     mount({
       workItems: items,
       prefs,
@@ -542,11 +774,17 @@ describe('BatchLabelPrintButton', () => {
   it('판정을 받지 못하면 인쇄는 막지 않고 확인하지 못했다고 알린다', async () => {
     let fail = false;
     mount({ workItems: items, statesFail: () => fail, states: () => [] });
-    const printButton = await screen.findByRole('button', { name: '송장 인쇄' });
+    const printButton = await screen.findByRole('button', {
+      name: '송장 인쇄',
+    });
     fail = true;
     await userEvent.click(printButton);
-    const dialog = await screen.findByRole('dialog', { name: '송장 2건을 인쇄할까요?' });
-    expect(dialog).toHaveTextContent('이미 인쇄한 송장이 있는지 확인하지 못했어요');
+    const dialog = await screen.findByRole('dialog', {
+      name: '송장 2건을 인쇄할까요?',
+    });
+    expect(dialog).toHaveTextContent(
+      '이미 인쇄한 송장이 있는지 확인하지 못했어요'
+    );
     expect(within(dialog).getByRole('button', { name: '인쇄' })).toBeEnabled();
   });
 
@@ -574,17 +812,25 @@ describe('BatchLabelPrintButton', () => {
         { shipmentId: 'c', state: 'never_printed' },
       ],
     });
-    expect(await screen.findByRole('button', { name: '바뀐·미출력 송장만 다시' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: '바뀐·미출력 송장만 다시' })
+    ).toBeInTheDocument();
     fail = true;
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('확인하지 못했어요');
     await userEvent.click(within(dialog).getByRole('button', { name: '취소' }));
     // 지난 판정은 남아 «다시» 를 그대로 쓸 수 있다
-    expect(screen.getByRole('button', { name: '바뀐·미출력 송장만 다시' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: '바뀐·미출력 송장만 다시' })
+    ).toBeInTheDocument();
     fail = false;
-    await userEvent.click(screen.getByRole('button', { name: '바뀐·미출력 송장만 다시' }));
-    expect(await screen.findByRole('dialog', { name: '송장 1건을 인쇄할까요?' })).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('button', { name: '바뀐·미출력 송장만 다시' })
+    );
+    expect(
+      await screen.findByRole('dialog', { name: '송장 1건을 인쇄할까요?' })
+    ).toBeInTheDocument();
   });
 
   describe('처음 그릴 때 바로 인쇄(autoPrint)', () => {
@@ -594,22 +840,42 @@ describe('BatchLabelPrintButton', () => {
     ];
 
     it('아무것도 나가지 않았으면 확인창 없이 뽑는다', async () => {
-      const { print } = mount({ workItems: items, states: fresh, autoPrint: true });
+      const { print } = mount({
+        workItems: items,
+        states: fresh,
+        autoPrint: true,
+      });
       expect(await screen.findByText(/보냄 2/)).toBeInTheDocument();
       expect(print).toHaveBeenCalledTimes(2);
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
     it('판정을 받지 못하면 확인창으로 묻는다', async () => {
-      const { print } = mount({ workItems: items, statesFail: () => true, autoPrint: true });
-      expect(await screen.findByRole('dialog', { name: '송장 2건을 인쇄할까요?' })).toHaveTextContent('확인하지 못했어요');
+      const { print } = mount({
+        workItems: items,
+        statesFail: () => true,
+        autoPrint: true,
+      });
+      expect(
+        await screen.findByRole('dialog', { name: '송장 2건을 인쇄할까요?' })
+      ).toHaveTextContent('확인하지 못했어요');
       expect(print).not.toHaveBeenCalled();
     });
 
     it('이 기기에서 이미 뽑은 배치면 확인창으로 묻는다', async () => {
-      const prefs = createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'spooler://XP', [BATCH_KEY]: NOW.toISOString() });
-      const { print } = mount({ workItems: items, states: fresh, prefs, autoPrint: true });
-      expect(await screen.findByRole('dialog', { name: '송장 2건을 인쇄할까요?' })).toHaveTextContent('이 기기에서');
+      const prefs = createMemoryPrefs({
+        [LABEL_PRINTER_KEY]: 'spooler://XP',
+        [BATCH_KEY]: NOW.toISOString(),
+      });
+      const { print } = mount({
+        workItems: items,
+        states: fresh,
+        prefs,
+        autoPrint: true,
+      });
+      expect(
+        await screen.findByRole('dialog', { name: '송장 2건을 인쇄할까요?' })
+      ).toHaveTextContent('이 기기에서');
       expect(print).not.toHaveBeenCalled();
     });
 
@@ -634,7 +900,12 @@ describe('BatchLabelPrintButton', () => {
     });
 
     it('프린터가 없으면 뽑지 않고 안내한다', async () => {
-      const { print } = mount({ workItems: items, states: fresh, prefs: createMemoryPrefs(), autoPrint: true });
+      const { print } = mount({
+        workItems: items,
+        states: fresh,
+        prefs: createMemoryPrefs(),
+        autoPrint: true,
+      });
       expect(await screen.findByRole('alert')).toBeInTheDocument();
       expect(print).not.toHaveBeenCalled();
     });

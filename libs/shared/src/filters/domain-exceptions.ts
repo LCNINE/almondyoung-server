@@ -12,6 +12,18 @@ export interface ManualOrderConflictDetails {
   };
 }
 
+/** 같은 재고 변경이 방금 있었다는 거절에 싣는 기록. */
+export interface RecentSameStockChange {
+  eventId: string;
+  skuId: string;
+  quantity: number;
+  occurredAt: string;
+}
+
+export interface RecentSameStockChangeDetails {
+  recentSameStockChanges: RecentSameStockChange[];
+}
+
 export class NotFoundError extends ApplicationException {
   constructor(message: string) {
     super(message);
@@ -41,7 +53,7 @@ export class BadRequestError extends ApplicationException {
 }
 
 export class ConflictError extends ApplicationException {
-  constructor(message: string, details?: ManualOrderConflictDetails) {
+  constructor(message: string, details?: ManualOrderConflictDetails | RecentSameStockChangeDetails) {
     super(message, details);
   }
 
@@ -51,6 +63,21 @@ export class ConflictError extends ApplicationException {
 
   getHttpStatus(): number {
     return HttpStatus.CONFLICT;
+  }
+}
+
+/** 횟수 제한에 걸린 요청 — 잠시 뒤 다시 하면 된다. */
+export class TooManyRequestsError extends ApplicationException {
+  constructor(message: string) {
+    super(message);
+  }
+
+  getErrorCode(): string {
+    return 'TOO_MANY_REQUESTS';
+  }
+
+  getHttpStatus(): number {
+    return HttpStatus.TOO_MANY_REQUESTS;
   }
 }
 

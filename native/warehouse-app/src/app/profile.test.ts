@@ -2,9 +2,12 @@ import { describe, it, expect } from 'vitest';
 import { parseProfileOverride, resolveProfile } from './profile';
 
 describe('resolveProfile', () => {
-  it.each(['windows', 'linux', 'macos'])('%s(데스크톱) → station', (platform) => {
-    expect(resolveProfile(platform)).toBe('station');
-  });
+  it.each(['windows', 'linux', 'macos'])(
+    '%s(데스크톱) → station',
+    (platform) => {
+      expect(resolveProfile(platform)).toBe('station');
+    }
+  );
   it.each(['android', 'ios'])('%s(모바일) → handheld', (platform) => {
     expect(resolveProfile(platform)).toBe('handheld');
   });

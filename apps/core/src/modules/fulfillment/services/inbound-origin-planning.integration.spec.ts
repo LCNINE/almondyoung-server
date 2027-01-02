@@ -7,6 +7,7 @@ import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.sch
 import { buildWiring, makeInboundReceiptKernel } from '../../inventory/inbound/services/__fixtures__/inbound-harness';
 import { StockProjectionReader } from '../../inventory/stock-projection/services/stock-projection.reader';
 import { StockProjectionService } from '../../inventory/stock-projection/services/stock-projection.service';
+import { createCheckpointsForTesting } from '@app/authorization/testing/checkpoints';
 import { StockProjectionController } from '../../inventory/stock-projection/controllers/stock-projection.controller';
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import { startBatchPicking } from '../picking/allocation/batch-start';
@@ -94,8 +95,16 @@ function start(f: Awaited<ReturnType<typeof fixture>>, tx: DbTx) {
 function contents(tx: DbTx, locationId: string) {
   const { eventStore } = buildWiring(tx as never);
   const reader = new StockProjectionReader(ambientDbService(tx), eventStore);
-  const service = new StockProjectionService(reader, {} as never, {} as never, {} as never, ambientDbService(tx));
-  return new StockProjectionController(service).getLocationContents(locationId);
+  const service = new StockProjectionService(
+    reader,
+    {} as never,
+    {} as never,
+    {} as never,
+    ambientDbService(tx),
+    {} as never,
+    {} as never,
+  );
+  return new StockProjectionController(service, createCheckpointsForTesting()).getLocationContents(locationId);
 }
 
 describeIfDb('Inbound origin planning and location contents (real PostgreSQL)', () => {
@@ -230,6 +239,9 @@ describeIfDb('Inbound origin planning and location contents (real PostgreSQL)', 
   it('aggregates many SKUs and multiple receipts without multiplying stock, and preserves other states', async () => {
     await inRollbackTx(db, async (tx) => {
       const f = await fixture(tx);
+      queries.length = 0;
+      await contents(tx, f.origin);
+      const queriesForOneSku = queries.length;
       const skus = await tx
         .insert(wmsTables.skus)
         .values(
@@ -270,7 +282,7 @@ describeIfDb('Inbound origin planning and location contents (real PostgreSQL)', 
       );
       queries.length = 0;
       const result = await contents(tx, f.origin);
-      expect(queries).toHaveLength(2); // Location identity + one bulk statement, independent of SKU/receipt count.
+      expect(queries).toHaveLength(queriesForOneSku); // SKU·입고가 늘어도 조회 횟수는 그대로다
       expect(result.items).toHaveLength(28);
       for (const sku of skus)
         expect(result.items.find((item) => item.skuId === sku.id)).toMatchObject({

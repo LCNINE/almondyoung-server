@@ -1,6 +1,7 @@
 {
   "utility": {
-    "support": "Support",
+    "support": "Notices",
+    "privacyIncidentReport": "Data Breach Report",
     "almondTemplate": "Shop Promo",
     "almondTemplateWord": "Shop Promo",
     "login": "Log in",

@@ -54,6 +54,43 @@ describe('ProductAddonReader.viewsForVersion', () => {
   });
 });
 
+describe('ProductAddonReader display fields', () => {
+  it('carries the primary image file id and the addon-only flag', async () => {
+    const { reader } = setup(
+      [{ ...baseRow, variantName: '금색', thumbnail: 'file-1', isAddonOnly: true }],
+      [],
+      [{ variantId: 'v1', sellableQuantity: 5 }],
+    );
+
+    const [view] = await reader.viewsForVersion('m1', 'ver1');
+
+    expect(view.thumbnail).toBe('file-1');
+    expect(view.isAddonOnly).toBe(true);
+  });
+
+  it('falls back to null thumbnail and not addon-only when the active row is missing', async () => {
+    const { reader } = setup([], [], []);
+
+    const [view] = await reader.viewsForVersion('m1', 'ver1');
+
+    expect(view.thumbnail).toBeNull();
+    expect(view.isAddonOnly).toBe(false);
+  });
+
+  it('keeps thumbnail null when the product has no primary image', async () => {
+    const { reader } = setup(
+      [{ ...baseRow, variantName: '금색', thumbnail: null, isAddonOnly: false }],
+      [],
+      [{ variantId: 'v1', sellableQuantity: 5 }],
+    );
+
+    const [view] = await reader.viewsForVersion('m1', 'ver1');
+
+    expect(view.thumbnail).toBeNull();
+    expect(view.isAddonOnly).toBe(false);
+  });
+});
+
 describe('ProductAddonReader option label scoping', () => {
   it('correlates option display rows through the variant own master and version', async () => {
     const addons = [

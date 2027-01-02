@@ -8,6 +8,8 @@ export type GlobalHeaderConfig = {
   showDesktopHeader?: boolean
   /** 모바일 글로벌 헤더 표시 여부 (기본: false) */
   showMobileHeader?: boolean
+  /** 시즌 테마 표시 여부 (기본: true). 결제 화면은 끈다 */
+  showSeasonTheme?: boolean
   user?: UserDetail | null
   /** 모바일 서브 헤더 표시 여부 (기본: false) */
   showMobileSubBackHeader?: boolean
@@ -25,6 +27,7 @@ interface WithHeaderLayoutProps {
 export function WithHeaderLayout({ children, config }: WithHeaderLayoutProps) {
   const {
     showDesktopHeader = true,
+    showSeasonTheme = true,
     showMobileSubBackHeader = false,
     mobileSubBackHeaderTitle = "",
     mobileSubBackHeaderFallbackHref,
@@ -35,7 +38,7 @@ export function WithHeaderLayout({ children, config }: WithHeaderLayoutProps) {
       {/* 데스크탑 글로벌 헤더 */}
       {showDesktopHeader && (
         <div className="hidden md:block">
-          <MainHeader />
+          <MainHeader showSeasonTheme={showSeasonTheme} />
         </div>
       )}
 

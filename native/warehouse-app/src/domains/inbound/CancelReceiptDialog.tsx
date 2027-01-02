@@ -1,82 +1,92 @@
-import { Link } from '@tanstack/react-router';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { errorMessage } from '../../core/data/errorMessage';
-import { Button } from '../../core/design/Button';
-import { WorkArea } from '../../core/operations/WorkBoundary';
+import { ApiError } from '../../core/data/httpClient';
 import { preventScanEnterActivation } from '../../core/hardware/scan/hidScanBoundary';
-import { useCancelInbound, useCancelPurchaseOrderReceipt } from './mutations';
+import { useScanBurst } from '../../core/hardware/scan/useScanBurst';
 import { workSummary } from '../../core/operations/pendingWork';
-import { receiptFeedback } from './receiptFeedback';
-import { seoulDate } from './receiptHistory';
+import { WorkArea } from '../../core/operations/WorkBoundary';
+import { useWorkPermissions } from '../../core/operations/useWorkCapabilities';
+import { FormRow, StockWindow, useFocusBack } from '../../stock/StockWindow';
+import '../../stock/stock.css';
 import {
+  cancelBlockMessage,
+  cancelLimit,
+  cancelLimitText,
+  canCancelQuantity,
+  receiptItemName,
+} from './cancelReceipt';
+import { useCancelInbound, useCancelPurchaseOrderReceipt } from './mutations';
+import { receiptFeedback } from './receiptFeedback';
+import {
+  isReceiptMoved,
   ReceiptStateError,
   type ReceiptCancelReservations,
   type ReceiptLineState,
 } from './receiptState';
-import { cancelBlockMessage } from './cancelReceipt';
 import type { ReceiptSource } from './types';
 import { useReceiptReconciliation } from './useReceiptReconciliation';
 
-/** 취소됐으면 토스트에 띄울 「이름 N개」, 못 했으면 화면에 남길 안내 */
-export type CancelReceiptOutcome = { ok: true; detail: string } | { ok: false; notice: string };
+/** 취소됐으면 토스트에 띄울 이름과 수량, 못 했으면 화면에 남길 안내 */
+export type CancelReceiptOutcome =
+  { ok: true; detail: string } | { ok: false; notice: string };
 
 export interface CancelReceiptTarget {
   lineId: string;
-  source: ReceiptSource;
+  /** 옛 서버의 입출고 목록은 보내지 않는다 */
+  source?: ReceiptSource;
   skuName: string;
-  originLocationCode: string | null;
-  /** ISO 문자열 */
-  receivedAt: string;
+  /** 상품명과 옵션명을 따로 아는 화면만 준다 */
+  groupName?: string | null;
 }
 
-function receivedLabel(iso: string): string {
-  return new Date(iso).toLocaleString('ko-KR', {
-    timeZone: 'Asia/Seoul',
-    month: 'long',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
+/** 작업자가 할 일까지 담긴 서버 문구 */
+const SHOWN_AS_SAID = [
+  '취소할 수 있는 수량은',
+  '이 입고는 다른 창고로 옮겨졌어요',
+  '입고 수량이나 창고가 바뀌었어요',
+];
+
+const readErrorText = (error: Error) =>
+  isReceiptMoved(error)
+    ? '이 입고는 다른 창고로 옮겨졌어요. 창을 닫고 목록을 새로 확인해 주세요.'
+    : receiptFeedback(error, 'inbound');
+
+function failureText(error: unknown): string {
+  if (error instanceof ReceiptStateError) {
+    return error.message;
+  }
+
+  if (error instanceof ApiError) {
+    const said = error.serverMessage ?? '';
+
+    if (SHOWN_AS_SAID.some((start) => said.startsWith(start))) {
+      return said;
+    }
+  }
+
+  return errorMessage(error, 'inbound-cancel');
 }
 
-function ReservationNote({
-  value,
-  onRecheck,
-}: {
-  value: ReceiptCancelReservations;
-  onRecheck: () => void;
-}) {
-  if (value.missingQty > 0)
-    return (
-      <div role="alert" className="space-y-1 text-[13px] text-[#aa4037]">
-        <p>
-          이미 출고 준비 중인 주문이 이 재고를 잡고 있어 지금은 취소할 수
-          없어요. 관리자에게 아래 주문의 송장을 무효화하고 출고 배치에서 빼
-          달라고 한 뒤 「다시 확인」을 눌러 주세요.
-        </p>
-        <ul className="list-disc pl-5">
-          {value.heldBy.map((row, index) => (
-            <li key={`${row.orderNo}:${index}`}>
-              {row.orderNo ? `주문 ${row.orderNo}` : '주문번호를 모르는 주문'} ·{' '}
-              {row.quantity}개
-            </li>
-          ))}
-          {value.heldBy.length === 0 && <li>{value.missingQty}개</li>}
-        </ul>
-        <Button onClick={onRecheck}>다시 확인</Button>
-      </div>
-    );
-  if (value.orderCount === 0) return null;
+function HeldNote({ missingQty, heldBy }: ReceiptCancelReservations) {
   return (
-    <p className="text-[13px] text-[#9a681c]">
-      이 재고를 잡아 둔 주문 {value.orderCount}건({value.quantity}개)은 다시
-      재고를 기다려요.
-    </p>
+    <>
+      <div className="wtext">
+        출고 준비 중인 주문이 이 재고를 잡고 있어 취소할 수 없어요. 관리자에게
+        아래 주문의 송장을 취소하고 출고 배치에서 빼 달라고 한 뒤 다시 확인을
+        눌러 주세요.
+      </div>
+      <div className="wnotes">
+        {heldBy.map(({ orderNo, quantity }, index) => (
+          <div key={`${orderNo}:${index}`}>
+            {`${orderNo ? `주문 ${orderNo}` : '주문번호를 모르는 주문'} · ${quantity}개`}
+          </div>
+        ))}
+        {heldBy.length === 0 && <div>{missingQty}개</div>}
+      </div>
+    </>
   );
 }
 
-/** 입고 줄 하나를 전량 취소한다 — 입고내역과 적치 대기가 같은 창을 쓴다. */
 function CancelReceiptContent({
   target,
   warehouseId,
@@ -86,209 +96,293 @@ function CancelReceiptContent({
   target: CancelReceiptTarget;
   warehouseId: string;
   onClose: () => void;
-  /** 취소됐거나 실패했다 — 화면은 목록을 다시 읽는다. */
+  /** 취소됐거나 실패했다. 화면은 목록을 다시 읽는다. */
   onFinished: (outcome: CancelReceiptOutcome) => void;
 }) {
+  const id = useId();
   const direct = useCancelInbound();
   const po = useCancelPurchaseOrderReceipt();
+  const permissions = useWorkPermissions();
+  const allowed = permissions.data?.inboundShipmentOperate === true;
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const [draft, setDraft] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // 누르는 순간 다시 읽는 동안에도 작업자가 보고 정한 내용을 그대로 둔다
-  const [shown, setShown] = useState<ReceiptLineState | null>(null);
+  // 다시 읽거나 보내는 동안에도 작업자가 보고 정한 내용을 그대로 둔다
+  const [state, setState] = useState<ReceiptLineState | null>(null);
   const receipt = useReceiptReconciliation({
     lineId: target.lineId,
     warehouseId,
     expectedSource: target.source,
   });
-  if (receipt.state && receipt.state !== shown) setShown(receipt.state);
-  const state = receipt.state ?? shown;
-  const reservations = state?.cancelReservations ?? null;
-  const boxReceipt = target.source === 'inbound_shipment';
-  const cancelable =
-    !boxReceipt &&
-    receipt.state?.canCancel === true &&
-    (receipt.state.cancelReservations?.missingQty ?? 0) === 0;
-  const blocked = state && !state.canCancel ? cancelBlockMessage(state) : null;
-  const fromEarlierDay = seoulDate(new Date(target.receivedAt)) !== seoulDate();
+  useFocusBack();
+
+  if (!busy && receipt.state && receipt.state !== state) {
+    setState(receipt.state);
+  }
+
+  const source = target.source ?? state?.source;
+  const limit = state && cancelLimit(state);
+  const reservations = state?.cancelReservations;
+  const held =
+    limit?.max === 0 && reservations && reservations.missingQty > 0
+      ? reservations
+      : null;
+  const text =
+    limit?.wholeOnly || draft === null ? String(limit?.max ?? '') : draft;
+  const beforeScan = useScanBurst(text);
+  const quantity = /^\d+$/.test(text.trim()) ? Number(text) : null;
+  const valid =
+    limit !== null && quantity !== null && canCancelQuantity(limit, quantity);
+  const readError = busy ? null : receipt.error;
+  const fullName = receiptItemName(target);
+
+  const waiting =
+    reservations && reservations.orderCount > 0 ? reservations : null;
+  // 서버는 가장 많이 취소할 때의 주문을 센다
+  const waitingAtMost =
+    quantity !== limit?.max || (waiting?.missingQty ?? 0) > 0;
+
+  let blocked: string | null = null;
+
+  if (permissions.isError && !permissions.data) {
+    blocked =
+      '입고 취소 권한을 확인하지 못했어요. 연결을 확인하고 다시 열어 주세요.';
+  } else if (permissions.data && !allowed) {
+    blocked = '입고를 취소할 권한이 없어요. 관리자에게 요청해 주세요.';
+  } else if (source === 'inbound_shipment') {
+    blocked = '상자로 받은 입고라 상자째 취소해야 해요.';
+  } else if (state && limit?.max === 0 && !held) {
+    blocked = cancelBlockMessage(state);
+  }
+
+  const canRecheck = !blocked && (readError !== null || held !== null);
+  const showForm = !blocked && !held && state !== null;
 
   async function confirm() {
-    if (busyRef.current || !receipt.state) return;
+    if (
+      busyRef.current ||
+      !allowed ||
+      !receipt.ready ||
+      !valid ||
+      quantity === null
+    ) {
+      return;
+    }
+
     busyRef.current = true;
+    const seen = reservations;
     setBusy(true);
     setNotice(null);
-    const seen = receipt.state;
+    setDraft(text);
+
     try {
       const latest = await receipt.refresh();
-      if (!latest.canCancel || latest.quantity !== seen.quantity)
-        throw new ReceiptStateError(
-          '입고 상태가 바뀌었어요. 최신 내역을 확인해 주세요.'
+
+      if (!canCancelQuantity(cancelLimit(latest), quantity)) {
+        setNotice(
+          '그사이 취소할 수 있는 수량이 바뀌었어요. 수량을 확인해 주세요.'
         );
-      const before = seen.cancelReservations;
-      const now = latest.cancelReservations;
-      if (
-        (now?.missingQty ?? 0) > 0 ||
-        (now?.orderCount ?? 0) !== (before?.orderCount ?? 0) ||
-        (now?.quantity ?? 0) !== (before?.quantity ?? 0)
-      ) {
-        // 이제 취소할 수 없는 이유는 위 안내가 말한다
-        if ((now?.missingQty ?? 0) === 0)
-          setNotice(
-            '이 재고를 잡은 주문이 바뀌었어요. 바뀐 내용을 확인하고 다시 눌러 주세요.'
-          );
+
         return;
       }
-      if (latest.source === 'purchase_order')
-        await po.mutateAsync({
+
+      const now = latest.cancelReservations;
+
+      if (
+        now?.orderCount !== seen?.orderCount ||
+        now?.quantity !== seen?.quantity ||
+        now?.missingQty !== seen?.missingQty
+      ) {
+        setNotice(
+          '이 재고를 잡은 주문이 바뀌었어요. 바뀐 내용을 확인하고 다시 눌러 주세요.'
+        );
+
+        return;
+      }
+
+      const request = {
+        quantity,
+        expectedWarehouseId: warehouseId,
+        idempotencyKey,
+        summary: workSummary([{ name: fullName, quantity }]),
+      };
+      let canceled = quantity;
+
+      if (latest.source === 'purchase_order') {
+        const result = await po.mutateAsync({
           receiptLineId: latest.lineId,
-          idempotencyKey,
-          summary: workSummary([{ name: target.skuName, quantity: latest.quantity }]),
+          ...request,
         });
-      else
-        await direct.mutateAsync({
-          lineId: latest.lineId,
-          quantity: latest.quantity,
-          idempotencyKey,
-          summary: workSummary([{ name: target.skuName, quantity: latest.quantity }]),
+        canceled = result.quantity;
+      } else {
+        await direct.mutateAsync({ lineId: latest.lineId, ...request });
+      }
+
+      if (canceled !== quantity) {
+        onFinished({
+          ok: false,
+          notice: `${quantity}개를 취소하려 했는데 ${canceled}개가 취소됐어요. 입고 수량을 확인해 주세요`,
         });
-      onFinished({ ok: true, detail: `${target.skuName} ${latest.quantity}개` });
-    } catch (error) {
+
+        return;
+      }
+
       onFinished({
-        ok: false,
-        notice:
-          error instanceof ReceiptStateError
-            ? error.message
-            : errorMessage(error, 'inbound-cancel'),
+        ok: true,
+        detail: `${target.groupName || target.skuName} ${quantity}개`,
       });
+    } catch (error) {
+      onFinished({ ok: false, notice: failureText(error) });
     } finally {
       busyRef.current = false;
       setBusy(false);
     }
   }
 
+  const close = () => {
+    if (!busyRef.current) {
+      onClose();
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#18181b55] p-4">
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-label="입고 취소 확인"
-        className="max-h-[90vh] w-full max-w-[440px] space-y-3 overflow-y-auto rounded-2xl border border-[#e4e4e7] bg-white p-7 text-[#27272a] shadow-[0_20px_80px_#18181b30] max-[600px]:p-[23px]"
-        onKeyDown={(event) => preventScanEnterActivation(event.nativeEvent)}
-      >
-        <h2 className="mb-[22px] text-[22px] font-bold max-[600px]:text-xl">
-          입고 취소 확인
-        </h2>
-        <div>
-          <p className="text-base font-semibold">
-            {target.skuName}
-            {state ? ` ${state.quantity}개` : ''}
-          </p>
-        </div>
-        <dl className="my-6 flex flex-col gap-2.5">
-          <div className="flex items-baseline text-[13px]">
-            <dt className="w-[90px] shrink-0 text-[#71717a]">입고 일시</dt>
-            <dd className="tabular-nums">{receivedLabel(target.receivedAt)}</dd>
-          </div>
-          <div className="flex items-baseline text-[13px]">
-            <dt className="w-[90px] shrink-0 text-[#71717a]">원위치</dt>
-            <dd>{target.originLocationCode ?? '원위치 확인 필요'}</dd>
-          </div>
-          {state ? (
-            <div className="flex items-baseline text-[13px]">
-              <dt className="w-[90px] shrink-0 text-[#71717a]">취소 수량</dt>
-              <dd>
-                <strong>{state.quantity}개 전체</strong>
-              </dd>
-            </div>
-          ) : null}
-        </dl>
-        {busy ? (
-          <p role="status" className="text-[13px] text-[#71717a]">
-            취소하고 있어요.
-          </p>
-        ) : receipt.error ? (
-          <div className="space-y-2">
-            <p role="alert" className="text-[13px] text-[#aa4037]">
-              {receiptFeedback(receipt.error, 'inbound')}
-            </p>
-            <Button onClick={() => void receipt.refresh().catch(() => {})}>
-              다시 확인
-            </Button>
-          </div>
-        ) : !receipt.ready ? (
-          <p role="status" className="text-[13px] text-[#71717a]">
-            입고 상태를 확인하고 있어요.
-          </p>
-        ) : null}
-        {boxReceipt ? (
-          <p role="alert" className="text-[13px] leading-[1.8] text-[#aa4037]">
-            선적 상자로 받은 입고예요. 상자째 취소해 주세요 —{' '}
-            <Link to="/inbound/history" className="underline">
-              입고내역
-            </Link>
-            의 이 입고에 상자가 적혀 있어요.
-          </p>
-        ) : blocked ? (
-          <p role="alert" className="text-[13px] leading-[1.8] text-[#aa4037]">
-            {blocked}
-          </p>
-        ) : state ? (
-          <>
-            {fromEarlierDay && (
-              <p className="text-[13px] font-semibold text-[#9a681c]">
-                오늘 입고한 건이 아니에요. 입고한 날짜를 확인해 주세요.
-              </p>
-            )}
-            <p className="text-[13px] leading-[1.8] text-[#71717a]">
-              이 창고 재고에서 {state.quantity}개가 모두 빠져요. 실제로 들어온
-              물건이 아닐 때만 취소해 주세요.
-            </p>
-            {target.source === 'purchase_order' && (
-              <p className="text-[13px] leading-[1.8] text-[#71717a]">
-                발주 미입고 수량이 복원됩니다.
-              </p>
-            )}
-            {reservations && (
-              <ReservationNote
-                value={reservations}
-                onRecheck={() => void receipt.refresh().catch(() => {})}
-              />
-            )}
-          </>
-        ) : null}
-        {notice && (
-          <p role="status" className="text-[13px] text-[#9a681c]">
-            {notice}
-          </p>
-        )}
-        <div className="mt-6 flex gap-2">
-          <Button
-            className="flex-1 border border-[#e4e4e7] bg-white py-[13px] text-[#27272a] hover:bg-[#eff6ff] hover:brightness-100"
+    <StockWindow
+      title="입고 취소"
+      size="w1"
+      trapTab
+      onClose={close}
+      error={
+        blocked
+          ? undefined
+          : readError
+            ? readErrorText(readError)
+            : showForm
+              ? (notice ?? undefined)
+              : undefined
+      }
+      footer={
+        <>
+          <button
+            type="button"
+            className="btn"
+            autoFocus
             disabled={busy}
-            onClick={onClose}
+            onClick={close}
           >
-            돌아가기
-          </Button>
-          <Button
-            className="flex-1 border border-[#efcbc4] bg-white py-[13px] text-[#aa4037] hover:bg-[#eff6ff] hover:brightness-100"
-            disabled={busy || !receipt.ready || !cancelable}
-            onClick={() => void confirm()}
-          >
-            전량 취소
-          </Button>
+            닫기
+          </button>
+          {canRecheck && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void receipt.refresh().catch(() => {})}
+            >
+              다시 확인
+            </button>
+          )}
+          {showForm && !canRecheck && (
+            <button
+              type="button"
+              className="btn soft-red"
+              disabled={busy || !allowed || !receipt.ready || !valid}
+              onClick={() => void confirm()}
+            >
+              취소하기
+            </button>
+          )}
+        </>
+      }
+    >
+      {blocked && <div className="wtext">{blocked}</div>}
+      {!blocked && held && <HeldNote {...held} />}
+      {!blocked && !state && !readError && (
+        <div className="wtext" role="status">
+          입고 상태를 확인하고 있어요.
         </div>
-      </section>
-    </div>
+      )}
+      {showForm && (
+        <>
+          <div className="wbox qtybox">
+            <FormRow label="상품명">
+              <span className="wval">{fullName}</span>
+            </FormRow>
+            <FormRow label="입고 수량">
+              <span className="wval">
+                {state.quantity - state.canceledQty}개
+              </span>
+            </FormRow>
+            <FormRow label={<label htmlFor={id}>취소할 수량</label>}>
+              <input
+                id={id}
+                className="qty"
+                inputMode="numeric"
+                autoComplete="off"
+                autoFocus
+                aria-describedby={`${id}-limit`}
+                aria-invalid={!valid}
+                disabled={busy || limit?.wholeOnly}
+                value={text}
+                onFocus={(e) => e.target.select()}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) {
+                    return;
+                  }
+
+                  // 빠르게 친 수량일 수도 있어 되돌리지 않고 다시 적게 한다
+                  if (beforeScan(e) !== null) {
+                    setDraft('');
+                    setNotice(
+                      '수량이 바코드처럼 들어왔어요. 수량을 다시 적어 주세요.'
+                    );
+                  }
+                }}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  setNotice(null);
+                }}
+              />
+              <span className="wval">개</span>
+              <span
+                id={`${id}-limit`}
+                className={valid ? 'hint' : 'hint bad'}
+                aria-live="polite"
+              >
+                {cancelLimitText(state)}
+              </span>
+            </FormRow>
+          </div>
+          {(source === 'purchase_order' || waiting) && (
+            <div className="wnotes">
+              {source === 'purchase_order' && (
+                <div>취소한 수량은 발주에서 미입고로 돌아가요</div>
+              )}
+              {waiting && (
+                <div>
+                  {`이 재고를 잡아 둔 주문 ${waitingAtMost ? '최대 ' : ''}${waiting.orderCount}건(${waiting.quantity}개)은 다시 재고를 기다려요`}
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </StockWindow>
   );
 }
 
+/** 입고 줄 하나를 취소한다. 입출고 목록, 입고내역, 적치 대기, 간편 입고가 같은 창을 쓴다. */
 export function CancelReceiptDialog(
   props: Parameters<typeof CancelReceiptContent>[0]
 ) {
   return (
     <WorkArea kind="inbound">
-      <CancelReceiptContent {...props} />
+      <div
+        className="stock-app fixed inset-0 z-50 min-h-0 bg-transparent"
+        onKeyDown={(event) => preventScanEnterActivation(event.nativeEvent)}
+      >
+        <CancelReceiptContent {...props} />
+      </div>
     </WorkArea>
   );
 }

@@ -41,10 +41,19 @@ export class ConsignmentHandoverViewReader implements ConsignmentHandoverViews {
         trackingNo: h.trackingNo,
         handedOverAt: h.handedOverAt,
         recordedBy: h.recordedBy,
+        method: h.method,
+        kind: h.kind,
       })
       .from(h)
       .where(inArray(h.shipmentId, shipmentIds))
-      .orderBy(asc(h.shipmentId), asc(h.dispatchAttemptId), desc(h.handedOverAt), asc(h.id));
+      // 같은 시각이면 무효 알림이 뒤다(판정과 같은 규칙)
+      .orderBy(
+        asc(h.shipmentId),
+        asc(h.dispatchAttemptId),
+        desc(h.handedOverAt),
+        desc(sql`${h.kind} = 'revoke'`),
+        asc(h.id),
+      );
     return rows
       .sort((x, y) => x.handedOverAt.getTime() - y.handedOverAt.getTime() || x.id.localeCompare(y.id))
       .map((r) => ({
@@ -53,6 +62,8 @@ export class ConsignmentHandoverViewReader implements ConsignmentHandoverViews {
         trackingNo: r.trackingNo,
         handedOverAt: r.handedOverAt,
         recordedBy: r.recordedBy,
+        method: r.method,
+        kind: r.kind,
       }));
   }
 
@@ -91,7 +102,8 @@ export class ConsignmentHandoverViewReader implements ConsignmentHandoverViews {
           FROM (SELECT DISTINCT sales_order_id FROM page) o
           JOIN consignment_waybill_handover_orders ho ON ho.sales_order_id = o.sales_order_id
           JOIN consignment_waybill_handovers h ON h.id = ho.handover_id
-         WHERE EXISTS (
+         WHERE h.kind = 'handover'
+           AND EXISTS (
                  SELECT 1 FROM shipment_lines sl
                    JOIN fulfillment_order_items foi ON foi.id = sl.fulfillment_order_item_id
                    JOIN fulfillment_orders fo ON fo.id = foi.fulfillment_order_id

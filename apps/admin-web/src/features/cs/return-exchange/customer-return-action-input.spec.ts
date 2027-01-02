@@ -1,4 +1,4 @@
-import { parseNonNegativeAmount, parsePrepayAmount, requiredMemo } from './customer-return-action-input';
+import { parseHoldDeduction, parseNonNegativeAmount, parsePrepayAmount, requiredMemo } from './customer-return-action-input';
 
 describe('customer-return-action-input', () => {
   it('0 이상 정수만 받고 콤마는 허용한다', () => {
@@ -18,6 +18,15 @@ describe('customer-return-action-input', () => {
     expect(parsePrepayAmount('1001', 1000)).toBeNull();
     expect(parsePrepayAmount('500', undefined)).toBeNull();
     expect(parsePrepayAmount('abc', 1000)).toBeNull();
+  });
+
+  it('보류 차감액은 품목 값 이하이고, 품목 값을 모르면 0 만 받는다', () => {
+    expect(parseHoldDeduction('0', 1000)).toBe(0);
+    expect(parseHoldDeduction('1,000', 1000)).toBe(1000);
+    expect(parseHoldDeduction('1001', 1000)).toBeNull();
+    expect(parseHoldDeduction('', 1000)).toBeNull();
+    expect(parseHoldDeduction('0', undefined)).toBe(0);
+    expect(parseHoldDeduction('1', undefined)).toBeNull();
   });
 
   it('메모는 공백만이면 거절한다', () => {

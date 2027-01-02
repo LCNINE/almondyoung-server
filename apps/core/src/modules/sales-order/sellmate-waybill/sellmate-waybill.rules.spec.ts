@@ -1,4 +1,4 @@
-import { judgeSellmateWaybillRows, type SellmateWaybillFacts } from './sellmate-waybill.rules';
+import { judgeSellmateWaybillRows, waybillPairKey, type SellmateWaybillFacts } from './sellmate-waybill.rules';
 
 const facts = (): SellmateWaybillFacts => ({
   ordersByDisplayNo: new Map([
@@ -6,16 +6,14 @@ const facts = (): SellmateWaybillFacts => ({
     ['8038', { id: 'so-8038', status: 'shipped' }],
     ['8011', { id: 'so-8011', status: 'cancelled' }],
   ]),
-  attachedByTrackingNo: new Map([
-    ['537995363953', 'so-8038'],
-    ['537995364999', 'so-other'],
-  ]),
+  attachedPairs: new Set([waybillPairKey('537995363953', 'so-8038'), waybillPairKey('537995364999', 'so-other')]),
   ordersWithWmsWaybill: new Set(),
-  voidedTrackingNos: new Set(),
+  voidedPairs: new Set(),
+  liveWmsTrackingNos: new Set(),
 });
 
 describe('judgeSellmateWaybillRows', () => {
-  it('붙일 줄·변경 없음·오류 여섯 갈래를 가른다', () => {
+  it('붙일 줄·변경 없음·오류 다섯 갈래를 가른다', () => {
     const { rows } = judgeSellmateWaybillRows(
       [
         { line: 2, orderNo: '20261203-8036', carrier: '한진택배', trackingNo: '537995363920' },
@@ -38,13 +36,30 @@ describe('judgeSellmateWaybillRows', () => {
       [6, 'error', 'ORDER_NOT_FOUND'],
       [7, 'error', 'ORDER_CANCELLED'],
       [8, 'error', 'CARRIER_UNKNOWN'],
-      [9, 'error', 'TRACKING_TAKEN'],
+      [9, 'attach', null],
     ]);
     expect(rows[0]).toMatchObject({ salesOrderId: 'so-8036', carrierCode: 'HANJIN' });
   });
 
-  it('같은 파일에서 한 번호가 두 주문에 걸리면 둘째가 TRACKING_TAKEN', () => {
+  it('같은 송장 줄은 상품을 합치고, 상품을 못 읽은 줄이 섞이면 비운다', () => {
+    const pen = { productName: '펜', option: '', quantity: 1 };
+    const ink = { productName: '색소', option: '블랙', quantity: 2 };
+    const row = { orderNo: '20261203-8036', carrier: '한진택배' };
     const { rows } = judgeSellmateWaybillRows(
+      [
+        { ...row, line: 2, trackingNo: '1', items: [pen] },
+        { ...row, line: 3, trackingNo: '1', items: [ink] },
+        { ...row, line: 4, trackingNo: '2', items: [pen] },
+        { ...row, line: 5, trackingNo: '2' },
+      ],
+      facts(),
+    );
+
+    expect(rows.map((r) => r.items)).toEqual([[pen, ink], undefined]);
+  });
+
+  it('합포장 — 같은 파일에서 한 번호가 두 주문에 걸리면 둘 다 붙인다', () => {
+    const { rows, counts } = judgeSellmateWaybillRows(
       [
         { line: 2, orderNo: '20261203-8036', carrier: '한진택배', trackingNo: '537995360001' },
         { line: 3, orderNo: '20261203-8038', carrier: '한진택배', trackingNo: '537995360001' },
@@ -52,7 +67,47 @@ describe('judgeSellmateWaybillRows', () => {
       facts(),
     );
 
-    expect(rows.map((r) => r.error)).toEqual([null, 'TRACKING_TAKEN']);
+    expect(rows.map((r) => [r.verdict, r.salesOrderId])).toEqual([
+      ['attach', 'so-8036'],
+      ['attach', 'so-8038'],
+    ]);
+    expect(counts).toEqual({ orders: 2, waybills: 2, attach: 2, unchanged: 0, error: 0 });
+  });
+
+  it('합포장 — 다른 주문에 이미 붙은 번호도 이 주문에 붙인다', () => {
+    const { rows } = judgeSellmateWaybillRows(
+      [{ line: 2, orderNo: '20261203-8036', carrier: '한진택배', trackingNo: '537995363953' }],
+      facts(),
+    );
+
+    expect(rows[0]).toMatchObject({ verdict: 'attach', error: null, salesOrderId: 'so-8036' });
+  });
+
+  it('다른 주문에서 살아 있는 WMS 송장 번호는 TRACKING_IN_WMS 로 막는다', () => {
+    const base = facts();
+    const { rows } = judgeSellmateWaybillRows(
+      [
+        { line: 2, orderNo: '20261203-8036', carrier: '한진택배', trackingNo: '5379-9536-9001' },
+        { line: 3, orderNo: '20261203-8036', carrier: '한진택배', trackingNo: '537995369002' },
+      ],
+      { ...base, liveWmsTrackingNos: new Set(['537995369001']) },
+    );
+
+    expect(rows.map((r) => [r.line, r.verdict, r.error])).toEqual([
+      [2, 'error', 'TRACKING_IN_WMS'],
+      [3, 'attach', null],
+    ]);
+    expect(rows[0].salesOrderId).toBe('so-8036');
+  });
+
+  it('이미 이 주문에 붙은 번호는 WMS 번호와 같아도 그대로 둔다', () => {
+    const base = facts();
+    const { rows } = judgeSellmateWaybillRows(
+      [{ line: 2, orderNo: '20261203-8038', carrier: '한진택배', trackingNo: '537995363953' }],
+      { ...base, liveWmsTrackingNos: new Set(['537995363953']) },
+    );
+
+    expect(rows[0]).toMatchObject({ verdict: 'unchanged', error: null });
   });
 
   it('대한통운은 CJ 로 읽는다', () => {
@@ -154,9 +209,12 @@ describe('WMS 송장이 붙은 주문', () => {
 });
 
 describe('무효가 된 번호', () => {
-  const withVoided = (): SellmateWaybillFacts => ({ ...facts(), voidedTrackingNos: new Set(['537995363920']) });
+  const withVoided = (): SellmateWaybillFacts => ({
+    ...facts(),
+    voidedPairs: new Set([waybillPairKey('537995363920', 'so-8036')]),
+  });
 
-  it('업로드로 다시 붙이지 않는다', () => {
+  it('그 주문에는 업로드로 다시 붙이지 않는다', () => {
     const { rows, counts } = judgeSellmateWaybillRows(
       [{ line: 2, orderNo: '20261203-8036', carrier: '한진택배', trackingNo: '5379-9536-3920' }],
       withVoided(),
@@ -166,12 +224,12 @@ describe('무효가 된 번호', () => {
     expect(counts.attach).toBe(0);
   });
 
-  it('같은 번호가 이 주문에 살아 있으면 변경 없음으로 둔다', () => {
+  it('다른 주문에서 무효가 된 번호는 이 주문에 붙인다', () => {
     const { rows } = judgeSellmateWaybillRows(
-      [{ line: 2, orderNo: '20261203-8038', carrier: '한진택배', trackingNo: '537995363953' }],
-      { ...facts(), voidedTrackingNos: new Set(['537995363953']) },
+      [{ line: 2, orderNo: '20261203-8038', carrier: '한진택배', trackingNo: '537995363920' }],
+      withVoided(),
     );
 
-    expect(rows.map((r) => [r.verdict, r.error])).toEqual([['unchanged', null]]);
+    expect(rows.map((r) => [r.verdict, r.error])).toEqual([['attach', null]]);
   });
 });

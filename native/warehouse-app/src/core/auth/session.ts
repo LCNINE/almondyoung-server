@@ -9,7 +9,8 @@ export type Session = {
   /** Synchronous — read by the router guard. */
   isAuthenticated(): boolean;
   getAccessToken(): Promise<string>;
-  login(onStep?: (s: string) => void): Promise<void>;
+  /** prompt 'login' 은 브라우저에 남은 계정을 쓰지 않고 계정을 새로 묻는다. */
+  login(onStep?: (s: string) => void, prompt?: 'login'): Promise<void>;
   logout(): Promise<void>;
   /** Also ends the browser sign-in so the next login can pick another account. */
   signOut?(): Promise<void>;
@@ -22,9 +23,15 @@ export function createSession(deps: {
   manager: Manager;
   // side-effecting login runner, injected for testability; wraps
   // loginWithLoopback({ manager, onStep }) in production.
-  runLogin: (manager: Manager, onStep?: (s: string) => void) => Promise<void>;
+  runLogin: (
+    manager: Manager,
+    onStep?: (s: string) => void,
+    prompt?: 'login'
+  ) => Promise<void>;
   endBrowserSession?: (idToken?: string) => Promise<void>;
   fetchIdentity?: (accessToken: string) => Promise<WorkerIdentity>;
+  /** 로그인을 시작하거나 세션이 끝날 때 — 앞 작업자가 남긴 것을 비운다 */
+  onWorkerChange?: () => void;
 }): Session {
   let authed = false;
   // 로그인이 바뀌면 세대가 올라가 앞 계정의 응답을 다시 쓰지 않는다
@@ -35,6 +42,7 @@ export function createSession(deps: {
   const forgetIdentity = () => {
     generation += 1;
     identity = undefined;
+    deps.onWorkerChange?.();
   };
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((l) => l());
@@ -62,9 +70,9 @@ export function createSession(deps: {
     // does NOT flip `authed` here — only bootstrap() maps a failure to logged-out.
     // Mid-session "401 → force logout" is the deferred data-layer policy (see spec §"Logout & 401").
     getAccessToken: () => deps.manager.getAccessToken(),
-    async login(onStep) {
+    async login(onStep, prompt) {
       forgetIdentity();
-      await deps.runLogin(deps.manager, onStep);
+      await deps.runLogin(deps.manager, onStep, prompt);
       setAuthed(true);
     },
     async logout() {

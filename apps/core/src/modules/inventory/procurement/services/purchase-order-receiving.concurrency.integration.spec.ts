@@ -579,7 +579,7 @@ describeIfDb('PurchaseOrderReceivingManager (PostgreSQL concurrency)', () => {
       expectBadRequest(
         results[1].reason,
         first === 'putaway'
-          ? 'cannot cancel: putaway exists; move all back to origin first'
+          ? '적치한 물건이 있어 취소할 수 없어요. 적치를 먼저 취소해 주세요'
           : 'quantity exceeds origin available',
       );
 

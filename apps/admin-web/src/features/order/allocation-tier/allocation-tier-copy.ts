@@ -15,7 +15,7 @@ export const TIER_LABEL: Record<AllocationTier, string> = {
   priority: '우선',
   normal: '보통',
   low: '후순위',
-  hold: '보류',
+  hold: '배정 보류',
 };
 
 /** 보통은 null — 정상 상태는 표시하지 않는다. 'mixed' 는 줄마다 순위가 갈린 것 */
@@ -24,7 +24,7 @@ export function tierBadgeText(tier: AllocationTier | 'mixed'): string | null {
   return tier === 'mixed' ? '순위 섞임' : TIER_LABEL[tier];
 }
 
-// 받침 없는 «후순위»·«보류» 는 «로», «우선»·«보통» 은 «으로»
+// 받침 없는 «후순위»·«배정 보류» 는 «로», «우선»·«보통» 은 «으로»
 const PARTICLE: Record<AllocationTier, string> = {
   priority: '으로',
   normal: '으로',

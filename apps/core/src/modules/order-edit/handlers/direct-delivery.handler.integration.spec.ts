@@ -25,6 +25,7 @@ import { wireDirectKernels } from '../__support__/direct-kernel-wiring';
 import { wireOrderEdit } from '../__support__/order-edit-wiring';
 import { seedSupplier } from '../__support__/supplier-fixture';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
+import { OrderEditRefusedError } from '../order-edit.errors';
 import { DirectDeliveryEditHandler } from './direct-delivery.handler';
 import { resendOutcome } from '../__support__/resend-outcome';
 
@@ -449,6 +450,41 @@ describeIfDb('DirectDeliveryEditHandler', () => {
       ).rejects.toBeInstanceOf(SupplierTrackingInUseError);
       expect((await liveBoxesOfOrder(tx, two.salesOrderId)).length).toBe(before);
       expect(await splitOps(tx, 'k-dd-rollback')).toHaveLength(0);
+      expect(await amendmentsOf(tx, two.salesOrderId)).toHaveLength(0);
+    });
+  });
+
+  it('미리 보기 뒤 발송 보류가 걸리면 나누기와 맡기기를 함께 되돌린다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const world = await seedWorld(tx, 10);
+      const two = await seedTwoLineBox(tx, wired, world);
+      const supplierId = await seedSupplier(tx, two.skuB);
+      const chosen = two.lines.find((line) => line.skuId === two.skuB);
+      if (!chosen) throw new Error('seed: line of sku B missing');
+      const edit = {
+        kind: 'direct_delivery' as const,
+        shipmentId: two.shipmentId,
+        supplierId,
+        moves: [{ shipmentLineId: chosen.id, qty: chosen.qty }],
+      };
+      const seen = await manager.preview(two.salesOrderId, edit, MASTER, tx);
+      expect(seen.allowed).toBe(true);
+      const before = (await liveBoxesOfOrder(tx, two.salesOrderId)).length;
+      await tx
+        .update(wmsTables.fulfillmentOrders)
+        .set({ shipHoldUntil: new Date('9999-12-31T00:00:00Z') })
+        .where(eq(wmsTables.fulfillmentOrders.salesOrderId, two.salesOrderId));
+
+      await expect(
+        manager.apply(
+          { salesOrderId: two.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+          'k-dd-held-rollback',
+          MASTER,
+        ),
+      ).rejects.toBeInstanceOf(OrderEditRefusedError);
+      expect((await liveBoxesOfOrder(tx, two.salesOrderId)).length).toBe(before);
+      expect(await splitOps(tx, 'k-dd-held-rollback')).toHaveLength(0);
       expect(await amendmentsOf(tx, two.salesOrderId)).toHaveLength(0);
     });
   });

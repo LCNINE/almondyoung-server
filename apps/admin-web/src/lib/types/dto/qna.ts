@@ -90,6 +90,14 @@ export interface AnswerDto {
   updatedAt: string;
 }
 
+// 덮어쓰기 전 답변 버전, 쓴 순서
+export interface AnswerRevisionDto {
+  id: string;
+  adminUserId: string;
+  content: string;
+  writtenAt: string;
+}
+
 // 질문 응답 DTO
 export interface QuestionDto {
   id: string;

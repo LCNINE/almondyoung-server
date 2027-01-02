@@ -2,7 +2,7 @@ import { Server } from 'http';
 import { Request } from 'express';
 import { InboundReceiptStateReader } from '../../inbound/services/inbound-receipt-state.reader';
 import { Test } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, NotFoundException } from '@nestjs/common';
 import * as request from 'supertest';
 import { InboundController } from '../../inbound/controllers/inbound.controllers';
 import { InboundPutawayReader } from '../../inbound/services/inbound-putaway.reader';
@@ -56,7 +56,7 @@ describeIfDb('inventory idempotency (DB integration, rollback-only)', () => {
     const location = new LocationService(dbService);
     const command = new InventoryCommandService(dbService, eventStore, outbox, location);
     const skuReader = new SkuCatalogReader(dbService);
-    const skuManager = new SkuCatalogManager(dbService, skuReader);
+    const skuManager = new SkuCatalogManager(dbService, skuReader, sellable);
     const skuCatalog = new SkuCatalogService(skuReader, skuManager);
     idempotency = new InventoryIdempotencyService(dbService);
     movement = new MovementService(dbService, eventStore, idempotency);
@@ -164,6 +164,29 @@ describeIfDb('inventory idempotency (DB integration, rollback-only)', () => {
         .from(wmsTables.inboundReceiptLines)
         .where(eq(wmsTables.inboundReceiptLines.id, line.id));
       expect(updatedLine.returnedQty).toBe(3); // 6이 아니라 3 — 두 번째 호출은 replay
+    });
+  });
+
+  it('returnInbound 의 멱등 기록이 지워진 뒤 같은 키가 다시 와도 회송 수량이 더 오르지 않는다', async () => {
+    await inRollbackTx(async (tx) => {
+      const { wh, sku } = await seed(tx);
+      const { lines } = await inbound.simpleInbound(
+        { warehouseId: wh.id, items: [{ skuId: sku.id, quantity: 10 }], idempotencyKey: randomUUID() },
+        tx,
+      );
+      const dto = { lineId: lines[0].id, quantity: 3, idempotencyKey: randomUUID() };
+      await inbound.returnInbound(dto, tx);
+      await tx
+        .delete(wmsTables.inventoryIdempotencyRequests)
+        .where(eq(wmsTables.inventoryIdempotencyRequests.key, dto.idempotencyKey));
+
+      await expect(tx.transaction((sp) => inbound.returnInbound(dto, sp))).rejects.toThrow(ConflictError);
+
+      const [line] = await tx
+        .select({ returnedQty: wmsTables.inboundReceiptLines.returnedQty })
+        .from(wmsTables.inboundReceiptLines)
+        .where(eq(wmsTables.inboundReceiptLines.id, lines[0].id));
+      expect(line.returnedQty).toBe(3);
     });
   });
 
@@ -339,5 +362,52 @@ describeIfDb('inventory idempotency (DB integration, rollback-only)', () => {
       .send(dto)
       .expect(201);
     expect(replay.body).toEqual(first.body);
+  });
+
+  /** 창고만 있고 SKU 는 아직 없는 상태 — register 를 부르면 같은 id 로 생긴다 */
+  async function unregisteredSku() {
+    const { wh, sku } = await db.transaction((tx) => seed(tx));
+    const skuId = randomUUID();
+    const register = () =>
+      db
+        .insert(wmsTables.skus)
+        .values({ id: skuId, name: 'it-sku', code: `IT-${randomUUID()}`, holderId: sku.holderId });
+
+    return { wh, skuId, register };
+  }
+
+  it.each([1, 2])('거절한 간편입고는 다시 와도 반영하지 않는다 (계약 v%i)', async (contractVersion) => {
+    const { wh, skuId, register } = await unregisteredSku();
+    const actorId = randomUUID();
+    const dto = {
+      contractVersion,
+      warehouseId: wh.id,
+      items: [{ skuId, quantity: 5 }],
+      idempotencyKey: randomUUID(),
+    };
+    await expect(inbound.simpleInbound(dto, undefined, actorId)).rejects.toMatchObject({
+      constructor: NotFoundException,
+      message: `SKU ${skuId} not found`,
+    });
+    await register();
+
+    await expect(inbound.simpleInbound(dto, undefined, actorId)).rejects.toMatchObject({
+      message: '이미 거절된 요청이에요. 필요하면 새로 해 주세요.',
+    });
+
+    const events = await db.select().from(wmsTables.stockEvents).where(eq(wmsTables.stockEvents.skuId, skuId));
+
+    expect(events).toEqual([]);
+    await expect(
+      inbound.simpleInbound({ ...dto, idempotencyKey: randomUUID() }, undefined, actorId),
+    ).resolves.toBeDefined();
+  });
+
+  it('거절한 개별입고는 지금처럼 같은 키로 다시 할 수 있다', async () => {
+    const { wh, skuId, register } = await unregisteredSku();
+    const dto = { warehouseId: wh.id, skuId, quantity: 5, idempotencyKey: randomUUID() };
+    await expect(inbound.individualInbound(dto)).rejects.toBeInstanceOf(NotFoundException);
+    await register();
+    await expect(inbound.individualInbound(dto)).resolves.toBeDefined();
   });
 });

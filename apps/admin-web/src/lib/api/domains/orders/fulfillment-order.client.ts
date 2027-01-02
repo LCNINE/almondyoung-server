@@ -29,6 +29,7 @@ import type {
   ReviseShipmentRecipientRequest,
   PlanShipmentRequest,
   ShipmentPlanningCommandResponse,
+  StockHoldCurrent,
   RecallShipmentRequest,
   ShipmentRecallOperation,
 } from '../../../types/dto/fulfillment';
@@ -36,6 +37,14 @@ import { ALMONDYOUNG_API_BASE_URL } from '@/const';
 import { client } from '../../client';
 
 export const fulfillmentOrder = {
+  getStockHoldCurrent: async (
+    shipmentId: string
+  ): Promise<StockHoldCurrent> => {
+    const response = await client.get(
+      `${ALMONDYOUNG_API_BASE_URL}/shipments/${encodeURIComponent(shipmentId)}/stock-hold`
+    );
+    return response.data;
+  },
   // 출고주문 목록 조회 (GET /fulfillments — 메인 FulfillmentsController, {data,total})
   list: async (
     query: FulfillmentOrdersQuery = {}

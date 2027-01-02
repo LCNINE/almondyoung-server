@@ -1,6 +1,8 @@
 // src/lib/services/products/query-keys.ts
 // PIM API 쿼리 키 팩토리
 
+import type { ChannelVariantListQuery } from '@/lib/types/dto/products';
+
 export const productQueryKeys = {
   // 카테고리 관련
   categories: ['categories'] as const,
@@ -35,8 +37,9 @@ export const productQueryKeys = {
   master: (id: string) => [...productQueryKeys.masters, id] as const,
   masterPricePreview: (id: string) =>
     [...productQueryKeys.master(id), 'price-preview'] as const,
+  myDraftsLists: ['product-versions', 'my-drafts'] as const,
   myDrafts: (query: Record<string, any>) =>
-    ['product-versions', 'my-drafts', query] as const,
+    [...productQueryKeys.myDraftsLists, query] as const,
 
   // 제품 변형 관련
   variants: ['variants'] as const,
@@ -116,6 +119,8 @@ export const productQueryKeys = {
   topNoticesList: <T extends object>(query: T) =>
     [...productQueryKeys.topNotices, 'list', query] as const,
 
+  seasonThemes: ['season-themes'] as const,
+
   // 태그 그룹 관련
   tagGroups: ['tag-groups'] as const,
   tagGroupsList: (query: object) =>
@@ -148,13 +153,15 @@ export const productQueryKeys = {
     ['master-versions', masterId, 'detail', versionId] as const,
   versionAddons: (masterId: string, versionId: string) =>
     [...productQueryKeys.versionDetail(masterId, versionId), 'addons'] as const,
+  addonRecommendations: (masterId: string) =>
+    ['master-versions', masterId, 'addon-recommendations'] as const,
   versionDetailRaw: (masterId: string, versionId: string) =>
     [...productQueryKeys.versionDetail(masterId, versionId), 'raw'] as const,
 
   // 채널 리스팅 관련
-  channelListingsByVariant: (variantId: string) =>
-    ['channel-listings', 'by-variant', variantId] as const,
   channelListing: (id: string) => ['channel-listings', id] as const,
+  channelVariantList: (query: ChannelVariantListQuery) =>
+    ['channel-listings', 'variants', query] as const,
 
   // 채널 카테고리 관련
   channelCategories: ['channel-categories'] as const,

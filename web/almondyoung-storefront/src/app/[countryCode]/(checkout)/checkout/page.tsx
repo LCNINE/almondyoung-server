@@ -10,6 +10,7 @@ import UnavailableItemsNotice from "domains/checkout/components/unavailable-item
 import {
   recoverCustomerCart,
   retrieveCustomer,
+  transferCartDuringRender,
 } from "@/lib/api/medusa/customer"
 import { getMyPromotions } from "@/lib/api/medusa/promotion"
 import { CartResponseDto } from "@/lib/types/dto/medusa"
@@ -18,9 +19,10 @@ import { getMembershipGroupIdFromEnv } from "@/lib/utils/membership-group"
 import ProtectedRoute from "@components/protected-route"
 import CheckoutTemplate from "domains/checkout/templates/checkout-template"
 import { getTranslations } from "next-intl/server"
+import { redirect } from "next/navigation"
 
 const CHECKOUT_CART_FIELDS =
-  "*items, +items.requires_shipping, +items.product_type, *items.product, *items.product.metadata, +items.product.shipping_profile.id, *items.product.tags, *items.variant, *items.variant.options, *items.variant.options.option, +items.variant.inventory_quantity, +items.variant.manage_inventory, +items.variant.allow_backorder, *region, *customer, *shipping_methods, *promotions, +item_subtotal, +shipping_total, +total, +discount_total, +items.discount_total, +shipping_methods.discount_total, +payment_collection.id, +currency_code"
+  "+customer_id, *items, +items.requires_shipping, +items.product_type, *items.product, *items.product.metadata, +items.product.shipping_profile.id, *items.product.tags, *items.variant, *items.variant.options, *items.variant.options.option, +items.variant.inventory_quantity, +items.variant.manage_inventory, +items.variant.allow_backorder, *region, *customer, *shipping_methods, *promotions, +item_subtotal, +shipping_total, +total, +discount_total, +items.discount_total, +shipping_methods.discount_total, +payment_collection.id, +currency_code"
 
 export default async function CheckoutPage({
   params,
@@ -95,6 +97,27 @@ async function CheckoutManager({
         <UnavailableItemsNotice unavailableNames={blockedNames} />
       </ProtectedRoute>
     )
+  }
+
+  // 로그인 전에 만든 카트(선택 주문 등)로 들어왔으면 지금 고객에게 넘긴다. 안 넘기면 결제 시작이 막힌다.
+  // 판매중단 상품이 남아 있으면 넘기기가 실패하므로 위 안내 뒤에 둔다.
+  if (!cart.customer_id) {
+    const checkoutPath = `/${countryCode}/checkout${cartId ? `?cartId=${cartId}` : ""}`
+
+    try {
+      await transferCartDuringRender(cart.id)
+    } catch (error) {
+      // 쿠키는 있는데 Medusa 로그인이 만료된 경우만 카트를 들고 다시 로그인시킨다.
+      // 다른 오류까지 로그인으로 보내면 돌아와도 같은 오류라 로그인이 반복된다.
+      if ((error as { status?: number })?.status === 401) {
+        redirect(`/${countryCode}/login?redirect_to=${encodeURIComponent(checkoutPath)}`)
+      }
+
+      throw error
+    }
+
+    // 같은 렌더 안의 재조회는 앞선 응답을 재사용해 옛 금액이 남는다. 새 요청으로 다시 그린다.
+    redirect(checkoutPath)
   }
 
   // 장바구니 아이템 타입에 따라 올바른 배송 옵션 자동 설정.

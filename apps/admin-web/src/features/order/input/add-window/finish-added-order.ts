@@ -200,7 +200,7 @@ export async function findAddedOrderId(
   const channelOrderId = payload.manualVendorId
     ? `${payload.manualVendorId}:${payload.channelOrderId}`
     : payload.channelOrderId;
-  const { data } = await orders.salesOrders.getSalesOrders({
+  const { data } = await orders.salesOrders.searchSalesOrders({
     channels: [payload.salesChannel],
     keyword: channelOrderId,
     keywordType: 'orderNo',

@@ -2,7 +2,13 @@ import { describe, it, expect, vi } from 'vitest';
 import { useState } from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { ScanProvider } from './ScanProvider';
-import { useScanner, useScanEmit, useScanObserver, useCommandScans, useHumanKeys } from './useScanner';
+import {
+  useScanner,
+  useScanEmit,
+  useScanObserver,
+  useCommandScans,
+  useHumanKeys,
+} from './useScanner';
 import { preventScanEnterActivation } from './hidScanBoundary';
 import { scanHid } from './__fixtures__/hid';
 
@@ -200,7 +206,13 @@ describe('명령 바코드(스테이션 UI 스펙 §5.3)', () => {
     const command = vi.fn();
     function Camera() {
       const emit = useScanEmit();
-      return <button onClick={() => emit({ code: '%90%01', source: 'camera', at: 0 })}>카메라</button>;
+      return (
+        <button
+          onClick={() => emit({ code: '%90%01', source: 'camera', at: 0 })}
+        >
+          카메라
+        </button>
+      );
     }
     render(
       <ScanProvider>
@@ -278,7 +290,8 @@ describe('사람 키 채널(스펙 §5.6)', () => {
         <KeysProbe onKey={onKey} />
       </ScanProvider>
     );
-    for (const key of ['Shift', 'A', 'B', 'Shift', '-', '1', '2', 'Enter']) fireKey(key);
+    for (const key of ['Shift', 'A', 'B', 'Shift', '-', '1', '2', 'Enter'])
+      fireKey(key);
     await wait(80);
     expect(onKey).not.toHaveBeenCalled();
   });

@@ -394,6 +394,8 @@ export async function placeOrder(
     /** 배송 방법을 넣은 «뒤»에 적용한다 — 배송 방법이 없는 카트에선 배송비 할인이 붙을 대상이 없다. */
     shippingPromoCode?: string;
     postalCode?: string;
+    /** 결제 직전에 카트를 직접 고친다. 지금 경로로는 만들 수 없는 옛 주문 모양을 심을 때 쓴다. */
+    beforePayment?: (cartId: string) => Promise<void>;
   },
 ) {
   const cartRes = await api.post(
@@ -423,6 +425,8 @@ export async function placeOrder(
   if (opts.shippingPromoCode) {
     await api.post(`/store/carts/${cartId}/promotions`, { promo_codes: [opts.shippingPromoCode] }, c.storeHeaders);
   }
+
+  await opts.beforePayment?.(cartId);
 
   const pc = await api.post('/store/payment-collections', { cart_id: cartId }, c.storeHeaders);
   const ses = await api.post(

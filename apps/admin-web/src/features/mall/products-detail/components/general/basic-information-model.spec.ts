@@ -1,10 +1,12 @@
 import {
+  addSeoKeywords,
   canEditBasicInformation,
   toProductInfoDto,
   flattenCategoryTree,
   formatSelectedCategories,
   toBasicInformationFormValues,
   toBasicInformationUpdateDto,
+  type ProductInfoValues,
 } from './basic-information-model';
 
 describe('basic information editing model', () => {
@@ -195,9 +197,29 @@ describe('basic information editing model', () => {
         toProductInfoDto({
           capacity: '  50ml  ',
           manufacturer: '',
-          usage: '  롤링 후 세척  ',
+          origin: '  대한민국  ',
         })
-      ).toEqual({ capacity: '50ml', usage: '롤링 후 세척' });
+      ).toEqual({ capacity: '50ml', origin: '대한민국' });
+    });
+
+    it('저장돼 있던 상품정보는 한 칸도 빠지지 않는다', () => {
+      const stored: Required<ProductInfoValues> = {
+        productNumber: 'MG-1',
+        weight: '79.1g',
+        dimensions: '21.5mm',
+        origin: '대한민국',
+        capacity: '50ml',
+        composition: '1EA',
+        expirationDate: '30개월',
+        manufacturer: '제조사',
+        material: '티타늄',
+        usage: '① 바른다\n② 말린다',
+      };
+
+      expect(toProductInfoDto({ ...stored, capacity: '100ml' })).toEqual({
+        ...stored,
+        capacity: '100ml',
+      });
     });
 
     it('returns null when nothing is filled — 이름만 고치고 저장해도 «변경됨» 으로 잡히지 않게', () => {
@@ -279,5 +301,21 @@ describe('basic information editing model', () => {
         isActive: false,
       },
     ]);
+  });
+});
+
+describe('검색 키워드에 말 더하기', () => {
+  it('이미 있는 말은 대소문자가 달라도 다시 넣지 않는다', () => {
+    expect(
+      addSeoKeywords('펌, PMU\n브러쉬', ['pmu', ' 속눈썹 ', '브러쉬', '속눈썹'])
+    ).toBe('펌, PMU, 브러쉬, 속눈썹');
+  });
+
+  it('새 말이 없으면 쓰던 글을 그대로 둔다', () => {
+    expect(addSeoKeywords('펌,\n', ['펌', ' '])).toBe('펌,\n');
+  });
+
+  it('비어 있던 칸에도 넣는다', () => {
+    expect(addSeoKeywords('', ['펌', '속눈썹'])).toBe('펌, 속눈썹');
   });
 });

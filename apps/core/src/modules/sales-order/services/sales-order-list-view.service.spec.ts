@@ -118,6 +118,14 @@ it('같은 트랜잭션으로 목록과 상자 정보를 읽는다', async () =>
 
   await service.list(query({ include: 'work' }));
 
-  expect(sales.list).toHaveBeenCalledWith(expect.anything(), 'trx');
+  expect(sales.list).toHaveBeenCalledWith(expect.anything(), 'trx', 'exclude');
   expect(workView.forOrders).toHaveBeenCalledWith(['o1'], 'trx');
+});
+
+it('검색 권한 범위를 상세·상자 조회와 같은 목록 쿼리에 전달한다', async () => {
+  const { service, sales } = setup(['o1']);
+
+  await service.list(query({ include: 'detail,work', keyword: 'synthetic' }), 'exclude');
+
+  expect(sales.list).toHaveBeenCalledWith(expect.anything(), 'trx', 'exclude');
 });

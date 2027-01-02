@@ -95,6 +95,11 @@ export interface ShipmentByWaybill {
   exitTo: 'draft' | 'canceled' | null;
   /** 배송메모(core A5). 없으면 null, 옛 core 면 필드가 없다 */
   deliveryNote?: string | null;
+  /** 받는 분 주소·연락처의 가린 값. 스냅샷에 없으면 null, 옛 core 면 필드가 없다 */
+  recipientAddressMasked?: string | null;
+  recipientPhoneMasked?: string | null;
+  /** 상자에 담긴 주문들의 금액 합. 모르면 null, 옛 core 면 필드가 없다 */
+  orderAmount?: number | null;
   /** 위탁 업체(3pl) 박스면 그 화주 이름. 자사 박스는 null, 옛 core 면 필드가 없다 */
   ownerName?: string | null;
   /** 나눈 상자면 묶음 안의 이 상자 번호와 수량. 나누지 않은 상자는 null, 옛 core 면 필드가 없다 */
@@ -133,6 +138,11 @@ export interface ForceSimpleOutboundInput {
   idempotencyKey: string;
 }
 
+export interface ResetSimpleOutboundInput {
+  shipmentId: string;
+  idempotencyKey: string;
+}
+
 export interface OutboundSourceLine {
   shipmentLineId: string;
   skuId: string;
@@ -145,4 +155,17 @@ export interface OutboundSourceLine {
 export interface LocationOutboundState extends SimpleOutboundState {
   warehouseId: string;
   sources: OutboundSourceLine[];
+}
+
+export type StationWaybillCommand = 'void' | 'recall';
+
+export interface StationWaybillInput {
+  trackingNo: string;
+  warehouseId: string;
+  idempotencyKey: string;
+}
+
+export interface StationWaybillResult {
+  trackingNo: string;
+  recipientMasked: string;
 }

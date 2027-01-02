@@ -14,7 +14,7 @@ import {
   reconcileTablesExist,
   replacePairs,
   resolveSalesOrders,
-  singleRealLocation,
+  shelfForIncrease,
 } from './reconcile-store';
 import {
   ensureBucheon,
@@ -191,40 +191,117 @@ describeIfDb('reconcile-store (DB integration)', () => {
     });
   });
 
-  describe('singleRealLocation', () => {
-    it('비시스템 한 곳에만 있으면 그 id', async () => {
+  describe('shelfForIncrease', () => {
+    const seedShelf = async (tx: Sql, code: string, warehouseId = BUCHEON_WAREHOUSE_ID) => {
+      const [column] = await tx<{ id: string }[]>`
+        INSERT INTO location_columns (warehouse_id, column_name) VALUES (${warehouseId}, ${code.slice(-8)}) RETURNING id`;
+      const [rack] = await tx<{ id: string }[]>`
+        INSERT INTO location_racks (column_id, rack_number) VALUES (${column.id}, 1) RETURNING id`;
+      const [row] = await tx<{ id: string }[]>`
+        INSERT INTO locations (warehouse_id, code, location_type, rack_id, bin_identifier)
+        VALUES (${warehouseId}, ${code}, 'standard', ${rack.id}, '01') RETURNING id`;
+
+      return row.id;
+    };
+    const shelfCode = () => `TEST-S-${Math.random().toString(36).slice(2, 10)}`;
+
+    it('재고가 있는 일반 선반이 한 곳이면 그 id', async () => {
       await rolledBack(async (tx) => {
         await ensureBucheon(tx);
         const sku = await seedSku(tx);
         const loc = await seedZone(tx, BUCHEON_WAREHOUSE_ID);
         await seedLedger(tx, sku, BUCHEON_WAREHOUSE_ID, loc, 2);
-        expect(await singleRealLocation(tx, sku)).toBe(loc);
+        expect(await shelfForIncrease(tx, sku)).toBe(loc);
       });
     });
 
-    it('두 곳이면 null', async () => {
+    it('입고기본존과 선반 한 곳에 나뉘어 있으면 그 선반', async () => {
       await rolledBack(async (tx) => {
         await ensureBucheon(tx);
         const sku = await seedSku(tx);
-        await seedLedger(tx, sku, BUCHEON_WAREHOUSE_ID, await seedZone(tx, BUCHEON_WAREHOUSE_ID), 2);
-        await seedLedger(tx, sku, BUCHEON_WAREHOUSE_ID, await seedZone(tx, BUCHEON_WAREHOUSE_ID), 1);
-        expect(await singleRealLocation(tx, sku)).toBeNull();
+        const loc = await seedZone(tx, BUCHEON_WAREHOUSE_ID);
+        await seedLedger(tx, sku, BUCHEON_WAREHOUSE_ID, loc, 2);
+        await seedLedger(tx, sku, BUCHEON_WAREHOUSE_ID, BUCHEON_RECEIVING_LOC_ID, 3);
+        expect(await shelfForIncrease(tx, sku)).toBe(loc);
       });
     });
 
-    it('입고기본존에만 있으면 null', async () => {
+    it('선반 두 곳이면 평소 선반이 있어도 null', async () => {
+      await rolledBack(async (tx) => {
+        await ensureBucheon(tx);
+        const sku = await seedSku(tx);
+        const usual = await seedShelf(tx, shelfCode());
+        await tx`UPDATE skus SET primary_location_id = ${usual} WHERE id = ${sku}`;
+        await seedLedger(tx, sku, BUCHEON_WAREHOUSE_ID, await seedZone(tx, BUCHEON_WAREHOUSE_ID), 2);
+        await seedLedger(tx, sku, BUCHEON_WAREHOUSE_ID, await seedZone(tx, BUCHEON_WAREHOUSE_ID), 1);
+        expect(await shelfForIncrease(tx, sku)).toBeNull();
+      });
+    });
+
+    it('선반 재고가 없으면 평소 선반', async () => {
+      await rolledBack(async (tx) => {
+        await ensureBucheon(tx);
+        const sku = await seedSku(tx);
+        const usual = await seedShelf(tx, shelfCode());
+        const positioned = shelfCode();
+        await seedShelf(tx, positioned);
+        await tx`UPDATE skus SET primary_location_id = ${usual} WHERE id = ${sku}`;
+        await tx`INSERT INTO sku_shelf_positions (sku_id, position_code) VALUES (${sku}, ${positioned})`;
+        await seedLedger(tx, sku, BUCHEON_WAREHOUSE_ID, BUCHEON_RECEIVING_LOC_ID, 2);
+        expect(await shelfForIncrease(tx, sku)).toBe(usual);
+      });
+    });
+
+    it('평소 선반이 없으면 위치 글자와 같은 선반', async () => {
+      await rolledBack(async (tx) => {
+        await ensureBucheon(tx);
+        const sku = await seedSku(tx);
+        const code = shelfCode();
+        const shelf = await seedShelf(tx, code);
+        await tx`INSERT INTO sku_shelf_positions (sku_id, position_code) VALUES (${sku}, ${code})`;
+        expect(await shelfForIncrease(tx, sku)).toBe(shelf);
+      });
+    });
+
+    it('평소 선반이 다른 창고·중지된 자리면 쓰지 않는다', async () => {
+      await rolledBack(async (tx) => {
+        await ensureBucheon(tx);
+        const other = await seedShelf(tx, shelfCode(), await seedWarehouse(tx));
+        const sku = await seedSku(tx);
+        await tx`UPDATE skus SET primary_location_id = ${other} WHERE id = ${sku}`;
+        expect(await shelfForIncrease(tx, sku)).toBeNull();
+
+        const stopped = await seedShelf(tx, shelfCode());
+        await tx`UPDATE locations SET is_active = false WHERE id = ${stopped}`;
+        await tx`UPDATE skus SET primary_location_id = ${stopped} WHERE id = ${sku}`;
+        expect(await shelfForIncrease(tx, sku)).toBeNull();
+      });
+    });
+
+    it('위치 글자가 선반 번호와 글자 그대로 같지 않으면 null', async () => {
+      await rolledBack(async (tx) => {
+        await ensureBucheon(tx);
+        const sku = await seedSku(tx);
+        const code = shelfCode();
+        await seedShelf(tx, code);
+        await tx`INSERT INTO sku_shelf_positions (sku_id, position_code) VALUES (${sku}, ${code.toLowerCase() + ' '})`;
+        expect(await shelfForIncrease(tx, sku)).toBeNull();
+      });
+    });
+
+    it('입고기본존에만 있고 선반을 모르면 null', async () => {
       await rolledBack(async (tx) => {
         await ensureBucheon(tx);
         const sku = await seedSku(tx);
         await seedLedger(tx, sku, BUCHEON_WAREHOUSE_ID, BUCHEON_RECEIVING_LOC_ID, 2);
-        expect(await singleRealLocation(tx, sku)).toBeNull();
+        expect(await shelfForIncrease(tx, sku)).toBeNull();
       });
     });
 
-    it('재고가 없으면 null', async () => {
+    it('재고도 위치도 없으면 null', async () => {
       await rolledBack(async (tx) => {
         await ensureBucheon(tx);
-        expect(await singleRealLocation(tx, await seedSku(tx))).toBeNull();
+        expect(await shelfForIncrease(tx, await seedSku(tx))).toBeNull();
       });
     });
   });

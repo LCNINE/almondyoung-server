@@ -7,12 +7,13 @@ import {
   sku3dWorkshopRevisions,
   sku3dWorkshops,
 } from '../schema/inventory.schema';
-import { actor, finishedRevision, seedSku, startWorkshopDb, WorkshopTestDb } from './__support__/workshop-db';
+import { actor, finishedRevision, seedSku, openWorkshopDb, WorkshopTestDb } from './__support__/workshop-db';
 import { Sku3dWorkshopManager } from './sku-3d-workshop.manager';
 import { Sku3dWorkshopReader } from './sku-3d-workshop.reader';
 import { FileServiceClient } from '../../library/clients/file-service.client';
 
-const describeWithPostgres = process.env.REQUIRE_SKU_3D_WORKSHOP_DB === '1' ? describe : describe.skip;
+const DATABASE_URL = process.env.DATABASE_URL;
+const describeWithPostgres = DATABASE_URL ? describe : describe.skip;
 
 describeWithPostgres('SKU 3D workshop (PostgreSQL)', () => {
   jest.setTimeout(180_000);
@@ -24,14 +25,13 @@ describeWithPostgres('SKU 3D workshop (PostgreSQL)', () => {
   const files = { fetchFile } as unknown as FileServiceClient;
 
   beforeAll(async () => {
-    t = await startWorkshopDb();
+    t = openWorkshopDb(DATABASE_URL as string);
     manager = new Sku3dWorkshopManager(t.dbService, { tenantId: () => 'tenant-a' });
     reader = new Sku3dWorkshopReader(t.dbService, files);
   });
 
   afterAll(async () => {
     await t.client.end();
-    await t.container.stop();
   });
 
   it('open is idempotent', async () => {

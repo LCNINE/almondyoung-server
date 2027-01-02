@@ -12,15 +12,23 @@ export type LabelBatch = ZplLabelBatch;
 /** POST /inventory/labels/skus */
 export function fetchSkuLabels(
   api: ApiClient,
-  body: { size: SkuLabelSize; items: { skuId: string; copies: number }[] },
+  body: { size: SkuLabelSize; items: { skuId: string; copies: number }[] }
 ): Promise<LabelBatch> {
-  return api.request<LabelBatch>({ method: 'POST', path: '/inventory/labels/skus', body });
+  return api.request<LabelBatch>({
+    method: 'POST',
+    path: '/inventory/labels/skus',
+    body,
+  });
 }
 
 /** POST /inventory/labels/locations */
 export function fetchLocationLabels(
   api: ApiClient,
-  body: { rackId: string } | { locationIds: string[] },
+  body: { rackId: string } | { locationIds: string[] }
 ): Promise<LabelBatch> {
-  return api.request<LabelBatch>({ method: 'POST', path: '/inventory/labels/locations', body });
+  return api.request<LabelBatch>({
+    method: 'POST',
+    path: '/inventory/labels/locations',
+    body,
+  });
 }

@@ -8,6 +8,7 @@ const productInfo = {
   dimensions: '직경 21.5mm × 길이 100mm',
   origin: '대한민국',
   capacity: '10ml',
+  composition: '1EA',
   expirationDate: '제조일로부터 30개월',
   manufacturer: '미곤아카데미',
   material: '티타늄 합금',

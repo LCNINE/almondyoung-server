@@ -17,6 +17,14 @@ const AMENDMENT_TYPE: Record<string, OrderCsRecordType> = {
   unmatched_line: 'order_edit',
 };
 
+const EXTRA_SEND_NOTE: Record<string, string> = {
+  missing: '누락 재발송',
+  damaged: '파손 재발송',
+  sample: '샘플 더 보내기',
+  service: '서비스 더 보내기',
+};
+const LINE_COMPOSITION_MATCHING_REASON = 'LINE_COMPOSITION_MATCHING_APPLIED';
+
 /** 주문에 남은 C/S 처리 기록을 시간 순으로. 자유 글(상담 내용·메모)은 싣지 않는다 */
 export async function selectOrderCsRecords(tx: DbTx, ids: string[]): Promise<OrderCsRecord[]> {
   const groups = await Promise.all([
@@ -71,6 +79,7 @@ async function amendments(tx: DbTx, ids: string[]): Promise<OrderCsRecord[]> {
       id: A.id,
       salesOrderId: A.salesOrderId,
       status: A.status,
+      reasonCode: A.reasonCode,
       deltas: A.deltas,
       createdBy: A.createdBy,
       occurredAt: A.occurredAt,
@@ -82,6 +91,57 @@ async function amendments(tx: DbTx, ids: string[]): Promise<OrderCsRecord[]> {
     const records = new Map<string, OrderCsRecord>();
 
     for (const delta of deltasOf(row.deltas)) {
+      if (delta.type === 'line_composition') {
+        if (
+          row.status !== 'applied' ||
+          row.reasonCode === LINE_COMPOSITION_MATCHING_REASON ||
+          (delta.outcome !== null && delta.outcome !== 'applied') ||
+          delta.salesOrderLineId === null
+        ) {
+          continue;
+        }
+
+        const key = `amendment:${row.id}:product_change:${delta.salesOrderLineId}`;
+        records.set(key, {
+          key,
+          salesOrderId: row.salesOrderId,
+          type: 'product_change',
+          done: true,
+          salesOrderLineId: delta.salesOrderLineId,
+          shipmentIds: null,
+          at: row.occurredAt.toISOString(),
+          actorId: row.createdBy,
+        });
+        continue;
+      }
+
+      if (delta.type === 'extra_send') {
+        if (row.status !== 'applied' || (delta.outcome !== null && delta.outcome !== 'applied')) {
+          continue;
+        }
+
+        const label = delta.reason === null ? null : EXTRA_SEND_NOTE[delta.reason];
+        if (!label) {
+          continue;
+        }
+
+        for (const line of extraSendLinesOf(delta.lines)) {
+          const key = `extra-send:${row.id}:${line.salesOrderLineId}`;
+          records.set(key, {
+            key,
+            salesOrderId: row.salesOrderId,
+            type: 'order_edit',
+            done: true,
+            salesOrderLineId: line.resendOfLineId ?? line.salesOrderLineId,
+            shipmentIds: null,
+            at: row.occurredAt.toISOString(),
+            actorId: row.createdBy,
+            note: `${label} ${line.quantity}개`,
+          });
+        }
+        continue;
+      }
+
       const type = AMENDMENT_TYPE[delta.type];
       const applied = delta.outcome === 'applied';
 
@@ -125,6 +185,38 @@ function deltasOf(deltas: unknown) {
         outcome: 'outcome' in delta ? delta.outcome : null,
         salesOrderLineId:
           'salesOrderLineId' in delta && typeof delta.salesOrderLineId === 'string' ? delta.salesOrderLineId : null,
+        reason: 'reason' in delta && typeof delta.reason === 'string' ? delta.reason : null,
+        lines: 'lines' in delta ? delta.lines : null,
+      },
+    ];
+  });
+}
+
+function extraSendLinesOf(lines: unknown) {
+  if (!Array.isArray(lines)) {
+    return [];
+  }
+
+  return lines.flatMap((line: unknown) => {
+    if (
+      typeof line !== 'object' ||
+      line === null ||
+      !('salesOrderLineId' in line) ||
+      typeof line.salesOrderLineId !== 'string' ||
+      !('quantity' in line) ||
+      typeof line.quantity !== 'number' ||
+      !Number.isSafeInteger(line.quantity) ||
+      line.quantity <= 0
+    ) {
+      return [];
+    }
+
+    return [
+      {
+        salesOrderLineId: line.salesOrderLineId,
+        resendOfLineId:
+          'resendOfLineId' in line && typeof line.resendOfLineId === 'string' ? line.resendOfLineId : null,
+        quantity: line.quantity,
       },
     ];
   });

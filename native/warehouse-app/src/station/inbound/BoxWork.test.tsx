@@ -1,13 +1,43 @@
 import 'fake-indexeddb/auto';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { ApiError, ConflictError, type ApiClient } from '../../core/data/httpClient';
+import {
+  ApiError,
+  ConflictError,
+  type ApiClient,
+} from '../../core/data/httpClient';
 import type { WorkRuntime } from '../../core/operations/OperationContext';
-import { createOperationStore, type OperationStore } from '../../core/operations/operationStore';
-import { applyList, createBoxDraft, setLineQty, toReceiveBody, type BoxDraft } from '../../domains/inbound-shipment/boxDraft';
-import type { BoxLine, BoxView, ReceiveBoxResult } from '../../domains/inbound-shipment/types';
+import {
+  createOperationStore,
+  type OperationStore,
+} from '../../core/operations/operationStore';
+import {
+  applyList,
+  createBoxDraft,
+  setLineQty,
+  toReceiveBody,
+  type BoxDraft,
+} from '../../domains/inbound-shipment/boxDraft';
+import type {
+  BoxLine,
+  BoxView,
+  ReceiveBoxResult,
+} from '../../domains/inbound-shipment/types';
 import { createTestRuntime } from '../outbound/__fixtures__/outboundServer';
-import { flash, press, renderStation, scan, stationPrefs, typeHuman } from '../outbound/__fixtures__/renderStation';
+import {
+  flash,
+  press,
+  renderStation,
+  scan,
+  stationPrefs,
+  typeHuman,
+} from '../outbound/__fixtures__/renderStation';
 import { InboundBoxesScreen } from './InboundBoxesScreen';
 
 type Req = Parameters<ApiClient['request']>[0];
@@ -57,7 +87,12 @@ const LINES: BoxLine[] = [
     coversBoxLabels: ['L5', 'L6', 'L7', 'L8', 'L9'],
     alreadyCountedInOtherBoxes: 612,
   }),
-  line({ lineId: 'L4', kind: 'free', productName: '상자테이프', expectedQty: 2 }),
+  line({
+    lineId: 'L4',
+    kind: 'free',
+    productName: '상자테이프',
+    expectedQty: 2,
+  }),
 ];
 
 const view = (over: Partial<BoxView> = {}): BoxView => ({
@@ -78,7 +113,12 @@ const view = (over: Partial<BoxView> = {}): BoxView => ({
   ...over,
 });
 
-const RESULT: ReceiveBoxResult = { boxId: 'b-1', receiptId: 'r-1', shipmentStatus: 'receiving', countIds: ['c-1'] };
+const RESULT: ReceiveBoxResult = {
+  boxId: 'b-1',
+  receiptId: 'r-1',
+  shipmentStatus: 'receiving',
+  countIds: ['c-1'],
+};
 
 interface SkuFixture {
   id: string;
@@ -89,7 +129,12 @@ interface SkuFixture {
 /** 바코드 → SKU. 880…06 은 입수 6 인 상자 바코드 */
 const BARCODES: Record<string, SkuFixture> = {
   '8801001': { id: 'sku-1', code: 'SKU-1023', name: '수강가방M' },
-  '880100106': { id: 'sku-1', code: 'SKU-1023', name: '수강가방M', packingUnit: 6 },
+  '880100106': {
+    id: 'sku-1',
+    code: 'SKU-1023',
+    name: '수강가방M',
+    packingUnit: 6,
+  },
   '8809300': { id: 'sku-9', code: 'SKU-3300', name: '손거울' },
 };
 
@@ -118,14 +163,44 @@ function createServer(fake: Fake) {
       const code = decodeURIComponent(o.path.split('=')[1]);
       const sku = BARCODES[code];
       return sku
-        ? [{ id: sku.id, code: sku.code, name: sku.name, currentStock: 0, safetyStock: 0, barcodes: [{ id: `bc-${code}`, barcode: code, isPrimary: true, packingUnit: sku.packingUnit ?? null }] }]
+        ? [
+            {
+              id: sku.id,
+              code: sku.code,
+              name: sku.name,
+              currentStock: 0,
+              safetyStock: 0,
+              barcodes: [
+                {
+                  id: `bc-${code}`,
+                  barcode: code,
+                  isPrimary: true,
+                  packingUnit: sku.packingUnit ?? null,
+                },
+              ],
+            },
+          ]
         : [];
     }
     if (o.path.startsWith('/inventory/skus/search/advanced?')) {
-      return { items: [{ id: 'sku-9', code: 'SKU-3300', name: '손거울', currentStock: 0, safetyStock: 0 }], total: 1 };
+      return {
+        items: [
+          {
+            id: 'sku-9',
+            code: 'SKU-3300',
+            name: '손거울',
+            currentStock: 0,
+            safetyStock: 0,
+          },
+        ],
+        total: 1,
+      };
     }
     if (/\/boxes\/b-1\/receive$/.test(o.path)) {
-      sent.push({ body: o.body as Record<string, unknown>, key: o.idempotencyKey });
+      sent.push({
+        body: o.body as Record<string, unknown>,
+        key: o.idempotencyKey,
+      });
       const outcome = fake.receive?.() ?? RESULT;
       if (outcome instanceof Error) throw outcome;
       received = true;
@@ -142,21 +217,31 @@ function createServer(fake: Fake) {
   return { request, calls, sent, opens: () => opened };
 }
 
-
 function mount(runtime: WorkRuntime) {
-  return renderStation(() => <InboundBoxesScreen initial={{ shipmentId: 's-1', boxId: 'b-1' }} />, {
-    runtime,
-    prefs: stationPrefs(),
-    path: '/inbound',
-  });
+  return renderStation(
+    () => <InboundBoxesScreen initial={{ shipmentId: 's-1', boxId: 'b-1' }} />,
+    {
+      runtime,
+      prefs: stationPrefs(),
+      path: '/inbound',
+    }
+  );
 }
 
 async function setup(
   fake: Partial<Fake> = {},
-  opts: { operate?: boolean; store?: OperationStore; seed?: (runtime: WorkRuntime) => Promise<void> } = {}
+  opts: {
+    operate?: boolean;
+    store?: OperationStore;
+    seed?: (runtime: WorkRuntime) => Promise<void>;
+  } = {}
 ) {
   const server = createServer({ boxes: [view()], ...fake });
-  const runtime = createTestRuntime({ request: server.request }, { inboundShipmentOperate: opts.operate ?? true }, opts.store);
+  const runtime = createTestRuntime(
+    { request: server.request },
+    { inboundShipmentOperate: opts.operate ?? true },
+    opts.store
+  );
   await opts.seed?.(runtime);
   const rendered = mount(runtime);
   await ready();
@@ -167,7 +252,9 @@ async function setup(
 async function ready() {
   await screen.findByRole('region', { name: '상자 작업' });
   await screen.findByRole('table', { name: '상자 줄' });
-  await waitFor(() => expect(bar().queryByRole('button', { name: /Esc/ })).not.toBeNull());
+  await waitFor(() =>
+    expect(bar().queryByRole('button', { name: /Esc/ })).not.toBeNull()
+  );
   await act(async () => {});
 }
 
@@ -179,16 +266,23 @@ function row(key: string): HTMLElement {
   if (!found) throw new Error(`row ${key} not found`);
   return found;
 }
-const qtyCell = (key: string) => row(key).querySelector<HTMLElement>('[data-col="qty"]')!;
+const qtyCell = (key: string) =>
+  row(key).querySelector<HTMLElement>('[data-col="qty"]')!;
 const qty = (key: string) => qtyCell(key).getAttribute('data-qty');
 const cellState = (key: string) => qtyCell(key).getAttribute('data-state');
-const selectedRow = () => region().querySelector<HTMLElement>('tr[aria-selected="true"]')?.getAttribute('data-row') ?? null;
-const savedDraft = (runtime: WorkRuntime) => runtime.store.draft<BoxDraft | null>(DRAFT_ID);
+const selectedRow = () =>
+  region()
+    .querySelector<HTMLElement>('tr[aria-selected="true"]')
+    ?.getAttribute('data-row') ?? null;
+const savedDraft = (runtime: WorkRuntime) =>
+  runtime.store.draft<BoxDraft | null>(DRAFT_ID);
 const RECEIVE_PATH = '/inventory/inbound-shipments/s-1/boxes/b-1/receive';
 const DONE = 'L7 확정 — 적치 대기로 갔어요';
 const STALE = '앞서 보낸 확정이 취소됐어요 — 다시 세 주세요';
-const CANNOT_RECEIVE = '지금은 이 상자를 받을 수 없어요 — 상자를 다시 열어 확인해 주세요';
-const SHIPMENT_ENDED = '이 선적은 끝났거나 취소됐어요 — 관리자에게 확인해 주세요';
+const CANNOT_RECEIVE =
+  '지금은 이 상자를 받을 수 없어요 — 상자를 다시 열어 확인해 주세요';
+const SHIPMENT_ENDED =
+  '이 선적은 끝났거나 취소됐어요 — 관리자에게 확인해 주세요';
 const BLOCKED = '처리 여부를 먼저 확인해 주세요.';
 
 /** 네 줄을 다 채우고 보낸 초안 — 앱이 꺼지기 전에 F10 두 번까지 간 상태 */
@@ -211,11 +305,26 @@ function seedSent(draft: BoxDraft, outcome: 'confirmed' | 'rejected') {
       resource: 'inbound-shipment-box:b-1',
       path: RECEIVE_PATH,
       method: 'POST',
-      bodyJson: JSON.stringify({ ...draft.sentBody, contractVersion: 2, idempotencyKey: draft.key }),
+      bodyJson: JSON.stringify({
+        ...draft.sentBody,
+        contractVersion: 2,
+        idempotencyKey: draft.key,
+      }),
       createdAt: Date.now(),
     });
-    if (outcome === 'confirmed') await runtime.store.finish(draft.key, 'confirmed', RESULT);
-    else await runtime.store.finish(draft.key, 'rejected', undefined, 'BAD_REQUEST', undefined, undefined, undefined, 400);
+    if (outcome === 'confirmed')
+      await runtime.store.finish(draft.key, 'confirmed', RESULT);
+    else
+      await runtime.store.finish(
+        draft.key,
+        'rejected',
+        undefined,
+        'BAD_REQUEST',
+        undefined,
+        undefined,
+        undefined,
+        400
+      );
   };
 }
 /** 같은 상자에 결과를 모르는 확정 취소가 하나 남았다 — 러너가 이 상자의 다른 쓰기를 보내기 전에 막는다 */
@@ -226,14 +335,18 @@ async function seedUnresolvedCancel(runtime: WorkRuntime) {
     resource: 'inbound-shipment-box:b-1',
     path: `${RECEIVE_PATH}/cancel`,
     method: 'POST',
-    bodyJson: JSON.stringify({ contractVersion: 2, idempotencyKey: 'k-cancel' }),
+    bodyJson: JSON.stringify({
+      contractVersion: 2,
+      idempotencyKey: 'k-cancel',
+    }),
     createdAt: Date.now(),
   });
   await runtime.store.finish('k-cancel', 'uncertain');
 }
-const settle = () => act(async () => {
-  await new Promise((r) => setTimeout(r, 30));
-});
+const settle = () =>
+  act(async () => {
+    await new Promise((r) => setTimeout(r, 30));
+  });
 
 /** 네 줄을 다 채운다 — L1 리스트대로 40, L2 18, L3 400, L4 리스트대로 2 */
 async function fillAll() {
@@ -252,8 +365,11 @@ async function confirmTwice() {
 describe('상자 작업 — 칸', () => {
   it('처음엔 모든 칸이 빈칸이고 F10 → 오류음 + «빈칸 4줄», 커서가 첫 빈칸으로', async () => {
     await setup();
-    expect(screen.getByText('11월 2차 배편 · 상자 L7 · 11-20 도착')).toBeInTheDocument();
-    for (const id of ['L1', 'L2', 'L3', 'L4']) expect(cellState(`line:${id}`)).toBe('blank');
+    expect(
+      screen.getByText('11월 2차 배편 · 상자 L7 · 11-20 도착')
+    ).toBeInTheDocument();
+    for (const id of ['L1', 'L2', 'L3', 'L4'])
+      expect(cellState(`line:${id}`)).toBe('blank');
     await typeHuman(['ArrowDown', 'ArrowDown']);
     expect(selectedRow()).toBe('line:L3');
     press('F10');
@@ -298,8 +414,13 @@ describe('상자 작업 — 칸', () => {
     const { runtime } = await setup();
     await typeHuman(['ArrowDown', '9', 'ArrowDown']);
     press('Escape');
-    expect(await screen.findByText('상자 이름을 입력하거나 스캔하세요')).toBeInTheDocument();
-    expect((await savedDraft(runtime))?.cells.L2).toEqual({ qty: 9, method: 'counted' });
+    expect(
+      await screen.findByText('상자 이름을 입력하거나 스캔하세요')
+    ).toBeInTheDocument();
+    expect((await savedDraft(runtime))?.cells.L2).toEqual({
+      qty: 9,
+      method: 'counted',
+    });
   });
 });
 
@@ -313,7 +434,9 @@ describe('상자 작업 — 리스트대로', () => {
     expect(selectedRow()).toBe('line:L3');
     await waitFor(() => expect(keyButton(/F8/)).toBeNull());
     await typeHuman(['ArrowDown']);
-    await waitFor(() => expect(keyButton(/F8\s*리스트대로/)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(keyButton(/F8\s*리스트대로/)).toBeInTheDocument()
+    );
     // 숫자로 고친 «리스트대로» 칸은 센 것이 된다
     await typeHuman(['ArrowUp', 'ArrowUp', 'ArrowUp', '3']);
     expect(cellState('line:L1')).toBe('counted');
@@ -336,7 +459,11 @@ describe('상자 작업 — 스캔', () => {
   it('상자에 없는 SKU → «리스트에 없던 물건» 줄 + 주의음', async () => {
     await setup();
     scan('8809300');
-    await waitFor(() => expect(region().querySelector('tr[data-row="unplanned:sku-9"]')).not.toBeNull());
+    await waitFor(() =>
+      expect(
+        region().querySelector('tr[data-row="unplanned:sku-9"]')
+      ).not.toBeNull()
+    );
     expect(row('unplanned:sku-9')).toHaveTextContent('리스트에 없던 물건');
     expect(row('unplanned:sku-9')).toHaveTextContent('손거울');
     expect(qty('unplanned:sku-9')).toBe('1');
@@ -346,13 +473,19 @@ describe('상자 작업 — 스캔', () => {
     await waitFor(() => expect(keyButton(/F8/)).toBeNull());
     // 0 으로 만들면 줄을 지운다
     await typeHuman(['0']);
-    await waitFor(() => expect(region().querySelector('tr[data-row="unplanned:sku-9"]')).toBeNull());
+    await waitFor(() =>
+      expect(
+        region().querySelector('tr[data-row="unplanned:sku-9"]')
+      ).toBeNull()
+    );
   });
 
   it('모르는 바코드 → 오류음 + «등록되지 않은 바코드예요»', async () => {
     await setup();
     scan('0000000');
-    expect(await screen.findByText('등록되지 않은 바코드예요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('등록되지 않은 바코드예요')
+    ).toBeInTheDocument();
     expect(flash()).toBe('error');
     expect(cellState('line:L1')).toBe('blank');
   });
@@ -366,7 +499,11 @@ describe('상자 작업 — F9 리스트에 없던 물건', () => {
     fireEvent.change(input, { target: { value: '손거울' } });
     fireEvent.submit(input.closest('form')!);
     fireEvent.click(await screen.findByRole('button', { name: '손거울 선택' }));
-    await waitFor(() => expect(region().querySelector('tr[data-row="unplanned:sku-9"]')).not.toBeNull());
+    await waitFor(() =>
+      expect(
+        region().querySelector('tr[data-row="unplanned:sku-9"]')
+      ).not.toBeNull()
+    );
     expect(selectedRow()).toBe('unplanned:sku-9');
     expect(screen.queryByPlaceholderText('상품명·코드 검색')).toBeNull();
     await typeHuman(['3']);
@@ -379,14 +516,24 @@ describe('상자 작업 — 확정', () => {
     const { server, runtime } = await setup();
     await fillAll();
     scan('8809300');
-    await waitFor(() => expect(region().querySelector('tr[data-row="unplanned:sku-9"]')).not.toBeNull());
+    await waitFor(() =>
+      expect(
+        region().querySelector('tr[data-row="unplanned:sku-9"]')
+      ).not.toBeNull()
+    );
     await waitFor(() => expect(keyButton(/F10\s*확정/)).toBeInTheDocument());
     press('F10');
     const review = await screen.findByRole('region', { name: '확정 확인' });
-    expect(within(review).getByText('L7 확정 — 리스트와 다른 줄')).toBeInTheDocument();
+    expect(
+      within(review).getByText('L7 확정 — 리스트와 다른 줄')
+    ).toBeInTheDocument();
     expect(within(review).getByText('리스트 20 → 18')).toBeInTheDocument();
-    expect(within(review).getByText('이 상자 400 (합계 1,076 · 다른 상자 612)')).toBeInTheDocument();
-    expect(within(review).getByText('손거울 (리스트에 없던 물건)')).toBeInTheDocument();
+    expect(
+      within(review).getByText('이 상자 400 (합계 1,076 · 다른 상자 612)')
+    ).toBeInTheDocument();
+    expect(
+      within(review).getByText('손거울 (리스트에 없던 물건)')
+    ).toBeInTheDocument();
     // 같은 줄은 안 보인다
     expect(within(review).queryByText(/수강가방 미디엄/)).toBeNull();
     expect(server.sent).toHaveLength(0);
@@ -395,7 +542,9 @@ describe('상자 작업 — 확정', () => {
     expect(key).toBeTruthy();
     const opensBefore = server.opens();
     press('F10');
-    expect(await screen.findByText('L7 확정 — 적치 대기로 갔어요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('L7 확정 — 적치 대기로 갔어요')
+    ).toBeInTheDocument();
     // 확정 직전 한 번, 확정 뒤 결과 확인 한 번
     expect(server.opens()).toBe(opensBefore + 2);
     expect(server.sent).toHaveLength(1);
@@ -410,7 +559,10 @@ describe('상자 작업 — 확정', () => {
       unplanned: [{ skuId: 'sku-9', quantity: 1 }],
     });
     // 계약 v2 봉투는 러너가 붙인다 — 같은 키가 본문에도 실린다
-    expect(server.sent[0].body).toMatchObject({ contractVersion: 2, idempotencyKey: key });
+    expect(server.sent[0].body).toMatchObject({
+      contractVersion: 2,
+      idempotencyKey: key,
+    });
     await waitFor(async () => expect(await savedDraft(runtime)).toBeNull());
   });
 
@@ -420,14 +572,20 @@ describe('상자 작업 — 확정', () => {
     await settle();
     press('F10');
     expect(await screen.findByText('리스트와 같아요')).toBeInTheDocument();
-    await waitFor(() => expect(keyButton(/Esc\s*돌아가기/)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(keyButton(/Esc\s*돌아가기/)).toBeInTheDocument()
+    );
     press('Escape');
-    await waitFor(() => expect(screen.queryByRole('region', { name: '확정 확인' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: '확정 확인' })).toBeNull()
+    );
     expect(qty('line:L1')).toBe('40');
   });
 
   it('두 번째 F10 에서 예정 수량이 바뀐 리스트대로 칸이 있으면 보내지 않고 «관리자가 리스트를 고쳤어요 — 1줄 다시 확인»', async () => {
-    const changed = view({ lines: [{ ...LINES[0], expectedQty: 45 }, ...LINES.slice(1)] });
+    const changed = view({
+      lines: [{ ...LINES[0], expectedQty: 45 }, ...LINES.slice(1)],
+    });
     const { server } = await setup({ boxes: [view(), changed] });
     await fillAll();
     await confirmTwice();
@@ -445,9 +603,13 @@ describe('상자 작업 — 확정', () => {
     const { server, runtime } = await setup({ boxes: [view(), received] });
     await fillAll();
     await confirmTwice();
-    expect(await screen.findByText('다른 곳에서 이미 확정했어요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('다른 곳에서 이미 확정했어요')
+    ).toBeInTheDocument();
     expect(server.sent).toHaveLength(0);
-    await waitFor(() => expect(screen.queryByRole('region', { name: '상자 작업' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: '상자 작업' })).toBeNull()
+    );
     // 늦은 쪽이 넣던 수량은 버린다(§5.9)
     expect(await savedDraft(runtime)).toBeNull();
   });
@@ -455,19 +617,25 @@ describe('상자 작업 — 확정', () => {
   it('리스트에 없던 상자에 리스트에 없던 물건이 없으면 막는다', async () => {
     await setup({ boxes: [view({ origin: 'added', lines: [] })] });
     press('F10');
-    expect(await screen.findByText('리스트에 없던 물건을 하나 이상 넣어 주세요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('리스트에 없던 물건을 하나 이상 넣어 주세요')
+    ).toBeInTheDocument();
   });
 });
 
 describe('상자 작업 — 결과를 모를 때', () => {
   it('응답이 끊기면 칸이 잠기고 F10 은 같은 키·같은 본문으로 다시 — 다시 마운트해도 초안이 남는다', async () => {
     let offline = true;
-    const fake: Partial<Fake> = { receive: () => (offline ? new Error('network down') : RESULT) };
+    const fake: Partial<Fake> = {
+      receive: () => (offline ? new Error('network down') : RESULT),
+    };
     const first = await setup(fake);
     await fillAll();
     await confirmTwice();
     expect(await screen.findByText(UNCERTAIN)).toBeInTheDocument();
-    await waitFor(() => expect(keyButton(/F10\s*다시 보내기/)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(keyButton(/F10\s*다시 보내기/)).toBeInTheDocument()
+    );
     const firstKey = first.server.sent[0].key;
     expect(first.server.sent.every((s) => s.key === firstKey)).toBe(true);
     // 잠김 — 숫자 → 오류음, 칸 그대로
@@ -491,20 +659,25 @@ describe('상자 작업 — 결과를 모를 때', () => {
 
     offline = false;
     press('F10');
-    expect(await screen.findByText('L7 확정 — 적치 대기로 갔어요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('L7 확정 — 적치 대기로 갔어요')
+    ).toBeInTheDocument();
     const resent = first.server.sent.slice(before);
     expect(resent.length).toBeGreaterThan(0);
     for (const s of resent) {
       expect(s.key).toBe(firstKey);
       expect(s.body).toEqual(first.server.sent[0].body);
     }
-    await waitFor(async () => expect(await savedDraft(first.runtime)).toBeNull());
+    await waitFor(async () =>
+      expect(await savedDraft(first.runtime)).toBeNull()
+    );
   });
 
   it('4xx 거절 → 수량은 남고 새 키로 바뀐다(다음 전송의 키가 다르다)', async () => {
     let reject = true;
     const { server, runtime } = await setup({
-      receive: () => (reject ? new ApiError('POST → 400', 400, 'BAD_REQUEST') : RESULT),
+      receive: () =>
+        reject ? new ApiError('POST → 400', 400, 'BAD_REQUEST') : RESULT,
     });
     await fillAll();
     await confirmTwice();
@@ -512,7 +685,9 @@ describe('상자 작업 — 결과를 모를 때', () => {
     await waitFor(() => expect(flash()).toBe('error'));
     expect(screen.queryByText(UNCERTAIN)).toBeNull();
     expect(qty('line:L2')).toBe('18');
-    await waitFor(async () => expect((await savedDraft(runtime))?.key).not.toBe(server.sent[0].key));
+    await waitFor(async () =>
+      expect((await savedDraft(runtime))?.key).not.toBe(server.sent[0].key)
+    );
     const draft = await savedDraft(runtime);
     expect(draft?.sentBody ?? null).toBeNull();
     // 잠기지 않았다 — 고칠 수 있다
@@ -521,7 +696,9 @@ describe('상자 작업 — 결과를 모를 때', () => {
 
     reject = false;
     await confirmTwice();
-    expect(await screen.findByText('L7 확정 — 적치 대기로 갔어요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('L7 확정 — 적치 대기로 갔어요')
+    ).toBeInTheDocument();
     expect(server.sent).toHaveLength(2);
     expect(server.sent[1].key).not.toBe(server.sent[0].key);
     expect(server.sent[1].key).toBe(draft?.key);
@@ -534,20 +711,34 @@ describe('상자 작업 — 결과를 모를 때', () => {
     });
     await fillAll();
     await confirmTwice();
-    expect(await screen.findByText('다른 곳에서 이미 확정했어요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('다른 곳에서 이미 확정했어요')
+    ).toBeInTheDocument();
     // 처음 · 확정 직전 · 409 뒤 다시 읽기 · 확정된 상자로 다시 열기
     await waitFor(() => expect(server.opens()).toBe(4));
-    await waitFor(() => expect(screen.queryByRole('region', { name: '상자 작업' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: '상자 작업' })).toBeNull()
+    );
     expect(await savedDraft(runtime)).toBeNull();
   });
 });
 
 describe('상자 작업 — 다시 열기', () => {
   it('저장된 초안과 서버 줄이 어긋나면 «관리자가 리스트를 고쳤어요 — 1줄 다시 확인»', async () => {
-    const server = createServer({ boxes: [view({ lines: [{ ...LINES[0], expectedQty: 45 }, ...LINES.slice(1)] })] });
-    const runtime = createTestRuntime({ request: server.request }, { inboundShipmentOperate: true });
+    const server = createServer({
+      boxes: [
+        view({ lines: [{ ...LINES[0], expectedQty: 45 }, ...LINES.slice(1)] }),
+      ],
+    });
+    const runtime = createTestRuntime(
+      { request: server.request },
+      { inboundShipmentOperate: true }
+    );
     const old = setLineQty(createBoxDraft(view(), 'k-old'), 'L2', 18);
-    await runtime.store.draft<BoxDraft | null>(DRAFT_ID, () => ({ ...old, cells: { ...old.cells, L1: { qty: 40, method: 'list' } } }));
+    await runtime.store.draft<BoxDraft | null>(DRAFT_ID, () => ({
+      ...old,
+      cells: { ...old.cells, L1: { qty: 40, method: 'list' } },
+    }));
     mount(runtime);
     await ready();
     expect(await screen.findByText(LIST_CHANGED_1)).toBeInTheDocument();
@@ -577,7 +768,9 @@ describe('상자 작업 — 고침 라운드', () => {
   });
 
   it('두 번째 F10 의 다시 읽기가 실패하면 보내지 않는다', async () => {
-    const { server } = await setup({ boxes: [view(), new Error('network down')] });
+    const { server } = await setup({
+      boxes: [view(), new Error('network down')],
+    });
     await fillAll();
     await confirmTwice();
     await waitFor(() => expect(flash()).toBe('error'));
@@ -587,15 +780,21 @@ describe('상자 작업 — 고침 라운드', () => {
   });
 
   it('409 인데 다시 읽은 상자가 열려 있으면 수량은 남고 새 키로 — «지금은 이 상자를 받을 수 없어요»', async () => {
-    const { server, runtime } = await setup({ receive: () => new ConflictError('선적이 닫혔어요', 'CONFLICT') });
+    const { server, runtime } = await setup({
+      receive: () => new ConflictError('선적이 닫혔어요', 'CONFLICT'),
+    });
     await fillAll();
     await confirmTwice();
     await waitFor(() => expect(server.sent).toHaveLength(1));
-    await waitFor(async () => expect((await savedDraft(runtime))?.key).not.toBe(server.sent[0].key));
+    await waitFor(async () =>
+      expect((await savedDraft(runtime))?.key).not.toBe(server.sent[0].key)
+    );
     expect(await screen.findByText(CANNOT_RECEIVE)).toBeInTheDocument();
     expect(screen.queryByText('알 수 없는 오류가 발생했어요.')).toBeNull();
     expect(screen.queryByText('다른 곳에서 이미 확정했어요')).toBeNull();
-    expect(screen.getByRole('region', { name: '상자 작업' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('region', { name: '상자 작업' })
+    ).toBeInTheDocument();
     expect(qty('line:L2')).toBe('18');
     expect((await savedDraft(runtime))?.sentBody ?? null).toBeNull();
   });
@@ -613,7 +812,9 @@ describe('상자 작업 — 고침 라운드', () => {
       expect(await screen.findByText(SHIPMENT_ENDED)).toBeInTheDocument();
       expect(server.sent).toHaveLength(1);
       expect(flash()).toBe('error');
-      expect(screen.getByRole('region', { name: '상자 작업' })).toBeInTheDocument();
+      expect(
+        screen.getByRole('region', { name: '상자 작업' })
+      ).toBeInTheDocument();
       expect(qty('line:L2')).toBe('18');
       expect((await savedDraft(runtime))?.sentBody ?? null).toBeNull();
     }
@@ -641,7 +842,9 @@ describe('상자 작업 — 고침 라운드', () => {
     // 서버에 간 것이 없다
     expect(server.sent).toHaveLength(0);
     expect(screen.queryByText(UNCERTAIN)).toBeNull();
-    await waitFor(async () => expect((await savedDraft(runtime))?.sentBody ?? null).toBeNull());
+    await waitFor(async () =>
+      expect((await savedDraft(runtime))?.sentBody ?? null).toBeNull()
+    );
     expect((await savedDraft(runtime))?.key).toBe(key);
     await waitFor(() => expect(keyButton(/F10\s*확정/)).toBeInTheDocument());
     expect(keyButton(/다시 보내기/)).toBeNull();
@@ -662,21 +865,29 @@ describe('상자 작업 — 고침 라운드', () => {
       }
     );
     expect(await screen.findByText(UNCERTAIN)).toBeInTheDocument();
-    await waitFor(() => expect(keyButton(/F10\s*다시 보내기/)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(keyButton(/F10\s*다시 보내기/)).toBeInTheDocument()
+    );
     press('F10');
     expect(await screen.findByText(BLOCKED)).toBeInTheDocument();
     expect(server.sent).toHaveLength(0);
-    await waitFor(async () => expect((await savedDraft(runtime))?.sentBody ?? null).toBeNull());
+    await waitFor(async () =>
+      expect((await savedDraft(runtime))?.sentBody ?? null).toBeNull()
+    );
     expect((await savedDraft(runtime))?.key).toBe('k-sent');
     expect(qty('line:L2')).toBe('18');
   });
 
   it('기기의 확정 결과가 남았는데 상자가 다시 열려 있으면(그 사이 취소) «확정» 이 아니라 새 빈 초안', async () => {
     const draft = sentDraft('k-sent');
-    const { server, runtime } = await setup({}, { seed: seedSent(draft, 'confirmed') });
+    const { server, runtime } = await setup(
+      {},
+      { seed: seedSent(draft, 'confirmed') }
+    );
     expect(await screen.findByText(STALE)).toBeInTheDocument();
     expect(screen.queryByText(DONE)).toBeNull();
-    for (const id of ['L1', 'L2', 'L3', 'L4']) expect(cellState(`line:${id}`)).toBe('blank');
+    for (const id of ['L1', 'L2', 'L3', 'L4'])
+      expect(cellState(`line:${id}`)).toBe('blank');
     const fresh = await savedDraft(runtime);
     expect(fresh?.key).toBeTruthy();
     expect(fresh?.key).not.toBe('k-sent');
@@ -700,8 +911,13 @@ describe('상자 작업 — 고침 라운드', () => {
 
   it('기기의 거절 결과가 남았으면 잠김이 풀리고 수량은 남고 새 키로', async () => {
     const draft = sentDraft('k-sent');
-    const { server, runtime } = await setup({}, { seed: seedSent(draft, 'rejected') });
-    await waitFor(async () => expect((await savedDraft(runtime))?.key).not.toBe('k-sent'));
+    const { server, runtime } = await setup(
+      {},
+      { seed: seedSent(draft, 'rejected') }
+    );
+    await waitFor(async () =>
+      expect((await savedDraft(runtime))?.key).not.toBe('k-sent')
+    );
     const now = await savedDraft(runtime);
     expect(now?.sentBody ?? null).toBeNull();
     expect(now?.cells.L2).toEqual({ qty: 18, method: 'counted' });
@@ -724,7 +940,10 @@ describe('상자 작업 — 고침 라운드', () => {
         return base.get(id);
       },
     };
-    await setup({}, { store, seed: seedSent(sentDraft('k-sent'), 'confirmed') });
+    await setup(
+      {},
+      { store, seed: seedSent(sentDraft('k-sent'), 'confirmed') }
+    );
     expect(await screen.findByText(UNCERTAIN)).toBeInTheDocument();
     await typeHuman(['7']);
     expect(flash()).toBe('error');
@@ -736,7 +955,10 @@ describe('상자 작업 — 고침 라운드', () => {
     let failDelete = true;
     const store: OperationStore = {
       ...base,
-      draft: async <T,>(id: string, update?: (previous: T | undefined) => T) => {
+      draft: async <T,>(
+        id: string,
+        update?: (previous: T | undefined) => T
+      ) => {
         if (update && failDelete && update(undefined) === null) {
           failDelete = false;
           throw new Error('idb write failed');
@@ -757,7 +979,11 @@ describe('상자 작업 — 권한', () => {
   it('확정 권한이 없으면 F8~F10 이 없고 칸은 읽기 전용', async () => {
     const { queryClient } = await setup({}, { operate: false });
     // 권한을 읽은 뒤에도 — 읽기 전에 숨는 것만으로는 판정이 아니다
-    await waitFor(() => expect(queryClient.getQueryState(['work-permissions'])?.status).toBe('success'));
+    await waitFor(() =>
+      expect(queryClient.getQueryState(['work-permissions'])?.status).toBe(
+        'success'
+      )
+    );
     await waitFor(() => expect(keyButton(/Esc/)).toBeInTheDocument());
     expect(keyButton(/F8/)).toBeNull();
     expect(keyButton(/F9/)).toBeNull();

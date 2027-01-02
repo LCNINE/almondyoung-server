@@ -1,3 +1,6 @@
+import { and, eq } from 'drizzle-orm';
+import type { TxFor } from '@app/db';
+import { WalletSchema, charges } from '../schema';
 import type { Charge } from '../types';
 
 /**
@@ -12,4 +15,19 @@ export function ledgerLegChargeId(charge: Pick<Charge, 'id' | 'operation' | 'req
   if (charge.operation !== 'CAPTURE') return charge.id;
   const authorizeChargeId = charge.requestPayload?.['authorizeChargeId'];
   return typeof authorizeChargeId === 'string' && authorizeChargeId.length > 0 ? authorizeChargeId : charge.id;
+}
+
+/** 같은 결제분의 charge id — 원래 AUTHORIZE 와 그것을 캡처한 CAPTURE 들. 트랜잭션 안에서도 밖에서도 쓴다. */
+export async function legChargeIds(
+  db: Pick<TxFor<WalletSchema>, 'select'>,
+  charge: Pick<Charge, 'id' | 'intentId' | 'operation' | 'requestPayload'>,
+): Promise<string[]> {
+  const authorizeId = ledgerLegChargeId(charge);
+  const captures = await db
+    .select()
+    .from(charges)
+    .where(and(eq(charges.intentId, charge.intentId), eq(charges.operation, 'CAPTURE')));
+  const captureIds = captures.filter((c) => ledgerLegChargeId(c) === authorizeId).map((c) => c.id);
+
+  return [...new Set([charge.id, authorizeId, ...captureIds])];
 }

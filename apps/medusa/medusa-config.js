@@ -51,8 +51,8 @@ module.exports = defineConfig({
   presets: [require('@medusajs/ui-preset')],
 
   modules: [
-    // Modules.CACHE ("cache") — auth 모듈의 OIDC state 저장소. 기본값(cache-inmemory)을 사용하면
-    // 인메모리에만 저장되어 재시작 또는 다중 인스턴스 환경에서 "No state found" 오류가 발생
+    // Modules.CACHE ("cache") — 옛 캐시 모듈. Medusa 2.24 부터 auth 의 OIDC state 는 아래 caching 모듈에 저장된다.
+    // 기본값(cache-inmemory)으로 떨어지지 않게 Redis 로 둔다. 쓰는 곳이 없다고 확인되면 걷어 낸다.
     {
       resolve: '@medusajs/medusa/cache-redis',
       options: {
@@ -83,13 +83,14 @@ module.exports = defineConfig({
     },
     {
       resolve: '@medusajs/medusa/auth',
-      dependencies: [Modules.CACHE, ContainerRegistrationKeys.LOGGER],
+      // OIDC state·로그인 실패 횟수가 caching 에 저장된다. 인메모리면 재시작·다중 인스턴스에서 "No state found" 가 난다.
+      dependencies: [Modules.CACHING, Modules.LOCKING, ContainerRegistrationKeys.LOGGER],
       options: {
         providers: [
           // default provider
           {
             resolve: '@medusajs/medusa/auth-emailpass',
-            dependencies: [Modules.CACHE, ContainerRegistrationKeys.LOGGER],
+            dependencies: [Modules.CACHING, ContainerRegistrationKeys.LOGGER],
             id: 'emailpass',
             options: {
               hashConfig: {

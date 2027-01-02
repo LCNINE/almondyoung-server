@@ -31,8 +31,12 @@ export class WarehouseOperationConflict extends ConflictError {
   }
 }
 
+export function warehouseActorId(user: WarehouseActor): string | undefined {
+  return user?.userId ?? user?.id ?? user?.sub;
+}
+
 export function authenticatedWarehouseActor(user: WarehouseActor): string {
-  const actorId = user?.userId ?? user?.id ?? user?.sub;
+  const actorId = warehouseActorId(user);
   if (!actorId?.trim()) throw new UnauthorizedException('Authenticated actor is required');
   return actorId;
 }

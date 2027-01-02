@@ -9,7 +9,9 @@ import { ShoppingCart } from "lucide-react"
 import React, { useState } from "react"
 import { useTranslations } from "next-intl"
 import OptionSelect from "./option-select"
+import { readOptionValueImages, variantOptionImage } from "./option-images"
 import { AlmondDesignNotice } from "./almond-design-notice"
+import { withMainLabel } from "./main-item-label"
 import SelectedItemRow from "./selected-item-row"
 import AddonSelect from "./addon-select"
 import type { AddonChoice } from "@/lib/utils/addon-lines"
@@ -132,6 +134,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
       !!bundle.hiddenMemberQuantity) &&
     !isWelcomeMembership
   const summary = productQuantitySummary(product, pricingContext)
+  const optionImages = readOptionValueImages(product.metadata)
   const hasAddons = addonChoices.length > 0
   const instantPurchase =
     isSimple && !hasBundles && !hasAddons && !purchaseHidden
@@ -169,7 +172,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="border-mint-deep/30 bg-mint-tint text-foreground flex min-h-11 w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-xl border px-3 py-2 text-left text-sm font-bold"
+              className="text-foreground flex min-h-9 w-full flex-wrap items-center justify-between gap-x-2 text-left text-sm"
             >
               <span>
                 {tQuantity(
@@ -181,7 +184,9 @@ const MobileActions: React.FC<MobileActionsProps> = ({
                   { count: summary.minQuantity, percent: summary.percent }
                 )}
               </span>
-              <span className="text-mint-deep">{tQuantity("viewBundles")}</span>
+              <span className="text-muted-foreground">
+                {tQuantity("viewBundles")}
+              </span>
             </button>
           )}
           <PrintSourceButtons
@@ -299,6 +304,8 @@ const MobileActions: React.FC<MobileActionsProps> = ({
                     variants={product.variants}
                     selectedOptions={options}
                     selectedValues={selectedValuesMap[option.id]}
+                    optionImages={optionImages}
+                    viewerVariant="fullscreen"
                     disabled={isPending}
                   />
                 ))}
@@ -319,16 +326,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
                 product={product}
                 context={pricingContext}
                 focusVariant={focusItem?.variant}
-                quantity={focusItem?.quantity}
-                onSelect={
-                  focusItem
-                    ? (q) =>
-                        updateQuantity(
-                          focusItem.variantId,
-                          q - focusItem.quantity
-                        )
-                    : undefined
-                }
+                showWhenFocused={false}
                 className="py-3"
               />
             )}
@@ -341,8 +339,18 @@ const MobileActions: React.FC<MobileActionsProps> = ({
                   {selectedItems.map((item) => (
                     <SelectedItemRow
                       key={item.variantId}
-                      item={item}
+                      item={withMainLabel(
+                        item,
+                        product,
+                        isSimple,
+                        selectedAddons.length > 0
+                      )}
                       product={product}
+                      imageFileId={variantOptionImage(
+                        item.variant,
+                        product.options,
+                        optionImages
+                      )}
                       size="sm"
                       directInputDisabled={isWelcomeMembership}
                       onDecrement={() => updateQuantity(item.variantId, -1)}

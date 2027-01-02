@@ -1,6 +1,10 @@
 import type { DbTx } from '../../inventory/schema/inventory.schema';
 import type { FulfillmentCommandService } from '../services/fulfillment-command.service';
-import { ConsignmentHandoverEmptyError, ConsignmentHandoverStaleError } from './consignment-handover.errors';
+import {
+  ConsignmentHandoverEmptyError,
+  ConsignmentHandoverStaleError,
+  ConsignmentRevocationStaleError,
+} from './consignment-handover.errors';
 import type { ConsignmentHandoverFact } from './consignment-handover.judge';
 import { ConsignmentHandoverManager } from './consignment-handover.manager';
 import type {
@@ -47,6 +51,10 @@ function setup(targets: ConsignmentHandoverTarget[], existing: ConsignmentHandov
       lockedWith.push(ids);
       return targets;
     },
+    lockAndJudgeShipments: (_tx, _holderId, ids) => {
+      lockedWith.push(ids);
+      return Promise.resolve(targets.filter((t) => ids.includes(t.shipmentId)));
+    },
   };
   return { manager: new ConsignmentHandoverManager(commands, store, targetPort), saved, calls, lockedWith };
 }
@@ -56,6 +64,7 @@ const target = (o: Partial<ConsignmentHandoverTarget>): ConsignmentHandoverTarge
   handoverDispatchAttemptId: 'a-1',
   trackingNo: '900000000001',
   salesOrderIds: ['o-1'],
+  attention: null,
   ...o,
 });
 
@@ -70,7 +79,12 @@ describe('위탁 송장 전달 기록', () => {
         salesOrderIds: ['o-2', 'o-3'],
       }),
     ]);
-    const result = await manager.record({ holderId: 'h', dispatchAttemptIds: ['a-2', 'a-1'] }, 'k-1', actor, NOW);
+    const result = await manager.record(
+      { holderId: 'h', dispatchAttemptIds: ['a-2', 'a-1'], method: 'excel' },
+      'k-1',
+      actor,
+      NOW,
+    );
     expect(result).toEqual({ recorded: 2, handedOverAt: NOW.toISOString(), previouslyRecorded: [] });
     expect(saved).toEqual([
       {
@@ -80,6 +94,8 @@ describe('위탁 송장 전달 기록', () => {
         trackingNo: '900000000001',
         handedOverAt: NOW,
         recordedBy: 'u-2',
+        method: 'excel',
+        kind: 'handover',
       },
       {
         dispatchAttemptId: 'a-2',
@@ -88,6 +104,8 @@ describe('위탁 송장 전달 기록', () => {
         trackingNo: '900000000002',
         handedOverAt: NOW,
         recordedBy: 'u-2',
+        method: 'excel',
+        kind: 'handover',
       },
     ]);
   });
@@ -95,7 +113,7 @@ describe('위탁 송장 전달 기록', () => {
   it('하나라도 지금 알릴 번호가 아니면 아무것도 남기지 않고 다시 불러오라고 거절한다', async () => {
     const { manager, saved } = setup([target({ handoverDispatchAttemptId: 'a-new' })]);
     await expect(
-      manager.record({ holderId: 'h', dispatchAttemptIds: ['a-1'] }, 'k-1', actor, NOW),
+      manager.record({ holderId: 'h', dispatchAttemptIds: ['a-1'], method: 'excel' }, 'k-1', actor, NOW),
     ).rejects.toBeInstanceOf(ConsignmentHandoverStaleError);
     expect(saved).toEqual([]);
   });
@@ -103,15 +121,15 @@ describe('위탁 송장 전달 기록', () => {
   it('다른 화주 상자의 출고는 판정에 나오지 않아 바뀐 번호로 거절한다', async () => {
     const { manager } = setup([]);
     await expect(
-      manager.record({ holderId: 'h', dispatchAttemptIds: ['a-x'] }, 'k-1', actor, NOW),
+      manager.record({ holderId: 'h', dispatchAttemptIds: ['a-x'], method: 'excel' }, 'k-1', actor, NOW),
     ).rejects.toBeInstanceOf(ConsignmentHandoverStaleError);
   });
 
   it('빈 묶음은 받지 않는다', async () => {
     const { manager } = setup([]);
-    await expect(manager.record({ holderId: 'h', dispatchAttemptIds: [] }, 'k-1', actor, NOW)).rejects.toBeInstanceOf(
-      ConsignmentHandoverEmptyError,
-    );
+    await expect(
+      manager.record({ holderId: 'h', dispatchAttemptIds: [], method: 'excel' }, 'k-1', actor, NOW),
+    ).rejects.toBeInstanceOf(ConsignmentHandoverEmptyError);
   });
 
   it('다른 담당자가 같은 번호를 먼저 남겼으면 그대로 하나 더 남기고 앞선 기록을 알려 준다', async () => {
@@ -122,9 +140,16 @@ describe('위탁 송장 전달 기록', () => {
       trackingNo: '900000000001',
       handedOverAt: new Date('2026-01-05T02:55:00Z'),
       recordedBy: 'u-1',
+      method: 'excel',
+      kind: 'handover',
     };
     const { manager, saved } = setup([target({})], [earlier]);
-    const result = await manager.record({ holderId: 'h', dispatchAttemptIds: ['a-1'] }, 'k-2', actor, NOW);
+    const result = await manager.record(
+      { holderId: 'h', dispatchAttemptIds: ['a-1'], method: 'excel' },
+      'k-2',
+      actor,
+      NOW,
+    );
     expect(result.previouslyRecorded).toEqual([
       { dispatchAttemptId: 'a-1', recordedBy: 'u-1', handedOverAt: '2026-01-05T02:55:00.000Z' },
     ]);
@@ -139,6 +164,8 @@ describe('위탁 송장 전달 기록', () => {
       trackingNo: '900000000001',
       handedOverAt: new Date(at),
       recordedBy,
+      method: 'excel',
+      kind: 'handover',
     });
     const otherNumber: ConsignmentHandoverFact = {
       ...earlier('u-1', '2026-01-05T02:59:00Z'),
@@ -154,7 +181,12 @@ describe('위탁 송장 전달 기록', () => {
         otherNumber,
       ],
     );
-    const result = await manager.record({ holderId: 'h', dispatchAttemptIds: ['a-1'] }, 'k-4', actor, NOW);
+    const result = await manager.record(
+      { holderId: 'h', dispatchAttemptIds: ['a-1'], method: 'excel' },
+      'k-4',
+      actor,
+      NOW,
+    );
     expect(result.previouslyRecorded).toEqual([
       { dispatchAttemptId: 'a-1', recordedBy: 'u-3', handedOverAt: '2026-01-05T02:10:00.000Z' },
       { dispatchAttemptId: 'a-1', recordedBy: 'u-1', handedOverAt: '2026-01-05T02:30:00.000Z' },
@@ -166,11 +198,111 @@ describe('위탁 송장 전달 기록', () => {
       target({}),
       target({ shipmentId: 's-2', handoverDispatchAttemptId: 'a-2' }),
     ]);
-    await manager.record({ holderId: 'h', dispatchAttemptIds: ['a-2', 'a-1', 'a-2'] }, ' k-3 ', actor, NOW);
+    await manager.record(
+      { holderId: 'h', dispatchAttemptIds: ['a-2', 'a-1', 'a-2'], method: 'excel' },
+      ' k-3 ',
+      actor,
+      NOW,
+    );
     expect(calls[0]).toMatchObject({
       commandType: 'consignment_waybill_handover',
-      canonicalRequest: { holderId: 'h', ids: ['a-1', 'a-2'], actorId: 'u-2' },
+      canonicalRequest: { holderId: 'h', ids: ['a-1', 'a-2'], method: 'excel', actorId: 'u-2' },
     });
     expect(lockedWith[0]).toEqual(['a-1', 'a-2']);
+  });
+});
+
+describe('알린 옛 번호가 무효라고 알린 기록', () => {
+  const handed = (o: Partial<ConsignmentHandoverFact>): ConsignmentHandoverFact => ({
+    dispatchAttemptId: 'a-old',
+    shipmentId: 's-1',
+    salesOrderIds: ['o-1'],
+    trackingNo: '900000000001',
+    handedOverAt: new Date('2026-01-05T01:00:00Z'),
+    recordedBy: 'u-1',
+    method: 'excel',
+    kind: 'handover',
+    ...o,
+  });
+  const recalled = target({ handoverDispatchAttemptId: null, trackingNo: null, attention: 'no_current_number' });
+
+  it('지금 번호가 없는 상자에서 알렸던 번호마다 무효 알림을 남긴다 — 알린 번호·방식·담당자·시각', async () => {
+    const { manager, saved } = setup(
+      [recalled],
+      [handed({}), handed({ dispatchAttemptId: 'a-older', trackingNo: '900000000000' })],
+    );
+    const result = await manager.revoke({ holderId: 'h', shipmentIds: ['s-1'], method: 'phone' }, 'k-r1', actor, NOW);
+    expect(result).toEqual({ revoked: 2, revokedAt: NOW.toISOString(), previouslyRevoked: [] });
+    expect(saved.filter((h) => h.kind === 'revoke')).toEqual([
+      expect.objectContaining({
+        dispatchAttemptId: 'a-old',
+        trackingNo: '900000000001',
+        method: 'phone',
+        recordedBy: 'u-2',
+      }),
+      expect.objectContaining({
+        dispatchAttemptId: 'a-older',
+        trackingNo: '900000000000',
+        method: 'phone',
+        recordedBy: 'u-2',
+      }),
+    ]);
+  });
+
+  it('지금 번호가 있는 상자는 무효를 알릴 상자가 아니라 아무것도 남기지 않고 거절한다', async () => {
+    const { manager, saved } = setup([target({})], [handed({})]);
+    await expect(
+      manager.revoke({ holderId: 'h', shipmentIds: ['s-1'], method: 'phone' }, 'k-r2', actor, NOW),
+    ).rejects.toBeInstanceOf(ConsignmentRevocationStaleError);
+    expect(saved).toHaveLength(1);
+  });
+
+  it('알린 기록이 없는 상자도 거절한다', async () => {
+    const { manager } = setup([recalled]);
+    await expect(
+      manager.revoke({ holderId: 'h', shipmentIds: ['s-1'], method: 'phone' }, 'k-r3', actor, NOW),
+    ).rejects.toBeInstanceOf(ConsignmentRevocationStaleError);
+  });
+
+  it('다른 담당자가 먼저 무효를 알렸으면 새로 남기지 않고 앞선 기록을 알려 준다', async () => {
+    const earlierRevoke = handed({
+      kind: 'revoke',
+      method: 'messenger',
+      recordedBy: 'u-1',
+      handedOverAt: new Date('2026-01-05T02:00:00Z'),
+    });
+    const { manager, saved } = setup([recalled], [handed({}), earlierRevoke]);
+    const result = await manager.revoke({ holderId: 'h', shipmentIds: ['s-1'], method: 'phone' }, 'k-r4', actor, NOW);
+    expect(result).toEqual({
+      revoked: 0,
+      revokedAt: NOW.toISOString(),
+      previouslyRevoked: [
+        {
+          shipmentId: 's-1',
+          dispatchAttemptId: 'a-old',
+          recordedBy: 'u-1',
+          handedOverAt: '2026-01-05T02:00:00.000Z',
+          method: 'messenger',
+        },
+      ],
+    });
+    expect(saved).toHaveLength(2);
+  });
+
+  it('같은 묶음은 순서·중복과 상관없이 같은 요청으로 본다', async () => {
+    const { manager, calls, lockedWith } = setup([recalled], [handed({})]);
+    await manager.revoke({ holderId: 'h', shipmentIds: ['s-1', 's-1'], method: 'phone' }, 'k-r5', actor, NOW);
+    expect(calls[0]).toMatchObject({
+      commandType: 'consignment_waybill_revocation',
+      canonicalRequest: { holderId: 'h', shipmentIds: ['s-1'], method: 'phone', actorId: 'u-2' },
+    });
+    expect(lockedWith[0]).toEqual(['s-1']);
+  });
+
+  it('빈 묶음은 받지 않는다', async () => {
+    const { manager } = setup([]);
+    await expect(
+      manager.revoke({ holderId: 'h', shipmentIds: [], method: 'phone' }, 'k-r6', actor, NOW),
+    ).rejects.toBeInstanceOf(ConsignmentHandoverEmptyError);
   });
 });

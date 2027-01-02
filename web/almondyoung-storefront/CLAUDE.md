@@ -6,7 +6,7 @@
 
 **UI(컴포넌트·화면·스타일)를 만들거나 수정할 때는 반드시 [`DESIGN.md`](./DESIGN.md)를 먼저 읽고 그 규격(Karrot/Seed Design 기반)을 따른다.** 색·라운드·보더·포커스링은 `src/styles/globals.css`의 CSS 변수에 이미 매핑돼 있으니 하드코딩 hex 대신 시맨틱 유틸을 쓴다.
 
-- 색은 라이브 팔레트(DESIGN.md 2장). 기본 버튼·강조 `bg-primary` = 주황 `#ffa500` · 헤더 `bg-header-background`(스톤) · 공지 띠 `bg-header-border` · 섹션 제목 강조 낱말 `text-mint` · 할인 `text-pink-deep` · 멤버십 가격은 주황
+- 색은 라이브 팔레트(DESIGN.md 2장). 기본 버튼·강조 `bg-primary` = 주황 `#ffa500` · 헤더 `bg-header-background`(스톤) · 공지 띠 `bg-header-border` · 섹션 제목 강조 낱말 `text-mint` · 할인율·할인 금액 `text-red-500`(상세·장바구니·결제 공통) · 멤버십 가격은 주황
 - `mint`·`pink`·`purple`·`ink` 는 역할 이름으로 남은 토큰이고 값은 라이브 색이다(mint·purple=주황, pink=빨강, ink=`#20232a`)
 - 텍스트 `text-foreground`(#000000) · 보조 `text-muted-foreground`
 - 면 `bg-muted`(#f7f8f9)·`bg-secondary`(#f3f4f5) · 보더 `border-border`(#d9d9d9)
@@ -519,7 +519,7 @@ curl -s -X POST http://localhost:8000/api/revalidate \
 
 ## 성능 최적화 규칙
 
-> 상세 규칙은 Vercel React Best Practices 기반 (`.cursorrules` 참고)
+> Vercel React Best Practices 기반
 
 ### Bundle Size
 
@@ -558,6 +558,3 @@ products.map((product) => ({
 6. **날짜 포맷팅 시 `toLocaleDateString`, `Intl.DateTimeFormat`, `date-fns`의 `format()`을 직접 호출하지 마세요.** 반드시 `formatDate`(`@/lib/utils/format-date`)를 사용합니다.
 7. **한국어 문자열을 하드코딩하지 마세요.** 사용자에게 노출되는 모든 텍스트(JSX, toast, aria-label, placeholder, zod 에러 메시지 포함)는 `next-intl` 의 `t()` 로 참조하고 `src/i18n/messages/{ko,en,ja}/<namespace>.json` 세 파일에 모두 키를 추가합니다 (namespace 단위로 파일이 분리되어 있음).
 
-## 참고 문서
-
-- `/.cursorrules` - Cursor 에디터 규칙 (동일 규칙 적용)

@@ -10,6 +10,34 @@ jest.mock('./cs-case.client', () => ({
 
 beforeEach(() => mockGetCsCaseBrief.mockReset());
 
+it('통합 목록에서 연 CS 건도 중요 표시를 상세에 남긴다', async () => {
+  mockGetCsCaseBrief.mockResolvedValue({
+    id: 'case-a',
+    status: 'open',
+    subject: '상담 제목',
+    description: null,
+    priority: 'high',
+    contactReason: null,
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel
+        orderId="order-a"
+        timeline={timeline('order-a', 'case-a')}
+        requestedCaseId="case-a"
+        showPicker={false}
+      />
+    </QueryClientProvider>
+  );
+
+  expect(await screen.findByText('중요')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'CS 건 1' })).toBeNull();
+});
+
 const timeline = (orderId: string, caseId: string) => [
   {
     id: 'link-1',
@@ -30,6 +58,8 @@ it('주문에서 확인된 CS 건을 고를 때만 상세를 읽고 주문을 �
     status: 'pending',
     subject: '배송지 확인',
     description: null,
+    priority: 'high',
+    contactReason: null,
   });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -45,8 +75,14 @@ it('주문에서 확인된 CS 건을 고를 때만 상세를 읽고 주문을 �
 
   expect(mockGetCsCaseBrief).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'CS 건 1' }));
-  expect(await screen.findByText('배송지 확인')).toBeTruthy();
+  expect((await screen.findAllByText('배송지 확인')).length).toBeGreaterThan(0);
+  expect(
+    screen.getByRole('button', { name: /배송지 확인.*중요/ })
+  ).toBeTruthy();
+  expect(screen.getByTitle('배송지 확인').className).toContain('truncate');
+  expect(screen.getByText('중요')).toBeTruthy();
   expect(screen.getByText('상태: 대기')).toBeTruthy();
+  expect(screen.getByText('문의 사유: 사유 없음')).toBeTruthy();
   expect(mockGetCsCaseBrief).toHaveBeenCalledWith('case-a');
   expect(view.container.textContent).not.toContain('case-a');
 
@@ -59,8 +95,37 @@ it('주문에서 확인된 CS 건을 고를 때만 상세를 읽고 주문을 �
     </QueryClientProvider>
   );
 
-  await waitFor(() => expect(screen.queryByText('배송지 확인')).toBeNull());
+  await waitFor(() =>
+    expect(screen.queryAllByText('배송지 확인')).toHaveLength(0)
+  );
   expect(mockGetCsCaseBrief).toHaveBeenCalledTimes(1);
+});
+
+it('새 코드값을 모르는 연결 건도 사유만 알 수 없음으로 표시한다', async () => {
+  mockGetCsCaseBrief.mockResolvedValue({
+    id: 'case-a',
+    status: 'open',
+    subject: '합성 상담',
+    description: null,
+    priority: 'normal',
+    contactReason: 'unrecognized',
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel
+        orderId="order-a"
+        timeline={timeline('order-a', 'case-a')}
+        requestedCaseId="case-a"
+      />
+    </QueryClientProvider>
+  );
+
+  expect(await screen.findByText('문의 사유: 알 수 없는 사유')).toBeTruthy();
+  expect(screen.getByText('상태: 처리 중')).toBeTruthy();
 });
 
 it('연결된 CS 건 조회 실패 뒤 같은 건을 다시 읽을 수 있다', async () => {
@@ -71,6 +136,7 @@ it('연결된 CS 건 조회 실패 뒤 같은 건을 다시 읽을 수 있다', 
       status: 'open',
       subject: '처리 확인',
       description: null,
+      priority: 'normal',
     });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -88,7 +154,7 @@ it('연결된 CS 건 조회 실패 뒤 같은 건을 다시 읽을 수 있다', 
   fireEvent.click(screen.getByRole('button', { name: 'CS 건 1' }));
   fireEvent.click(await screen.findByRole('button', { name: '다시 시도' }));
 
-  expect(await screen.findByText('처리 확인')).toBeTruthy();
+  expect((await screen.findAllByText('처리 확인')).length).toBeGreaterThan(0);
   expect(mockGetCsCaseBrief).toHaveBeenCalledTimes(2);
 });
 
@@ -108,4 +174,87 @@ it('연결 정보가 빠진 응답을 연결 건 없음으로 단정하지 않�
   ).toBeTruthy();
   expect(screen.queryByText('연결된 CS 건이 없습니다.')).toBeNull();
   expect(mockGetCsCaseBrief).not.toHaveBeenCalled();
+});
+
+it('새 접수 성공 후 주문 연결 건이 확인되면 해당 CS 건을 자동 선택한다', async () => {
+  mockGetCsCaseBrief.mockResolvedValue({
+    id: 'case-new',
+    status: 'closed',
+    subject: '처리 완료',
+    description: null,
+    priority: 'normal',
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel
+        orderId="order-a"
+        timeline={timeline('order-a', 'case-new')}
+        requestedCaseId="case-new"
+      />
+    </QueryClientProvider>
+  );
+
+  expect((await screen.findAllByText('처리 완료')).length).toBeGreaterThan(0);
+  expect(mockGetCsCaseBrief).toHaveBeenCalledWith('case-new');
+});
+
+it('제목이 가려졌으면 연결 건 단추에는 번호만 남긴다', async () => {
+  mockGetCsCaseBrief.mockResolvedValue({
+    id: 'case-masked',
+    status: 'open',
+    subject: '[가림]',
+    description: null,
+    priority: 'normal',
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel
+        orderId="order-a"
+        timeline={timeline('order-a', 'case-masked')}
+      />
+    </QueryClientProvider>
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'CS 건 1' }));
+  await screen.findByText('상태: 처리 중');
+
+  const button = screen.getByRole('button', { name: 'CS 건 1' });
+  expect(button.textContent).toBe('CS 건 1');
+  expect(button.querySelector('[title]')).toBeNull();
+});
+
+it('별표가 있는 정상 제목은 연결 건 단추에 그대로 보인다', async () => {
+  mockGetCsCaseBrief.mockResolvedValue({
+    id: 'case-star',
+    status: 'open',
+    subject: '5*5 사이즈 문의',
+    description: null,
+    priority: 'normal',
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel
+        orderId="order-a"
+        timeline={timeline('order-a', 'case-star')}
+      />
+    </QueryClientProvider>
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'CS 건 1' }));
+  await screen.findByText('상태: 처리 중');
+
+  expect(screen.getByRole('button', { name: '5*5 사이즈 문의' })).toBeTruthy();
+  expect(screen.getByTitle('5*5 사이즈 문의')).toBeTruthy();
 });

@@ -57,8 +57,12 @@ import { SellmateWaybillReader } from './sellmate-waybill/sellmate-waybill.reade
 import { SellmateWaybillService } from './sellmate-waybill/sellmate-waybill.service';
 import { OrderWorkViewController } from './order-work-view/order-work-view.controller';
 import { OrderWorkViewReader } from './order-work-view/order-work-view.reader';
+import { OrderCsCaseCountsReader } from './order-work-view/order-cs-case-counts.reader';
 import { SalesOrderDetailExtrasReader } from './services/sales-order-detail-extras.reader';
 import { SalesOrderListViewService } from './services/sales-order-list-view.service';
+import { SalesOrderSearchAccessService } from './services/sales-order-search-access.service';
+import { RelatedOrdersReader } from './related-orders/related-orders.reader';
+import { RelatedOrdersService } from './related-orders/related-orders.service';
 import { OrderWorkViewService } from './order-work-view/order-work-view.service';
 import { SalesOrderExportController } from './sales-order-export/sales-order-export.controller';
 import { SalesOrderExportManager } from './sales-order-export/sales-order-export.manager';
@@ -208,8 +212,12 @@ import { SalesOrderLookupService } from './internal/sales-order-lookup.service';
     SellmateWaybillReader,
     SellmateWaybillService,
     OrderWorkViewReader,
+    OrderCsCaseCountsReader,
     SalesOrderDetailExtrasReader,
     SalesOrderListViewService,
+    SalesOrderSearchAccessService,
+    RelatedOrdersReader,
+    RelatedOrdersService,
     OrderWorkViewService,
     SalesOrderExportReader,
     SalesOrderExportManager,
@@ -250,6 +258,7 @@ import { SalesOrderLookupService } from './internal/sales-order-lookup.service';
     SalesOrderQueryService, // Fulfillment BC (FO 생성 시 SO/라인 조회)
     ChannelCancelRequestService, // Fulfillment BC (리컨실러 36번 — 정산 재발행)
     StoreSalesOrdersService, // 와우프레스 발주 어드민 (취소 마무리 뒤 운영자 취소)
+    WalletRefundClient, // Fulfillment BC: FO 생성 전 Wallet 완료 환불 확인
     OrderCancellation, // 주문 편집 관문(위임 편집)
     ChannelCancelRequestReader, // 주문 편집 관문(위임 편집)
     ExtraSendLineCreator, // 주문 편집 관문(보낼 것 더하기)

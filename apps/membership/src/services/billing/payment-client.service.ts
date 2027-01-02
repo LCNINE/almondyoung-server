@@ -42,6 +42,18 @@ export interface WalletRefundResponse {
   }>;
 }
 
+/** wallet 이 관리자 송금 환불에 붙이는 reason_code 앞부분. 뒤에 계약 id 가 붙는다(wallet MANUAL_TRANSFER_REASON_PREFIX) */
+export const MANUAL_TRANSFER_REASON_PREFIX = 'MEMBERSHIP_MANUAL_TRANSFER:';
+
+/** wallet `GET /v1/payment-intents/:id/refunds` 의 한 행 */
+export interface WalletRefundListItem {
+  id: string;
+  status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
+  amount: number;
+  reasonCode: string | null;
+  execution: 'AUTO' | 'MANUAL';
+}
+
 /** 환불 실행 결과. PENDING 은 수동 송금/확정 대기(무통장 등). */
 export interface RefundOutcome {
   status: 'SUCCEEDED' | 'PENDING' | 'FAILED';
@@ -551,6 +563,45 @@ export class PaymentClientService {
     );
 
     return this.interpretRefundResponse(response.data, amount);
+  }
+
+  /** 관리자가 이미 송금한 환불을 wallet 에도 남긴다. 같은 계약의 중복 기록은 wallet 의 reason_code 유니크가 막는다 */
+  async recordSettledManualRefund(
+    intentId: string,
+    amount: number,
+    contractId: string,
+  ): Promise<{ recorded: boolean }> {
+    const { url: walletApiUrl, key: walletApiKey } = this.getWalletConfig();
+
+    // 멱등 키는 호출마다 새로 만든다. 같은 키면 실패 응답이 재생돼 다시 눌러도 같은 실패만 받는다
+    const response = await firstValueFrom(
+      this.httpService.post<{ recorded: boolean }>(
+        `${walletApiUrl}/v1/payment-intents/${intentId}/refund/manual-settled`,
+        { amount, reference: contractId },
+        {
+          headers: {
+            Authorization: `Bearer ${walletApiKey}`,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': randomUUID(),
+          },
+        },
+      ),
+    );
+
+    return { recorded: response.data?.recorded === true };
+  }
+
+  /** wallet 이 이 결제에 만든 환불 목록(상태 무관, 만든 순서) */
+  async listWalletRefunds(intentId: string): Promise<WalletRefundListItem[]> {
+    const { url: walletApiUrl, key: walletApiKey } = this.getWalletConfig();
+
+    const response = await firstValueFrom(
+      this.httpService.get<WalletRefundListItem[]>(`${walletApiUrl}/v1/payment-intents/${intentId}/refunds`, {
+        headers: { Authorization: `Bearer ${walletApiKey}` },
+      }),
+    );
+
+    return response.data ?? [];
   }
 
   /**

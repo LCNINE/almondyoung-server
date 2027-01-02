@@ -4,7 +4,11 @@ import { toast } from 'sonner';
 import { X } from 'lucide-react';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
-import { useSkuGroupMembers, useRemoveSkuFromGroup } from '@/lib/services/inventory';
+import {
+  removeSkuFromGroupErrorText,
+  useRemoveSkuFromGroup,
+  useSkuGroupMembers,
+} from '@/lib/services/inventory';
 import { Can } from '@/components/auth/can';
 import type { SkuGroupResponseDto } from '@/lib/types/dto/inventory';
 
@@ -26,9 +30,8 @@ export function MembersDrawer({ group, open, onOpenChange }: Props) {
     try {
       await removeMutation.mutateAsync({ skuId, groupId: group.id });
       toast.success(`${skuName} 이(가) 그룹에서 제거되었습니다.`);
-    } catch (e: any) {
-      const msg = e?.response?.data?.message ?? e?.message ?? '제거에 실패했습니다.';
-      toast.error(msg);
+    } catch (e) {
+      toast.error(removeSkuFromGroupErrorText(e, '제거에 실패했습니다.'));
     }
   };
 

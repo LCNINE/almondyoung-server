@@ -7,6 +7,7 @@ export default defineConfig({
   schema: [
     './apps/core/src/modules/catalog/schema/catalog.schema.ts',
     './apps/core/src/modules/inventory/schema/inventory.schema.ts',
+    './apps/core/src/modules/inventory/label-queue/label-queue.schema.ts',
     './apps/core/src/modules/library/schema/library.schema.ts',
     './apps/core/src/modules/customer-service/schema/customer-service.schema.ts',
     './apps/core/src/modules/archive/schema/archive.schema.ts',

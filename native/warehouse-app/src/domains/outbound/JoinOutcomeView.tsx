@@ -20,7 +20,9 @@ export function JoinOutcomeView({
   if (outcome.kind === 'join_blocked') {
     return (
       <div role="alert" className="space-y-1">
-        <p className="font-medium">넣지 못했어요 — 아래 사유를 먼저 처리해 주세요</p>
+        <p className="font-medium">
+          넣지 못했어요 — 아래 사유를 먼저 처리해 주세요
+        </p>
         {outcome.groups.map((group) => (
           <div key={group.reason}>
             <p className="text-sm font-medium">{group.title}</p>
@@ -38,9 +40,14 @@ export function JoinOutcomeView({
   return (
     <div className="space-y-1">
       <p role="status">{outcome.message}</p>
-      {labelPrinting && (outcome.print === 'failed' || outcome.print === 'no_printer') && (
-        <ReprintLabelButton shipmentId={outcome.shipmentId} prefs={prefs} print={print} />
-      )}
+      {labelPrinting &&
+        (outcome.print === 'failed' || outcome.print === 'no_printer') && (
+          <ReprintLabelButton
+            shipmentId={outcome.shipmentId}
+            prefs={prefs}
+            print={print}
+          />
+        )}
     </div>
   );
 }

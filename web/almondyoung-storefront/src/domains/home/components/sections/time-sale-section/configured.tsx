@@ -28,6 +28,7 @@ import { Quantity } from "@/domains/products/components/product-card/quantity"
 import { loadTimeSaleMore } from "@/domains/time-sale/actions/load-time-sale-more"
 import { scheduleRefreshAfterEnd } from "@/lib/utils/time-sale-countdown"
 import type { TimeSaleAllProps } from "@/domains/time-sale/templates/time-sale-all-template"
+import { saleProductImage } from "./sale-image"
 import { withBrandColors } from "@/domains/home/template/time-sale/brand-colors"
 
 // 진행 중 세일 전부를 섹션 하나로 그린다(세일 이름은 고객에게 내보내지 않는다).
@@ -114,6 +115,7 @@ export function ConfiguredTimeSale({
         activeTabKey={activeTabKey}
         productCount={productCount}
         sanitizeHtml={sanitizeHtml}
+        productImage={saleProductImage}
         moreHref={`/${countryCode}/time-sale`}
         renderMorePopup={
           surface === "main"

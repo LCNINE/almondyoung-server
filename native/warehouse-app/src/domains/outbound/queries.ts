@@ -11,7 +11,9 @@ export function fetchShipmentByWaybill(
 ): Promise<ShipmentByWaybill> {
   const qs = new URLSearchParams({ trackingNo });
   if (warehouseId) qs.set('warehouseId', warehouseId);
-  return api.request<ShipmentByWaybill>({ path: `/shipments/by-waybill?${qs.toString()}` });
+  return api.request<ShipmentByWaybill>({
+    path: `/shipments/by-waybill?${qs.toString()}`,
+  });
 }
 
 /**
@@ -23,7 +25,8 @@ export function fetchShipmentByWaybill(
 export function useShipmentByWaybill(warehouseId?: string | null) {
   const api = useApiClient();
   return useMutation({
-    mutationFn: (trackingNo: string) => fetchShipmentByWaybill(api, trackingNo, warehouseId ?? null),
+    mutationFn: (trackingNo: string) =>
+      fetchShipmentByWaybill(api, trackingNo, warehouseId ?? null),
   });
 }
 
@@ -57,7 +60,11 @@ export function useOutboundBatches(
   });
 }
 
-export function useBatchesCreatedSince(warehouseId: string | null, createdFrom: string, refetchInterval = 30_000) {
+export function useBatchesCreatedSince(
+  warehouseId: string | null,
+  createdFrom: string,
+  refetchInterval = 30_000
+) {
   const api = useApiClient();
 
   return useQuery({
@@ -65,9 +72,14 @@ export function useBatchesCreatedSince(warehouseId: string | null, createdFrom: 
     enabled: warehouseId !== null,
     refetchInterval,
     queryFn: () => {
-      const qs = new URLSearchParams({ warehouseId: warehouseId ?? '', createdFrom });
+      const qs = new URLSearchParams({
+        warehouseId: warehouseId ?? '',
+        createdFrom,
+      });
 
-      return api.request<OutboundBatchSummary[]>({ path: `/outbound-batches/v2?${qs.toString()}` });
+      return api.request<OutboundBatchSummary[]>({
+        path: `/outbound-batches/v2?${qs.toString()}`,
+      });
     },
   });
 }

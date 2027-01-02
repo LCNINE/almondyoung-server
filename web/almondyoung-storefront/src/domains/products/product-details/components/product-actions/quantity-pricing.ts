@@ -96,25 +96,6 @@ export function productQuantitySummary(
     : null
 }
 
-/**
- * 묶음 카드 대신 보일 한 줄. 옵션을 고르기 전이고 옵션마다 구간이 다르면 요약(«옵션을 고르면 구간이 보여요»),
- * 고른 옵션에 수량 할인이 없는데 다른 옵션엔 있으면 «이 옵션은 대상이 아닙니다».
- */
-export function quantityOptionNote(input: {
-  chosen: boolean
-  hiddenMemberQuantity?: number | null
-  rows: TierRow[]
-  memberHints: MemberTierHint[]
-  summary: ProductTierSummary | null
-}): "summary" | "notEligible" | null {
-  const { chosen, rows, memberHints, summary, hiddenMemberQuantity } = input
-  if (!summary) return null
-  if (!chosen) return summary.varies ? "summary" : null
-  return rows.length === 0 && memberHints.length === 0 && !hiddenMemberQuantity
-    ? "notEligible"
-    : null
-}
-
 function metadataNumber(raw: unknown): number | undefined {
   const n = typeof raw === "string" ? Number(raw) : raw
   return typeof n === "number" && Number.isFinite(n) ? n : undefined

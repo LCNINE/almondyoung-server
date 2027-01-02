@@ -43,14 +43,14 @@ describeIfDb('시작된 배치에서 이탈 (스펙 §8, PR 2·3)', () => {
 
   it('송장 무효화 예약을 현재 송장 JSON에 보존하고 외부 트랜잭션 안에서는 무효화하지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
-      const { second, wiring } = await started(tx);
+      const { first, second, wiring } = await started(tx);
       await tx
         .update(wmsTables.waybills)
         .set({ labelData: { printField: 'preserved' } })
         .where(eq(wmsTables.waybills.shipmentId, second.shipmentId));
 
       const result = await wiring.batches.excludeShipment(
-        second.batchId,
+        first.batchId,
         second.shipmentId,
         { reason: '합포장', voidWaybill: true },
         `x-${randomUUID()}`,

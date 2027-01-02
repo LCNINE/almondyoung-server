@@ -1,11 +1,24 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { EXTRACT_PROMPT, EXTRACT_SCHEMA, type ExtractResult } from '@packages/product-description';
+import {
+  EXTRACT_PROMPT,
+  EXTRACT_SCHEMA,
+  isRecord,
+  readExtraction,
+  toLegacyExtractResult,
+} from '@packages/product-description';
 import { MODEL, logUsage, toAnthropicErrorResponse } from './anthropic';
 import { IMAGES_PER_CHUNK, type LoadedImage, loadImageChunk, toImageBlocks } from './images';
+
+export type ExtractOptions = {
+  productName?: string;
+  /** 첫 사진의 순서(0부터). 없으면 옛 화면의 요청이라 옛 모양으로 돌려준다. */
+  startOrder?: number;
+};
 
 export async function extractProductFacts(
   client: Anthropic,
   fileIds: string[],
+  { productName, startOrder }: ExtractOptions,
   signal?: AbortSignal,
 ): Promise<Response> {
   if (fileIds.length === 0) {
@@ -20,9 +33,14 @@ export async function extractProductFacts(
     );
   }
 
+  const firstOrder = startOrder ?? 0;
+  const photos = fileIds
+    .map((fileId, index) => ({ fileId, order: firstOrder + index }))
+    .filter(({ fileId }, index) => fileIds.indexOf(fileId) === index);
+
   let images: LoadedImage[];
   try {
-    images = await loadImageChunk(fileIds);
+    images = await loadImageChunk(photos.map(({ fileId }) => fileId));
   } catch (err) {
     console.error('[ai/product-description] 이미지 로드 실패', {
       fileIds,
@@ -36,7 +54,8 @@ export async function extractProductFacts(
     );
   }
 
-  const fileIdGuide = images.map((image, index) => `${index + 1}번 이미지 → fileId: ${image.fileId}`).join('\n');
+  const imageBlocks = toImageBlocks(images);
+  const name = productName?.trim();
 
   try {
     const message = await client.messages.create(
@@ -53,10 +72,13 @@ export async function extractProductFacts(
           {
             role: 'user',
             content: [
-              ...toImageBlocks(images),
+              ...photos.flatMap(({ order }, index) => [
+                { type: 'text' as const, text: `사진 ${order + 1}:` },
+                imageBlocks[index],
+              ]),
               {
                 type: 'text' as const,
-                text: `첨부 이미지의 fileId 는 순서대로 다음과 같습니다.\n${fileIdGuide}\n\n각 이미지에서 사실을 뽑아주세요.`,
+                text: `${name ? `상품명: ${name}\n\n` : ''}각 사진에서 사실을 뽑아주세요.`,
               },
             ],
           },
@@ -87,10 +109,9 @@ export async function extractProductFacts(
     }
 
     // 구조화 출력이라 형식은 보장되지만, max_tokens 로 잘리면 JSON 이 미완성으로 온다.
-    let result: ExtractResult;
-    try {
-      result = JSON.parse(raw) as ExtractResult;
-    } catch {
+    const answer = parseJson(raw);
+
+    if (!isRecord(answer)) {
       console.error('[ai/product-description] 추출 JSON 파싱 실패', {
         stopReason: message.stop_reason,
         length: raw.length,
@@ -103,10 +124,20 @@ export async function extractProductFacts(
       );
     }
 
-    return Response.json({ result });
+    const result = readExtraction(answer, photos, Boolean(name));
+
+    return Response.json({ result: startOrder === undefined ? toLegacyExtractResult(result) : result });
   } catch (err) {
     const mapped = toAnthropicErrorResponse(err);
     if (mapped) return mapped;
     throw err;
+  }
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
   }
 }

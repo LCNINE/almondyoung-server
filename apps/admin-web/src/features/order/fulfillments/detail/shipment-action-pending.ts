@@ -1,20 +1,23 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import type { ShipmentAction } from './shipment-owner';
 
+export type PendingRequestAction = ShipmentAction | 'waybill_void';
+
 // 응답을 받지 못한 상자 작업의 요청 키. 새로고침하거나 다른 상자를 열어도 결과를 확인할 수 있게
 // 브라우저에 남긴다. 받는 분 주소처럼 창에 입력한 내용은 남기지 않는다.
 export type PendingRequest = {
   shipmentId: string;
-  action: ShipmentAction;
+  action: PendingRequestAction;
   idempotencyKey: string;
   sentAt: number;
 };
 
-export const REQUEST_COMMAND_TYPE: Record<ShipmentAction, string> = {
+export const REQUEST_COMMAND_TYPE: Record<PendingRequestAction, string> = {
   split: 'shipment.split',
   recipient: 'shipment.recipient_revision',
   plan: 'shipment.plan',
   recall: 'shipment.dispatch.recall',
+  waybill_void: 'shipment.waybill.void',
 };
 
 // 요청마다 키를 따로 둔다 — 배열 하나를 읽고 덮어쓰면 여러 탭이 동시에 쓸 때 서로의 기록을 지운다

@@ -32,12 +32,22 @@ type Props = {
    * 격리 큐 화면처럼 variant 를 아직 모르는 채로 여는 경우 생략하면, 폼이 직접 입력 필드를 보여준다.
    */
   variantId?: string;
-  listing?: ChannelListingDto | null;
+  listing?: Pick<
+    ChannelListingDto,
+    | 'id'
+    | 'salesChannelId'
+    | 'channelItemId'
+    | 'channelItemName'
+    | 'channelOptionName'
+    | 'channelPrice'
+    | 'channelProductUrl'
+  > | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** 격리 큐의 "매핑 생성" 프리필. `channelItemId` 는 채워주지만 `salesChannelId`(UUID)는 대신 채울 수 없다 — 안내 문구만 보탠다. */
   defaultChannelCode?: string;
   defaultChannelItemId?: string;
+  defaultSalesChannelId?: string;
   /** 신규 등록이 성공했을 때만 호출된다(수정은 호출 안 함) — 격리 큐가 이어서 재처리를 트리거하는 데 쓴다. */
   onCreated?: () => void;
 };
@@ -49,6 +59,7 @@ export function ChannelListingFormDialog({
   onOpenChange,
   defaultChannelCode,
   defaultChannelItemId,
+  defaultSalesChannelId,
   onCreated,
 }: Props) {
   const createMutation = useCreateChannelListing();
@@ -74,7 +85,7 @@ export function ChannelListingFormDialog({
 
   const [form, setForm] = useState<CreateChannelListingDto>({
     variantId: variantId ?? '',
-    salesChannelId: '',
+    salesChannelId: defaultSalesChannelId ?? '',
     channelItemId: defaultChannelItemId ?? '',
     channelItemName: '',
     channelOptionName: '',
@@ -100,7 +111,7 @@ export function ChannelListingFormDialog({
       salesChannelIdTouchedRef.current = false;
       setForm({
         variantId: variantId ?? '',
-        salesChannelId: '',
+        salesChannelId: defaultSalesChannelId ?? '',
         channelItemId: defaultChannelItemId ?? '',
         channelItemName: '',
         channelOptionName: '',
@@ -108,7 +119,7 @@ export function ChannelListingFormDialog({
         channelProductUrl: '',
       });
     }
-  }, [listing, variantId, defaultChannelItemId]);
+  }, [listing, variantId, defaultChannelItemId, defaultSalesChannelId]);
 
   // 채널 목록 조회가 폼이 이미 열린 뒤에 끝나는 경우(캐시 미스)를 위한 뒤늦은 프리필.
   useEffect(() => {
@@ -189,7 +200,7 @@ export function ChannelListingFormDialog({
               />
             </div>
           )}
-          {!isEdit && (
+          {!isEdit && !defaultSalesChannelId && (
             <div className="space-y-1">
               <Label>판매 채널 ID</Label>
               {channelHint && (

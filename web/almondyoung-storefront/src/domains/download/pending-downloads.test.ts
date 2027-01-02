@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest"
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
   useParams: () => ({ countryCode: "kr" }),
+  usePathname: () => "/kr/mypage/download",
 }))
 vi.mock("@lib/utils", async () => import("../../lib/utils"))
 

@@ -4,6 +4,7 @@ import { PermissionCheckpoints } from '@app/authorization';
 import { and, eq } from 'drizzle-orm';
 import { OutboundTenant } from '@app/tenancy';
 import { authzSubjectOf } from '../../platform/auth/system-actor';
+import { requireTenantDatabase } from '../../platform/tenancy/require-tenant-database';
 import { ShipmentPlanningActor } from '../fulfillment/dto/shipment-planning.dto';
 import { AuditService } from '../inventory/shared/services/audit.service';
 import { DbTx, wmsSchema, wmsTables } from '../inventory/schema/inventory.schema';
@@ -36,10 +37,7 @@ export class OrderEditOutcomeReader {
     actor: ShipmentPlanningActor,
     tx?: DbTx,
   ): Promise<OrderEditOutcomeResponseDto> {
-    const tenantId = this.tenant.tenantId();
-    if (!tenantId || this.dbService.currentDatabaseKey() !== tenantId) {
-      throw new ForbiddenException('Tenant database is required');
-    }
+    requireTenantDatabase(this.dbService, this.tenant.tenantId());
 
     const handler = this.handlers.get(input.kind);
     if (!handler) throw new ForbiddenException('Order edit kind is not available');

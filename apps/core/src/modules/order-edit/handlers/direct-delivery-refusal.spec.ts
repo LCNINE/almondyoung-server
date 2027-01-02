@@ -10,6 +10,8 @@ describe('directBlockerRefusal', () => {
 
   it.each([
     ['sellmate_handed_over', 'ORDER_EDIT_BLOCKED', '셀메이트가 내보내는 주문입니다'],
+    ['allocation_excluded', 'ORDER_EDIT_BLOCKED', '배정에서 뺀 상품이 담긴 상자입니다. 시스템 관리자에게 알려 주세요'],
+    ['shipping_hold', 'ORDER_EDIT_BLOCKED', '발송 보류 중인 상자입니다. 주문 상담이나 주문내역에서 보류를 풀어 주세요'],
     ['drop_shipped', 'ORDER_EDIT_BLOCKED', '입점사 직배 상품이 섞여 있습니다'],
     ['recipient_incomplete', 'ORDER_EDIT_BLOCKED', '받는 분 정보가 모자랍니다. 배송지를 먼저 고치세요'],
     ['no_warehouse', 'ORDER_EDIT_BLOCKED', undefined],
@@ -37,6 +39,12 @@ describe('directBlockerRefusal', () => {
     expect(directBlockerRefusal([{ code: 'recovery' }, { code: 'not_draft' }], 'takeover', WAREHOUSE_BOX)?.code).toBe(
       'ORDER_EDIT_BOX_NOT_DRAFT',
     );
+  });
+
+  it('다른 주문이 함께 담겼으면 그 주문의 보류도 확인하도록 안내한다', () => {
+    expect(
+      directBlockerRefusal([{ code: 'shipping_hold', otherOrdersInBox: true }], 'takeover', WAREHOUSE_BOX)?.message,
+    ).toContain('함께 묶인 다른 주문이 보류 중일 수 있어요');
   });
 
   describe('not_draft message follows the action', () => {

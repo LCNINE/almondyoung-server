@@ -1,59 +1,16 @@
-'use client';
-
-import { useCallback } from 'react';
-import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { Container } from '@/components/admin-ui-experimental/common/container/container';
 import { Header } from '@/components/admin-ui-experimental/common/header/header';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PendingTab } from '../components/pending-tab';
-import { HistoryTab } from '../components/history-tab';
-
-const TAB_VALUES = ['pending', 'history'] as const;
-type InboundTab = (typeof TAB_VALUES)[number];
-
-function parseTab(value: string | null): InboundTab {
-  return TAB_VALUES.includes(value as InboundTab) ? (value as InboundTab) : 'pending';
-}
 
 export default function InboundTemplate() {
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
-
-  const tab = parseTab(searchParams.get('tab'));
-
-  const handleTabChange = useCallback(
-    (value: string) => {
-      const params = new URLSearchParams(searchParams.toString());
-      params.set('tab', value);
-      params.delete('page');
-      router.replace(`${pathname}?${params.toString()}`);
-    },
-    [searchParams, router, pathname]
-  );
-
   return (
     <Container>
       <Header
-        title="입고 관리"
-        subtitle="입고 처리와 입고 이력을 관리합니다."
+        title="입고 대기"
+        subtitle="주문해 두고 아직 다 받지 못한 발주입니다."
       />
 
-      <Tabs value={tab} onValueChange={handleTabChange} className="w-full">
-        <div className="px-4 pt-2">
-          <TabsList>
-            <TabsTrigger value="pending">입고 대기</TabsTrigger>
-            <TabsTrigger value="history">입고 이력</TabsTrigger>
-          </TabsList>
-        </div>
-
-        <TabsContent value="pending">
-          <PendingTab />
-        </TabsContent>
-        <TabsContent value="history">
-          <HistoryTab />
-        </TabsContent>
-      </Tabs>
+      <PendingTab />
     </Container>
   );
 }

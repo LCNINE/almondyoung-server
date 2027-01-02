@@ -32,6 +32,9 @@ import {
   PutRegionMethodItem,
   AdminCashReceiptDto,
   IssueCashReceiptPayload,
+  CashReceiptAttentionList,
+  CashReceiptRetryResult,
+  CashReceiptAuditRetryResult,
   FeeRateDto,
   CreateFeeRatePayload,
   FeeSummaryDto,
@@ -52,6 +55,10 @@ function buildQueryString(query: Record<string, unknown>): string {
     }
   });
   return params.toString();
+}
+
+function noRetryIdempotencyConfig() {
+  return { ...idempotencyConfig(), retry: 0 };
 }
 
 function idempotencyConfig() {
@@ -78,6 +85,44 @@ export const walletApi = {
       payload,
       idempotencyConfig()
     );
+    return res.data;
+  },
+
+  listCashReceiptAttention: async (): Promise<CashReceiptAttentionList> => {
+    const res = await client.get(`${BASE}/v1/admin/cash-receipts/attention`);
+
+    return res.data;
+  },
+
+  countCashReceiptAttention: async (): Promise<{ count: number }> => {
+    const res = await client.get(
+      `${BASE}/v1/admin/cash-receipts/attention/count`
+    );
+
+    return res.data;
+  },
+
+  retryCashReceipt: async (
+    receiptId: string
+  ): Promise<CashReceiptRetryResult> => {
+    const res = await client.post(
+      `${BASE}/v1/admin/cash-receipts/${encodeURIComponent(receiptId)}/retry`,
+      undefined,
+      noRetryIdempotencyConfig()
+    );
+
+    return res.data;
+  },
+
+  retryCashReceiptAudit: async (
+    providerReceiptId: string
+  ): Promise<CashReceiptAuditRetryResult> => {
+    const res = await client.post(
+      `${BASE}/v1/admin/cash-receipts/audits/${encodeURIComponent(providerReceiptId)}/retry`,
+      undefined,
+      noRetryIdempotencyConfig()
+    );
+
     return res.data;
   },
 

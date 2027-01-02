@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectPublisher, PublisherFor } from '@app/events';
-import { PAYMENT_STREAM } from '@packages/event-contracts/streams';
+import { PAYMENT_STREAM, type OrderRejectionReason } from '@packages/event-contracts/streams';
 import { DbService } from '@app/db';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
@@ -375,7 +375,7 @@ export class PaymentIntentsService {
     await this.captureService.capture(intentId, correlationId);
   }
 
-  async cancel(intentId: string): Promise<void> {
+  async cancel(intentId: string, orderRejection?: OrderRejectionReason): Promise<void> {
     const intent = await this.findByIdOrThrow(intentId);
 
     // 이미 취소된 경우 멱등적 처리 (no-op)
@@ -391,7 +391,7 @@ export class PaymentIntentsService {
     }
 
     const correlationId = `cancel:${intentId}:${Date.now()}`;
-    await this.cancelService.cancel(intent, correlationId);
+    await this.cancelService.cancel(intent, correlationId, orderRejection);
   }
 
   /**

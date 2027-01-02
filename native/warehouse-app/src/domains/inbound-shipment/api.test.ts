@@ -86,7 +86,9 @@ describe('isBlockedWrite', () => {
     expect(isBlockedWrite(new WorkBlockedError())).toBe(true);
     expect(isBlockedWrite(new TypeError('Failed to fetch'))).toBe(false);
     expect(isBlockedWrite(new ApiError('POST x → 503', 503))).toBe(false);
-    expect(isBlockedWrite(new ApiError('POST x → 409', 409, 'CONFLICT'))).toBe(false);
+    expect(isBlockedWrite(new ApiError('POST x → 409', 409, 'CONFLICT'))).toBe(
+      false
+    );
   });
   it('반품 화면이 쓰는 isUncertainWrite 는 그대로다 — 막힌 쓰기는 화면이 먼저 가른다', () => {
     expect(isUncertainWrite(new WorkBlockedError())).toBe(true);

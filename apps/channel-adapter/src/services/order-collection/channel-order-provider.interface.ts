@@ -12,7 +12,11 @@ import {
   SalesChannel,
   ShippingAddress,
 } from '@packages/event-contracts/streams';
-import type { CancelRequestObservationPayload, ReturnObservationPayload } from './channel-order-source.interface';
+import type {
+  CancelRequestObservationPayload,
+  MarketOrder,
+  ReturnObservationPayload,
+} from './channel-order-source.interface';
 import type { AffectedLine } from '@packages/domain-types';
 
 export const CHANNEL_ORDER_PROVIDER = Symbol('CHANNEL_ORDER_PROVIDER');
@@ -141,6 +145,10 @@ export interface FetchOrdersResult {
    * 워터마크 계산은 이 필드가 없던 때와 완전히 같다.
    */
   completedWindowEnd?: Date | null;
+  /** 이번에 본 마켓 주문 전부 — 격리되거나 번역에 실패한 주문도 마켓은 이미 팔았다 (#1246). Medusa 는 내지 않는다. */
+  marketOrders?: MarketOrder[];
+  /** 현재 시각까지의 변경을 다 읽었는가 (`WindowedFetchResult.caughtUp`). */
+  caughtUp?: boolean;
 }
 
 export type OrderFetchOutcome =
@@ -155,6 +163,8 @@ export interface ReplayableChannelOrderProvider extends ChannelOrderProvider {
 export interface OrderSyncFetch {
   outcome: OrderFetchOutcome;
   lifecycle: OrderLifecycleEventItem[];
+  /** 이 주문이 마켓에서 판 수량. 네이버·쿠팡만 낸다 (#1246). */
+  marketOrder?: MarketOrder;
 }
 
 export interface SyncableChannelOrderProvider extends ChannelOrderProvider {
@@ -167,10 +177,17 @@ export interface ChannelOrderProvider {
   readonly channel: SalesChannel;
   fetchOrders(since: Date | null): Promise<FetchOrdersResult>;
   /**
-   * 이번 주기에 수집이 커밋된 주문을 채널에서 접수 상태로 넘긴다 (쿠팡 상품준비중). source 가 구현할 때만 있다.
+   * 이번 주기에 수집이 커밋된 주문을 채널에서 접수 상태로 넘긴다 (쿠팡 상품준비중·네이버 발주확인). source 가 구현할 때만 있다.
    * 오케스트레이터가 항목 루프 뒤에 한 번 부르고, throw 는 잡아 로그만 남긴다.
    */
   acknowledgeCollected?(externalOrderIds: string[]): Promise<void>;
+  /** 채널에 접수되지 않은 채 남은 주문번호 — 수집하지 않은 주문도 섞여 있어 오케스트레이터가 거른다. */
+  listUnacknowledged?(): Promise<string[]>;
+  /**
+   * 주문 하나의 마켓 줄만 읽는다 — 번역하지 않는다. 채널이 빈 응답을 주면 `lines: []`.
+   * 열린 주문을 통째로 훑는 source(`RescanningChannelOrderSource`)만 생긴다.
+   */
+  readMarketOrder?(externalOrderId: string): Promise<MarketOrder>;
 }
 
 export function isAcknowledgingProvider(

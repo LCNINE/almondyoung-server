@@ -11,6 +11,8 @@ import {
 } from '../../../schema/catalog.schema';
 import { UpsertPurchaseConstraintDto } from '../dto/purchase-constraints';
 import { deleteEntitiesIfUnmapped } from '../../version-isolation/delete-if-unmapped';
+import { lockProductMasters } from './product-master-lock';
+import { assertDraftEditor } from './draft-owner';
 
 type PurchaseConstraintMapping = {
   id: string;
@@ -75,9 +77,11 @@ export class ProductPurchaseConstraintsService {
     versionId: string,
     input: UpsertPurchaseConstraintDto,
     tx?: DbTransaction,
+    editorId?: string,
   ): Promise<PurchaseConstraintReadModel | null> {
     return this.db.run(async (tx) => {
       await this.assertDraftVersion(masterId, versionId, tx);
+      await assertDraftEditor(tx, versionId, editorId);
 
       return this.upsertForVersion(masterId, versionId, input, tx);
     }, tx);
@@ -179,9 +183,10 @@ export class ProductPurchaseConstraintsService {
     }, tx);
   }
 
-  async deleteForDraft(masterId: string, versionId: string, tx?: DbTransaction): Promise<void> {
+  async deleteForDraft(masterId: string, versionId: string, tx?: DbTransaction, editorId?: string): Promise<void> {
     await this.db.run(async (tx) => {
       await this.assertDraftVersion(masterId, versionId, tx);
+      await assertDraftEditor(tx, versionId, editorId);
 
       await this.deleteForVersion(masterId, versionId, tx);
     }, tx);
@@ -245,6 +250,8 @@ export class ProductPurchaseConstraintsService {
   }
 
   private async assertDraftVersion(masterId: string, versionId: string, tx: DbTransaction): Promise<ProductVersionRef> {
+    await lockProductMasters(tx, [masterId]);
+
     const version = await this.assertVersionBelongsToMaster(masterId, versionId, tx);
     if (version.status !== 'draft') {
       throw new BadRequestException('Purchase constraints can only be modified on draft versions');

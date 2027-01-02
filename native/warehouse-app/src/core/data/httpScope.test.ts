@@ -29,7 +29,8 @@ function httpAllowList(): string[] {
     (p): p is HttpPermission =>
       typeof p === 'object' && p.identifier === 'http:default'
   );
-  if (!http) throw new Error('http:default permission not found in default.json');
+  if (!http)
+    throw new Error('http:default permission not found in default.json');
   return http.allow.map((entry) => entry.url);
 }
 

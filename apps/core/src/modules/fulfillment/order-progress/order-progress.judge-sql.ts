@@ -25,7 +25,7 @@ function judgeCtes(scope: SQL, now: SQL): SQL {
        WHERE s.id IN (${scope})
     ),
     bl AS (
-      SELECT DISTINCT ON (b.sales_order_id) b.sales_order_id, b.status::text AS status, b.created_at
+      SELECT DISTINCT ON (b.sales_order_id) b.sales_order_id, b.status::text AS status, b.failure_reason, b.created_at
         FROM fulfillment_order_creation_backlogs b
         JOIN so ON so.id = b.sales_order_id
        ORDER BY b.sales_order_id, b.created_at DESC
@@ -88,12 +88,13 @@ function judgeCtes(scope: SQL, now: SQL): SQL {
                WHEN b.status IN ('draft', 'planned', 'recovery_required') AND b.recovery_code = 'CONSOLIDATION_PENDING' THEN 'consolidation'
                WHEN b.status = 'recovery_required'
                  OR (b.status IN ('draft', 'planned') AND b.recovery_code IS NOT NULL) THEN 'recovery_unknown'
-               -- 입점사 상자(N7): 못 보냄 > 대기 > 넘김, 발송은 끝(배송완료 감지가 없다, 스펙 §4.6). 창고 갈래(예약·계획·피킹)에 들어가지 않는다.
-               -- 그 밖 상태(planned·in_transit·delivered·failed)는 입점사 상자가 타지 않는 전이라 분류 안 됨으로 드러낸다
+               -- 입점사 상자: 못 보냄 > 대기 > 넘김 > 발송·이동 > 배송완료. 창고 갈래에 들어가지 않는다.
+               -- 그 밖 상태(planned·failed)는 입점사 상자가 타지 않는 전이라 분류 안 됨으로 드러낸다
                WHEN b.supplier_id IS NOT NULL AND b.status = 'draft' AND b.has_unfulfillable THEN 'drop_ship_unfulfillable'
                WHEN b.supplier_id IS NOT NULL AND b.status = 'draft' AND b.supplier_handoff_id IS NULL THEN 'drop_ship_pending'
                WHEN b.supplier_id IS NOT NULL AND b.status = 'draft' THEN 'drop_ship_forwarded'
-               WHEN b.supplier_id IS NOT NULL AND b.status = 'shipped' THEN 'done'
+               WHEN b.supplier_id IS NOT NULL AND b.status IN ('shipped', 'in_transit') THEN 'track'
+               WHEN b.supplier_id IS NOT NULL AND b.status = 'delivered' THEN 'done'
                WHEN b.supplier_id IS NOT NULL THEN 'recovery_unknown'
                WHEN b.status = 'draft' AND b.under_reserved THEN 'reserve'
                WHEN b.status = 'draft' THEN 'plan'
@@ -201,7 +202,7 @@ function judgeCtes(scope: SQL, now: SQL): SQL {
     -- base_rule: 정산 중을 모르는 판정.
     decided_base AS (
       SELECT so.id, so.sales_channel, so.order_date, so.created_at AS so_created_at, so.updated_at AS so_updated_at,
-             bl.status AS bl_status, bl.created_at AS bl_created_at,
+             bl.status AS bl_status, bl.failure_reason AS bl_failure_reason, bl.created_at AS bl_created_at,
              rep.stage AS rep_stage, rep.state AS rep_state, rep.est AS rep_est,
              lc.at AS cancel_at, rx.state AS rx_state, rx.created_at AS rx_at,
              (ob.sales_order_id IS NOT NULL) AS has_open_box, ob.recovery_code AS open_recovery_code,
@@ -215,6 +216,7 @@ function judgeCtes(scope: SQL, now: SQL): SQL {
                -- 열린 반품은 상자 일이 다 끝난 주문에서만 이긴다(K8 PR 10) — 나눠 보낸 주문의 남은 상자가 진행 중이면 그 단계가
                -- 보이고, 리컨실러의 상자 규칙 제외(D16)도 그 상자를 빼지 않는다
                WHEN rx.sales_order_id IS NOT NULL AND (rep.stage IS NULL OR rep.stage = 'done') THEN 'return_exchange'
+               WHEN bl.status = 'not_required' AND bl.failure_reason = 'WalletFullyRefunded' THEN 'fo'
                WHEN bl.status = 'not_required' THEN 'not_required'
                WHEN hf.sales_order_id IS NULL AND bl.sales_order_id IS NULL THEN 'accept'
                WHEN hf.sales_order_id IS NULL AND bl.status <> 'completed' THEN 'fo'
@@ -268,7 +270,13 @@ export function judgedRowsSql(scope: SQL, nowIso: string): SQL {
                CASE WHEN d.has_open_box THEN 'open_shipment' ELSE 'open_reservation' END)
              WHEN 'return_exchange' THEN d.rx_state
              WHEN 'accept' THEN 'no_backlog'
-             WHEN 'fo' THEN d.bl_status
+             WHEN 'fo' THEN CASE
+               WHEN d.bl_failure_reason = 'WalletFullyRefunded' THEN 'wallet_refunded_cancel_check'
+               WHEN d.bl_failure_reason = 'WalletRefundReviewRequired' THEN 'wallet_review_required'
+               WHEN d.bl_failure_reason = 'WalletRefundStateUnknown' THEN 'wallet_check_wait'
+               WHEN d.bl_failure_reason = 'WalletRefundPendingBeforeFulfillment' THEN 'wallet_refund_pending'
+               ELSE d.bl_status
+             END
              WHEN 'unclassified' THEN CASE WHEN d.has_fo THEN 'no_units' ELSE 'fo_missing' END
              WHEN 'unit' THEN d.rep_state ELSE NULL
            END, 64) AS state,

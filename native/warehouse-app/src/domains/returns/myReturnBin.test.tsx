@@ -27,13 +27,32 @@ describe('useMyReturnBin', () => {
   it('캐시가 아직 신선해도 보드가 다시 열리면 서버에서 다시 읽는다', async () => {
     let calls = 0;
     const responses = [
-      { id: 'b', barcode: 'RB-1', warehouseId: 'wh', items: [{ skuId: 's', skuCode: 'C', skuName: '볼펜', sourceLocationId: 'l', locationCode: 'A-01', qty: 1 }] },
+      {
+        id: 'b',
+        barcode: 'RB-1',
+        warehouseId: 'wh',
+        items: [
+          {
+            skuId: 's',
+            skuCode: 'C',
+            skuName: '볼펜',
+            sourceLocationId: 'l',
+            locationCode: 'A-01',
+            qty: 1,
+          },
+        ],
+      },
       { id: 'b', barcode: 'RB-1', warehouseId: 'wh', items: [] },
     ];
     const client: ApiClient = {
-      request: (async () => responses[Math.min(calls++, responses.length - 1)]) as unknown as ApiClient['request'],
+      request: (async () =>
+        responses[
+          Math.min(calls++, responses.length - 1)
+        ]) as unknown as ApiClient['request'],
     };
-    const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000, retry: false } } });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { staleTime: 60_000, retry: false } },
+    });
     const wrapper = ({ children }: { children: ReactNode }) => (
       <SessionProvider session={session}>
         <QueryClientProvider client={queryClient}>

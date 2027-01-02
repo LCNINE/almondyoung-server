@@ -50,7 +50,10 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
     const wiring = buildWiring(db);
     const { dbService, command, location, eventStore, idempotency, guard, reservations } = wiring;
     const catalogReader = new SkuCatalogReader(dbService);
-    const catalog = new SkuCatalogService(catalogReader, new SkuCatalogManager(dbService, catalogReader));
+    const catalog = new SkuCatalogService(
+      catalogReader,
+      new SkuCatalogManager(dbService, catalogReader, { recalculateAndPublishForSku: jest.fn() } as never),
+    );
     const module = await Test.createTestingModule({
       controllers: [WarehouseWorkContextController, InboundController, MovementController],
       providers: [
@@ -156,7 +159,7 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
     expect(await r.store.get(key)).toMatchObject({ status: 'rejected', errorCode: code, attempts: 1 });
     expect(await r.store.pending(r.scope)).toEqual([]);
   }
-  it.each(['shelf', 'missing-event', 'wrong-event', 'voided', 'partial-cancel'] as const)(
+  it.each(['shelf', 'missing-event', 'wrong-event', 'voided'] as const)(
     'putaway HTTP rejects %s legacy facts without stock or receipt side effects',
     async (damage) => {
       const r = runtime();
@@ -175,8 +178,6 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
         await db.execute(
           sql`UPDATE inbound_receipts SET status = 'voided' WHERE id = (SELECT receipt_id FROM inbound_receipt_lines WHERE id = ${f.line.id})`,
         );
-      if (damage === 'partial-cancel')
-        await db.execute(sql`UPDATE inbound_receipt_lines SET canceled_qty = 1 WHERE id = ${f.line.id}`);
       const blocked = (await current(r, f)) as { canPutaway: boolean; putawayBlockReason: string };
       expect(blocked.canPutaway).toBe(false);
       const snapshot = async () => ({
@@ -205,6 +206,29 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
     },
   );
 
+  it('일부 취소한 뒤 남은 수량을 적치한다', async () => {
+    const r = runtime();
+    const f = await seed(r);
+    const mutate = async (path: string, body: Record<string, unknown>) => {
+      const key = randomUUID();
+      operationKeys.push(key);
+
+      return r.runner.request({ method: 'POST', path, body: { ...body, idempotencyKey: key }, idempotencyKey: key });
+    };
+
+    await mutate('/inbound/cancel', { lineId: f.line.id, quantity: 1 });
+    expect(await current(r, f)).toMatchObject({ canceledQty: 1, pendingQty: 9, canPutaway: true, cancelableQty: 9 });
+
+    await mutate('/inbound/putaway', { lineId: f.line.id, toLocationId: f.destination.id, quantity: 9 });
+    expect(await current(r, f)).toMatchObject({
+      canceledQty: 1,
+      putawayFromOriginQty: 9,
+      pendingQty: 0,
+      canCancel: false,
+      cancelBlockReason: 'ALREADY_PUTAWAY',
+    });
+  });
+
   it('allows older receipts to put away the residual after partial return and partial putaway', async () => {
     const r = runtime();
     const f = await seed(r);
@@ -217,7 +241,7 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
       return r.runner.request({ method: 'POST', path, body: { ...body, idempotencyKey: key }, idempotencyKey: key });
     };
     await mutate('/inbound/return', { lineId: f.line.id, quantity: 3 });
-    expect(await current(r, f)).toMatchObject({ returnedQty: 3, pendingQty: 7, canPutaway: true, canCancel: false });
+    expect(await current(r, f)).toMatchObject({ returnedQty: 3, pendingQty: 7, canPutaway: true, cancelableQty: 7 });
     await mutate('/inbound/putaway', { lineId: f.line.id, toLocationId: f.destination.id, quantity: 2 });
     expect(await current(r, f)).toMatchObject({
       returnedQty: 3,
@@ -334,7 +358,8 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     const uncertain = await r.store.get(key);
-    expect(uncertain).toMatchObject({ status: 'uncertain', attempts: 1, leaseExpiresAt: 0 });
+    expect(uncertain).toMatchObject({ status: 'uncertain', attempts: sent.length, leaseExpiresAt: 0 });
+    const attemptsBeforeRecovery = sent.length;
     expect(await current(r, f)).toMatchObject({
       canceledQty: 10,
       pendingQty: 0,
@@ -350,7 +375,11 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
     await r.runner.retryPending();
     await expect(original).resolves.toMatchObject({ success: true });
     const confirmed = await resumed.store.get(key);
-    expect(confirmed).toMatchObject({ status: 'confirmed', attempts: 2, bodyJson: uncertain!.bodyJson });
+    expect(confirmed).toMatchObject({
+      status: 'confirmed',
+      attempts: attemptsBeforeRecovery + 1,
+      bodyJson: uncertain!.bodyJson,
+    });
     // Replay on the original transport additionally verifies wire identity and the historical result.
     const replay = await r.api.request({
       method: 'POST',
@@ -360,7 +389,7 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
       idempotencyKey: key,
     });
     expect(replay).toEqual(confirmed!.result);
-    expect(sent).toHaveLength(3);
+    expect(sent).toHaveLength(attemptsBeforeRecovery + 2);
     for (const attempt of sent) expect(attempt).toEqual({ key, body: uncertain!.bodyJson });
     expect(await resumed.store.pending(r.scope)).toEqual([]);
     expect(await current(resumed, f)).toMatchObject({

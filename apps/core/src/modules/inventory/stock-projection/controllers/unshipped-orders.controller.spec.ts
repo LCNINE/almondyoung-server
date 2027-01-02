@@ -1,7 +1,8 @@
 import { ParseUUIDPipe, RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA, ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 import { Test } from '@nestjs/testing';
-import { PII_RESPONSE_KEY, REQUIRED_PERMISSIONS_KEY } from '@app/authorization';
+import { PermissionCheckpoints, PII_RESPONSE_KEY, REQUIRED_PERMISSIONS_KEY } from '@app/authorization';
+import { createCheckpointsForTesting } from '@app/authorization/testing/checkpoints';
 import { StockProjectionController } from './stock-projection.controller';
 import { StockProjectionService } from '../services/stock-projection.service';
 
@@ -45,7 +46,10 @@ describe('unshipped orders route', () => {
     const listUnshippedOrders = jest.fn().mockResolvedValue({ items: [] });
     const module = await Test.createTestingModule({
       controllers: [StockProjectionController],
-      providers: [{ provide: StockProjectionService, useValue: { listUnshippedOrders } }],
+      providers: [
+        { provide: StockProjectionService, useValue: { listUnshippedOrders } },
+        { provide: PermissionCheckpoints, useValue: createCheckpointsForTesting() },
+      ],
     }).compile();
     const controller = module.get(StockProjectionController);
 

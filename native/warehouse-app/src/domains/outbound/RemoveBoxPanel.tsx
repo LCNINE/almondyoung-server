@@ -29,19 +29,22 @@ export function RemoveBoxPanel({
   useScanner((event) => setTrackingNo(event.code));
 
   const submit = async () => {
-    if (running.current || !warehouseId || !trackingNo.trim() || !reason.trim()) return;
+    if (running.current || !warehouseId || !trackingNo.trim() || !reason.trim())
+      return;
     running.current = true;
     setBusy(true);
     try {
       const result = await removeBoxFromBatch(
         { api, newKey: () => crypto.randomUUID() },
-        { batchId, warehouseId, trackingNo, reason },
+        { batchId, warehouseId, trackingNo, reason }
       );
       setOutcome(result);
       if (result.kind === 'removed' || result.kind === 'withdrawing') {
         setTrackingNo('');
         await queryClient.invalidateQueries({ queryKey: ['outbound-batches'] });
-        await queryClient.invalidateQueries({ queryKey: ['waybill-label-states'] });
+        await queryClient.invalidateQueries({
+          queryKey: ['waybill-label-states'],
+        });
       }
 
       if (result.kind === 'withdrawing') onWithdrawing(result.shipment);
@@ -54,7 +57,10 @@ export function RemoveBoxPanel({
   return (
     <section className="space-y-2 rounded border border-amber-300 px-3 py-2">
       <p className="font-medium">이 배치에서 상자 빼기</p>
-      <p className="text-sm text-neutral-500">아직 담지 않은 상품은 바로 빠져요. 담은 상품이 있으면 뺄 상품 화면으로 넘어가요.</p>
+      <p className="text-sm text-neutral-500">
+        아직 담지 않은 상품은 바로 빠져요. 담은 상품이 있으면 뺄 상품 화면으로
+        넘어가요.
+      </p>
       <form
         className="space-y-2"
         onSubmit={(e) => {
@@ -76,12 +82,23 @@ export function RemoveBoxPanel({
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
-        <Button type="submit" disabled={busy || !trackingNo.trim() || !reason.trim()}>
+        <Button
+          type="submit"
+          disabled={busy || !trackingNo.trim() || !reason.trim()}
+        >
           빼기
         </Button>
       </form>
-      {outcome && <p role={outcome.kind === 'blocked' ? 'alert' : 'status'}>{outcome.message}</p>}
-      <Button type="button" className="border border-gray-300 bg-white text-gray-700" onClick={onClose}>
+      {outcome && (
+        <p role={outcome.kind === 'blocked' ? 'alert' : 'status'}>
+          {outcome.message}
+        </p>
+      )}
+      <Button
+        type="button"
+        className="border border-gray-300 bg-white text-gray-700"
+        onClick={onClose}
+      >
         닫기
       </Button>
     </section>

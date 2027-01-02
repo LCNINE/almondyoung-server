@@ -5,7 +5,10 @@ import { VariantPrice } from "@/lib/types/common/price"
 import { ProductMembershipBadge } from "@/components/shared/badges/product-membership-badge"
 
 interface Props {
-  price: VariantPrice
+  price: Pick<
+    VariantPrice,
+    "calculated_price_number" | "original_price_number"
+  >
   membershipPrice: number
   isMembership: boolean
   isMembershipOnly: boolean

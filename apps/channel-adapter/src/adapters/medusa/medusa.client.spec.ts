@@ -4,6 +4,7 @@ jest.mock('./medusa-sdk.config', () => ({
 }));
 
 import { MedusaClient } from './medusa.client';
+import { isTransientMedusaError } from './transient-error';
 
 function makeShippingProjectionClient(initialMetadata: Record<string, unknown>) {
   let postedMetadata: Record<string, unknown> | undefined;
@@ -692,6 +693,48 @@ describe('MedusaClient product sellable inventory projection', () => {
     expect(storedMetadata.custom).toBe('preserved');
   });
 
+  it.each([
+    { stored: {}, input: { unlimitedStock: true }, expected: true },
+    { stored: { unlimitedStock: true }, input: { unlimitedStock: false }, expected: undefined },
+    { stored: { unlimitedStock: true }, input: {}, expected: true },
+  ])('직배송 projection 켜기·끄기·이전 이벤트 호환: %p', async ({ stored, input, expected }) => {
+    const storedMetadata: Record<string, unknown> = { pimVariantId: 'pim-var-1', custom: 'preserved', ...stored };
+    const batchVariants = jest.fn(
+      async (_id: string, body: { update: Array<{ metadata: Record<string, unknown> }> }) => {
+        for (const key of Object.keys(storedMetadata)) delete storedMetadata[key];
+        Object.assign(storedMetadata, body.update[0].metadata);
+
+        return {};
+      },
+    );
+    const client = Object.create(MedusaClient.prototype) as MedusaClient;
+    (client as any).logger = logger;
+    (client as any).getProductWithVariantDetails = jest.fn().mockResolvedValue({
+      id: 'prod_1',
+      variants: [{ id: 'variant_medusa_1', manage_inventory: false, allow_backorder: false, metadata: storedMetadata }],
+    });
+    (client as any).ensureVariantInventoryLinks = jest
+      .fn()
+      .mockResolvedValue(new Map([['pim-var-1', { inventoryItemId: 'inventory_1' }]]));
+    (client as any).upsertProjectionInventoryLevel = jest.fn().mockResolvedValue(0);
+    (client as any).sdk = { admin: { product: { batchVariants } } };
+
+    await client.applyProductSellableQuantityProjection({
+      medusaProductId: 'prod_1',
+      variantId: 'pim-var-1',
+      masterId: 'master_1',
+      sellableQuantity: 99_999_999,
+      stockBoundQuantity: 0,
+      isSellable: true,
+      reason: 'ALWAYS_SELLABLE_ZERO_STOCK',
+      calculatedAt: '2026-12-16T00:00:00Z',
+      ...input,
+    });
+
+    expect(storedMetadata.unlimitedStock).toBe(expected);
+    expect(storedMetadata.custom).toBe('preserved');
+  });
+
   it('turns off managed inventory for missing matching projection events', async () => {
     const batchVariants = jest.fn().mockResolvedValue({});
     const upsertProjectionInventoryLevel = jest.fn().mockResolvedValue(undefined);
@@ -906,30 +949,40 @@ describe('MedusaClient product sellable inventory projection', () => {
   });
 });
 
-describe('MedusaClient.removeProductFromPriceList', () => {
-  const logger = {
-    log: jest.fn(),
-    warn: jest.fn(),
-    debug: jest.fn(),
-    error: jest.fn(),
-  };
+describe('MedusaClient.syncProductMembershipPrices', () => {
+  function makeClient(response: { status: number; body: unknown }) {
+    const client = Object.create(MedusaClient.prototype) as MedusaClient;
+    const postAdmin = jest.fn().mockResolvedValue(response);
+    (client as any).postAdmin = postAdmin;
+    (client as any).logger = { log: jest.fn(), warn: jest.fn(), debug: jest.fn(), error: jest.fn() };
+    return { client, postAdmin };
+  }
 
-  beforeEach(() => {
-    jest.clearAllMocks();
+  it('replaces the membership prices with one request', async () => {
+    const { client, postAdmin } = makeClient({ status: 200, body: { created: 0, updated: 1, deleted: 0 } });
+    const prices = [{ variant_id: 'variant_1', amount: 90 }];
+
+    await client.syncProductMembershipPrices('prod_1', 'plist_1', prices);
+
+    expect(postAdmin).toHaveBeenCalledTimes(1);
+    expect(postAdmin).toHaveBeenCalledWith('/admin/membership-prices/products/prod_1', {
+      price_list_id: 'plist_1',
+      prices,
+    });
   });
 
-  it("clears all of a product's prices in a price list via the products remove route so re-sync replaces instead of appends", async () => {
-    const fetch = jest.fn().mockResolvedValue({ price_list: { id: 'plist_1' } });
-    const client = Object.create(MedusaClient.prototype) as MedusaClient;
-    (client as any).sdk = { client: { fetch } };
-    (client as any).logger = logger;
+  it.each([
+    ['a gateway timeout', { status: 504, body: {} }, true],
+    ['a route the running Medusa does not have yet', { status: 404, body: {} }, true],
+    ['another request holding the product lock', { status: 409, body: { type: 'conflict' } }, true],
+    ['a rejected body', { status: 400, body: { type: 'invalid_data', message: 'bad' } }, false],
+  ])('throws on %s', async (_name, response, transient) => {
+    const { client } = makeClient(response);
 
-    await client.removeProductFromPriceList('plist_1', 'prod_123');
+    const error = await client.syncProductMembershipPrices('prod_1', 'plist_1', []).catch((e) => e);
 
-    expect(fetch).toHaveBeenCalledWith('/admin/price-lists/plist_1/products', {
-      method: 'post',
-      body: { remove: ['prod_123'] },
-    });
+    expect(error).toBeInstanceOf(Error);
+    expect(isTransientMedusaError(error)).toBe(transient);
   });
 });
 
@@ -2054,5 +2107,161 @@ describe('MedusaClient line-item reservations (#1247)', () => {
       reservations: [{ id: 'r1', lineItemId: 'li1', quantity: 2, orderCreatedAt: new Date('2026-11-10T00:00:00Z') }],
       nextAfterId: 'r1',
     });
+  });
+});
+
+describe('MedusaClient.findProductByHandle with a required product list', () => {
+  function createClient(response: { products?: unknown }) {
+    const client = Object.create(MedusaClient.prototype) as MedusaClient;
+    Object.defineProperties(client, {
+      sdk: { value: { admin: { product: { list: jest.fn().mockResolvedValue(response) } } } },
+      logger: { value: { debug: jest.fn(), error: jest.fn() } },
+    });
+
+    return client;
+  }
+
+  it.each([{}, { products: null }])('rejects an incomplete list response (%j)', async (response) => {
+    const client = createClient(response);
+
+    const lookup = client.findProductByHandle('master-id', { requireProductList: true });
+    await expect(lookup).rejects.toThrow('Medusa product list response');
+    await lookup.catch((error) => expect(isTransientMedusaError(error)).toBe(true));
+  });
+
+  it('returns null for a confirmed empty product list', async () => {
+    const client = createClient({ products: [] });
+
+    await expect(client.findProductByHandle('master-id', { requireProductList: true })).resolves.toBeNull();
+  });
+});
+
+describe('MedusaClient.upsertProduct 수정 경로', () => {
+  const originalFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  const respond = (status: number, body?: unknown) =>
+    jest.fn().mockResolvedValue({
+      status,
+      json: async () => {
+        if (body === undefined) throw new SyntaxError('Unexpected end of JSON input');
+        return body;
+      },
+    }) as any;
+
+  const payload = {
+    title: '마스카라',
+    handle: 'master-1',
+    status: 'published',
+    options: [{ title: '색상', values: ['빨강'] }],
+    variants: [{ title: '빨강', sku: 'SKU-1', options: { 색상: '빨강' }, metadata: { pimVariantId: 'pim-1' } }],
+    metadata: { pimMasterId: 'master-1' },
+  } as any;
+
+  function makeClient() {
+    const client = Object.create(MedusaClient.prototype) as MedusaClient;
+    const retrieve = jest.fn().mockResolvedValue({
+      product: { id: 'prod_1', variants: [{ id: 'variant_1', sku: 'SKU-1', metadata: { pimVariantId: 'pim-1' } }] },
+    });
+    const created = jest.fn().mockResolvedValue({ id: 'prod_new', variants: [] });
+    const findByHandle = jest.fn().mockResolvedValue(null);
+    Object.assign(client as any, {
+      apiUrl: 'http://medusa.test',
+      apiKey: 'sk_test',
+      sdk: { admin: { product: { retrieve } } },
+      logger: { log: jest.fn(), warn: jest.fn(), debug: jest.fn(), error: jest.fn() },
+      createProductChunked: created,
+      findProductByHandle: findByHandle,
+      ensureVariantInventoryLinks: jest.fn().mockResolvedValue(undefined),
+    });
+    return { client, retrieve, created, findByHandle };
+  }
+  const failure = (client: MedusaClient) =>
+    client.upsertProduct(payload, 'prod_1').then(
+      () => {
+        throw new Error('성공하면 안 된다');
+      },
+      (error: unknown) => error as Error & { status?: number; code?: string },
+    );
+
+  it('상품 동기화 라우트로 options 까지 한 번에 보낸다', async () => {
+    global.fetch = respond(200, { product: { id: 'prod_1', handle: 'master-1', variants: [] } });
+    const { client } = makeClient();
+
+    const result = await client.upsertProduct(payload, 'prod_1');
+
+    expect(result).toMatchObject({ action: 'updated', product: { id: 'prod_1' } });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(url).toBe('http://medusa.test/admin/product-sync/products/prod_1');
+    expect(init.method).toBe('POST');
+    const sent = JSON.parse(init.body);
+    expect(sent.options).toEqual(payload.options);
+    expect(sent.variants[0]).toMatchObject({ id: 'variant_1', options: { 색상: '빨강' } });
+  });
+
+  it('지워진 상품(본문 not_found)이면 새로 만든다', async () => {
+    global.fetch = respond(404, { type: 'not_found', message: 'Product with id "prod_1" not found' });
+    const { client, created, findByHandle } = makeClient();
+
+    await expect(client.upsertProduct(payload, 'prod_1')).resolves.toMatchObject({ action: 'created' });
+    expect(findByHandle).toHaveBeenCalledWith('master-1');
+    expect(created).toHaveBeenCalledTimes(1);
+  });
+
+  it('수정 전에 variant 를 읽다가 404 면 새로 만든다', async () => {
+    global.fetch = respond(200, {});
+    const { client, retrieve, created } = makeClient();
+    retrieve.mockRejectedValue(Object.assign(new Error('Product not found'), { status: 404 }));
+
+    await expect(client.upsertProduct(payload, 'prod_1')).resolves.toMatchObject({ action: 'created' });
+    expect(created).toHaveBeenCalledTimes(1);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('라우트가 없는 Medusa 의 404 면 만들지 않고 나중에 다시 시도한다', async () => {
+    global.fetch = respond(404);
+    const { client, created, findByHandle } = makeClient();
+
+    const error = await failure(client);
+
+    expect(error).toMatchObject({ status: 404, code: 'MEDUSA_ROUTE_MISSING' });
+    expect(isTransientMedusaError(error)).toBe(true);
+    expect(created).not.toHaveBeenCalled();
+    expect(findByHandle).not.toHaveBeenCalled();
+  });
+
+  it('400 은 Medusa 의 메시지와 상태를 그대로 던진다', async () => {
+    global.fetch = respond(400, { type: 'invalid_data', message: 'boom' });
+    const { client, created } = makeClient();
+
+    const error = await failure(client);
+
+    expect(error).toMatchObject({ message: 'boom', status: 400 });
+    expect(isTransientMedusaError(error)).toBe(false);
+    expect(created).not.toHaveBeenCalled();
+  });
+
+  it('성공 응답이 본문 중간에 끊기면 일시 오류다', async () => {
+    global.fetch = respond(200);
+    const { client, created } = makeClient();
+
+    const error = await failure(client);
+
+    expect(error.message).toContain('no product');
+    expect(isTransientMedusaError(error)).toBe(true);
+    expect(created).not.toHaveBeenCalled();
+  });
+
+  it('503 과 끊긴 연결은 일시 오류다', async () => {
+    global.fetch = respond(503);
+    expect(isTransientMedusaError(await failure(makeClient().client))).toBe(true);
+
+    global.fetch = jest
+      .fn()
+      .mockRejectedValue(new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } })) as any;
+    expect(isTransientMedusaError(await failure(makeClient().client))).toBe(true);
   });
 });

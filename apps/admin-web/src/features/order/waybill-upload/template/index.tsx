@@ -113,7 +113,9 @@ export default function WaybillUploadTemplate() {
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           셀메이트에서 출고한 자사몰 주문의 송장번호를 우리 주문에 붙여요. 붙인
-          송장은 고객 주문 목록의 &apos;배송 조회&apos;에 바로 보여요.
+          송장은 고객 주문 목록의 &apos;배송 조회&apos;에 바로 보여요. 출고
+          처리만 하고 송장을 올리지 않은 주문은 &apos;상품 준비 중&apos;으로
+          보여요.
         </p>
       </div>
 
@@ -200,6 +202,8 @@ export default function WaybillUploadTemplate() {
                         `이미 붙어 있던 ${applied.counts.unchanged}개는 건너뛰었어요.`,
                       applied.counts.error > 0 &&
                         `오류 ${applied.counts.error}건은 빼고 붙였어요.`,
+                      applied.unknownItemWaybills > 0 &&
+                        `상품을 확인하지 못한 송장 ${applied.unknownItemWaybills}개는 고객에게 주문 전체가 배송 중으로 보여요.`,
                     ]
                       .filter(Boolean)
                       .join(' ')}
@@ -277,7 +281,9 @@ export default function WaybillUploadTemplate() {
           </Table>
           <p className="text-xs text-muted-foreground">
             한 주문에 송장이 여러 개면 줄마다 따로 보여요. 이미 붙인 송장은 다시
-            올려도 &apos;변경 없음&apos;으로 건너뛰어요.
+            올려도 &apos;변경 없음&apos;으로 건너뛰고, 담긴 상품만 새로 채워요.
+            주문한 상품 중 일부만 담겼으면 고객에게 &apos;일부 상품 배송
+            중&apos;으로 보여요.
           </p>
         </section>
       )}

@@ -19,6 +19,7 @@ import { AssistantModule } from './assistant/assistant.module';
 import { FilesModule } from './files/files.module';
 import { aiSchema } from './db/schema';
 import { ProductDescriptionModule } from './product-description/product-description.module';
+import { LedgerAskModule } from './ledger-ask/ledger-ask.module';
 import { TenancyModule } from '@app/tenancy';
 import { AiRequestTenantInterceptor } from './tenancy/ai-request-tenant.interceptor';
 
@@ -57,6 +58,7 @@ import { AiRequestTenantInterceptor } from './tenancy/ai-request-tenant.intercep
     FilesModule,
     ProductDescriptionModule,
     AttendanceAiModule,
+    LedgerAskModule,
   ],
   controllers: [AiController],
   providers: [

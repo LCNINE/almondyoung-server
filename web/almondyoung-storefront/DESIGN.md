@@ -28,7 +28,8 @@
 | mint-deep | `#a86200` | `text-mint-deep` | 흰 바탕 위 긴 강조 글자 |
 | mint-tint | `#fff7e5` | `bg-mint-tint` | 옅은 강조 바탕 |
 | pink (=할인) | `#fa342c` | `bg-pink` | 할인·경고 면 |
-| pink-deep | `#c7321f` | `text-pink-deep` `bg-pink-deep` | 할인액, "○원 아껴요" |
+| pink-deep | `#c7321f` | `text-pink-deep` `bg-pink-deep` | "○원 아껴요" 같은 홈 강조 |
+| 할인율·할인액 | `#fb2c36` | `text-red-500` | 상품 상세·장바구니·주문/결제의 할인율과 할인 금액, 결제 총액. 세 화면이 같은 색 |
 | pink-tint | `#feeceb` | `bg-pink-tint` | |
 | purple (=멤버십) | `#ffa500` | `bg-purple` `text-purple-deep` | 멤버십 가격·라벨은 라이브처럼 주황 |
 | purple-tint | `#fff7e5` | `bg-purple-tint` | 멤버십 영역 바탕 |

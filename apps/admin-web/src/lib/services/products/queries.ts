@@ -14,6 +14,7 @@ import { channelListingsClient } from '@/lib/api/domains/products/channel-listin
 import { channelCategoriesClient } from '@/lib/api/domains/products/channel-categories.client';
 import type {
   CategoryDto,
+  ChannelVariantListQuery,
   CategoryTreeResponseDto,
   CategoryPathResponseDto,
   MasterDto,
@@ -126,12 +127,16 @@ export const useMastersSummary = (query: MastersQuery = {}) => {
 /**
  * 내 작성중(임시저장) 상품 목록 조회
  */
-export const useMyDrafts = (query: MyDraftsQuery = {}) => {
+export const useMyDrafts = (
+  query: MyDraftsQuery = {},
+  options: { refetchOnMount?: 'always' } = {}
+) => {
   return useQuery({
     queryKey: productQueryKeys.myDrafts(query),
     queryFn: () => products.versions.listMyDrafts(query),
     staleTime: 30 * 1000,
     gcTime: 5 * 60 * 1000,
+    ...options,
   });
 };
 
@@ -282,19 +287,6 @@ export const useVariantsByMasterVersionSuspense = (
         versionId,
         query
       )) as unknown as ProductVariantsResponse,
-    staleTime: 30 * 1000,
-    gcTime: 5 * 60 * 1000,
-  });
-};
-
-/**
- * 제품 변형 상세 조회
- */
-export const useVariant = (id: string) => {
-  return useQuery({
-    queryKey: productQueryKeys.variant(id),
-    queryFn: () => products.variants.get(id),
-    enabled: !!id,
     staleTime: 30 * 1000,
     gcTime: 5 * 60 * 1000,
   });
@@ -491,6 +483,18 @@ export const useVersionAddons = (masterId: string, versionId: string) => {
   });
 };
 
+export const useAddonRecommendations = (
+  masterId: string,
+  enabled: boolean
+) => {
+  return useQuery({
+    queryKey: productQueryKeys.addonRecommendations(masterId),
+    queryFn: () => products.versions.getAddonRecommendations(masterId),
+    enabled: enabled && !!masterId,
+    staleTime: 30 * 1000,
+  });
+};
+
 export const useMasterPricingRules = (masterId: string) => {
   return useQuery({
     queryKey: productQueryKeys.pricingMasterRules(masterId),
@@ -530,11 +534,11 @@ export const useMasterVariantPriceSet = (
 
 // ===== 채널 리스팅 =====
 
-export const useChannelListingsByVariant = (variantId: string) => {
+export const useChannelVariantList = (query: ChannelVariantListQuery) => {
   return useQuery({
-    queryKey: productQueryKeys.channelListingsByVariant(variantId),
-    queryFn: () => channelListingsClient.getChannelListingsByVariant(variantId),
-    enabled: !!variantId,
+    queryKey: productQueryKeys.channelVariantList(query),
+    queryFn: () => channelListingsClient.listVariants(query),
+    enabled: !!query.salesChannelId,
     staleTime: 30 * 1000,
   });
 };
@@ -698,6 +702,16 @@ export const useTopNotices = (query?: TopNoticeListQuery) => {
   return useQuery({
     queryKey: productQueryKeys.topNoticesList(query ?? {}),
     queryFn: () => products.topNotices.list(query),
+    staleTime: 2 * 60 * 1000,
+  });
+};
+
+// ===== 시즌 테마 관련 쿼리 =====
+
+export const useSeasonThemes = () => {
+  return useQuery({
+    queryKey: productQueryKeys.seasonThemes,
+    queryFn: () => products.seasonThemes.list(),
     staleTime: 2 * 60 * 1000,
   });
 };

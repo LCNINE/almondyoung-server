@@ -36,7 +36,9 @@ function setup(
     const params = new URL(o.path, 'http://localhost').searchParams;
     return answer((params.get('receiptLineIds') ?? '').split(','));
   });
-  const client: ApiClient = { request: request as unknown as ApiClient['request'] };
+  const client: ApiClient = {
+    request: request as unknown as ApiClient['request'],
+  };
   const wrapper = ({ children }: { children: ReactNode }) => (
     <SessionProvider session={session}>
       <QueryClientProvider client={qc}>
@@ -44,25 +46,34 @@ function setup(
       </QueryClientProvider>
     </SessionProvider>
   );
-  const view = renderHook(({ warehouseId, ids }) => useReadyShipments(warehouseId, ids), {
-    wrapper,
-    initialProps: initial,
-  });
+  const view = renderHook(
+    ({ warehouseId, ids }) => useReadyShipments(warehouseId, ids),
+    {
+      wrapper,
+      initialProps: initial,
+    }
+  );
   return { ...view, request, qc };
 }
 
 describe('useReadyShipments', () => {
   it('입고 줄이 100개를 넘으면 앞의 100개로 한 번만 부른다', async () => {
     // 화면에 보인 순서 그대로 — 정렬하면 앞의 100개가 화면 앞쪽이 아니게 된다
-    const ids = Array.from({ length: 150 }, (_, i) => `r${String(149 - i).padStart(3, '0')}`);
+    const ids = Array.from(
+      { length: 150 },
+      (_, i) => `r${String(149 - i).padStart(3, '0')}`
+    );
     const { result, request } = setup(
       () => ({ items: [box('b1')], waitingOnOtherSkus: 2 }),
       { warehouseId: 'w-1', ids }
     );
     await waitFor(() => expect(result.current.items).toHaveLength(1));
     expect(request).toHaveBeenCalledTimes(1);
-    const sent = new URL(request.mock.calls[0][0].path, 'http://localhost').searchParams;
-    expect((sent.get('receiptLineIds') ?? '').split(',')).toEqual(ids.slice(0, 100));
+    const sent = new URL(request.mock.calls[0][0].path, 'http://localhost')
+      .searchParams;
+    expect((sent.get('receiptLineIds') ?? '').split(',')).toEqual(
+      ids.slice(0, 100)
+    );
     expect(result.current.waitingOnOtherSkus).toBe(2);
     expect(result.current.failed).toBe(false);
   });
@@ -74,7 +85,8 @@ describe('useReadyShipments', () => {
     );
     await waitFor(() => expect(result.current.items).toHaveLength(1));
     expect(request).toHaveBeenCalledTimes(1);
-    const sent = new URL(request.mock.calls[0][0].path, 'http://localhost').searchParams;
+    const sent = new URL(request.mock.calls[0][0].path, 'http://localhost')
+      .searchParams;
     expect(sent.get('receiptLineIds')).toBe('r2,r1');
   });
 
@@ -110,9 +122,15 @@ describe('useReadyShipments', () => {
   });
 
   it('창고가 없거나 입고 줄이 없으면 부르지 않는다', () => {
-    const none = setup(() => ({ items: [], waitingOnOtherSkus: 0 }), { warehouseId: null, ids: ['r1'] });
+    const none = setup(() => ({ items: [], waitingOnOtherSkus: 0 }), {
+      warehouseId: null,
+      ids: ['r1'],
+    });
     expect(none.request).not.toHaveBeenCalled();
-    const empty = setup(() => ({ items: [], waitingOnOtherSkus: 0 }), { warehouseId: 'w-1', ids: [] });
+    const empty = setup(() => ({ items: [], waitingOnOtherSkus: 0 }), {
+      warehouseId: 'w-1',
+      ids: [],
+    });
     expect(empty.request).not.toHaveBeenCalled();
   });
 });

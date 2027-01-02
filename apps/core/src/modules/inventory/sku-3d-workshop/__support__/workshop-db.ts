@@ -1,8 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
-import { PostgreSqlContainer, StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { eq, sql } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { DbService } from '@app/db';
@@ -10,22 +7,15 @@ import { DbTx, sku3dWorkshopJobs, sku3dWorkshopRevisions, wmsSchema } from '../.
 import type { WorkshopActor } from '../workshop-access';
 
 export type WorkshopTestDb = {
-  container: StartedPostgreSqlContainer;
   client: postgres.Sql;
   db: PostgresJsDatabase<typeof wmsSchema>;
   dbService: DbService<typeof wmsSchema>;
 };
 
-// 전용 컨테이너에 core 마이그레이션 전체를 적용한다 — 로컬 데이터와 격리
-export async function startWorkshopDb(): Promise<WorkshopTestDb> {
-  const container = await new PostgreSqlContainer('postgres:16-alpine').start();
-  const client = postgres(container.getConnectionUri(), { max: 10, onnotice: () => undefined });
+// scripts/test/db-tests.sh 가 파일마다 준 새 DB 에 붙는다
+export function openWorkshopDb(databaseUrl: string): WorkshopTestDb {
+  const client = postgres(databaseUrl, { max: 10, onnotice: () => undefined });
   const db = drizzle(client, { schema: wmsSchema });
-
-  await migrate(db, {
-    migrationsFolder: join(__dirname, '../../../../../drizzle'),
-    migrationsSchema: 'public',
-  });
 
   const dbService = {
     db,
@@ -33,7 +23,7 @@ export async function startWorkshopDb(): Promise<WorkshopTestDb> {
       tx ? fn(tx) : db.transaction((t) => fn(t as unknown as DbTx)),
   } as unknown as DbService<typeof wmsSchema>;
 
-  return { container, client, db, dbService };
+  return { client, db, dbService };
 }
 
 export async function seedSku(db: PostgresJsDatabase<typeof wmsSchema>): Promise<string> {

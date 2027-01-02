@@ -46,7 +46,13 @@ export default function OrderDetailsStatusCards({
   printProgress?: PrintProgress[]
 }) {
   const tList = useTranslations("mypage.order.list")
-  const items = mapOrderSummaryItems(order, returns ?? [], tList, reviewHrefs)
+  const items = mapOrderSummaryItems(
+    order,
+    returns ?? [],
+    tList,
+    reviewHrefs,
+    coreActions?.shippedItems
+  )
   const rejectionByItem = new Map(
     printFileRejections.map((rejection) => [
       rejection.channelOrderItemId,

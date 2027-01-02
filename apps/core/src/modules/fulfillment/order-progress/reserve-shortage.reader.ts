@@ -46,7 +46,8 @@ type RawRow = {
 
 /**
  * 정체 보드 «예약» 줄의 부족 품목(#1016 15번 · D13). 주문 묶음 하나를 SQL 한 번으로 읽는다.
- * 대표 상자 = 그 주문 라인이 있는 draft · recovery_code NULL 상자 중 «덜 예약된» 것, opened_at 오래된 하나.
+ * 대표 상자 = 그 주문 라인이 있는 draft · recovery_code NULL 상자 중 «덜 예약된» 것, opened_at 오래된 하나
+ * (전부 배정에서 뺀 상자는 뒤로 미룬다).
  * «덜 예약된»(unreserved_qty > 0)의 정의는 상자 합 한 벌(shipmentReservationTotalsSql)이고 판정 SQL 과 같다.
  * 품목별 부족은 라인별 확정 예약(같은 필터, lineReservedQtySql)을 SKU 로 합친 값이다.
  */
@@ -81,7 +82,14 @@ export class ReserveShortageReader {
             JOIN box_res br ON br.shipment_id = c.shipment_id
             JOIN shipments s ON s.id = c.shipment_id
            WHERE br.unreserved_qty > 0
-           ORDER BY c.sales_order_id, s.opened_at, s.id
+           ORDER BY c.sales_order_id,
+                    -- 배정에서 뺀 상자는 재고를 잡지 않는다 — 기다리는 상자가 따로 있으면 그 상자가 대표다
+                    NOT EXISTS (
+                      SELECT 1 FROM shipment_lines tl
+                        JOIN fulfillment_order_items ti ON ti.id = tl.fulfillment_order_item_id
+                       WHERE tl.shipment_id = s.id AND ti.allocation_tier <> 'hold'
+                    ),
+                    s.opened_at, s.id
         )
         SELECT rep.sales_order_id, rep.shipment_id, rep.manifest_version, rep.box_reserved_qty,
                bfo.sales_order_id AS line_order_id,

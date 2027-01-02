@@ -4,6 +4,6 @@
 import { startTelemetry } from '@app/shared/observability/telemetry';
 import { startMetricsServer } from '@app/shared/observability/metrics-server';
 
-startTelemetry({ serviceName: 'core' });
+startTelemetry({ serviceName: 'core', redactIncomingQuery: true });
 // 트레이스·로그는 위에서 Alloy 로 push 하고, 메트릭은 아래 포트를 Alloy 가 pull 해 간다.
 startMetricsServer();

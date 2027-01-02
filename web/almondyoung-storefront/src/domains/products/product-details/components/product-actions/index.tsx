@@ -50,16 +50,17 @@ import { resumeHref } from "@/domains/almond-template/lib/edit-link"
 import { PrintFileNotice, PrintSourceButtons } from "./print-source"
 import { useTranslations } from "next-intl"
 import ProductPreviewPrice from "../product-preview-price"
-import { ProductShippingNotice } from "../product-shipping-notice"
 import CartAddedModal from "./cart-added-modal"
 import { showCartAddedToast } from "@/components/shared/cart-added-toast"
 import { isTimeSaleProduct } from "@/lib/utils/time-sale"
 import MobileActions from "./mobile-actions"
 import OptionSelect from "./option-select"
+import { readOptionValueImages, variantOptionImage } from "./option-images"
 import { paperTemplateOf, paperVariantOf } from "../paper-preview/paper"
 import { pickPaper } from "../paper-preview/paper-store"
 import { AlmondDesignNotice } from "./almond-design-notice"
 import { variantForAlmondSize } from "./almond-size-variant"
+import { showsMainLabel, withMainLabel } from "./main-item-label"
 import SelectedItemRow from "./selected-item-row"
 import AddonSelect from "./addon-select"
 import { buildCartLines, type AddonChoice } from "@/lib/utils/addon-lines"
@@ -217,6 +218,11 @@ export default function ProductActions({
   const allInStock = selectedItems.every((item) => isInStock(item.variant))
 
   // 이미 선택된 항목들의 옵션 값 (장바구니에 담긴 variant의 옵션 표시용)
+  const optionImages = useMemo(
+    () => readOptionValueImages(product.metadata),
+    [product.metadata]
+  )
+
   const selectedValuesMap = useMemo(() => {
     const map: Record<string, Set<string>> = {}
     if (!product.options) return map
@@ -795,14 +801,7 @@ export default function ProductActions({
             hasMembership={isMember}
             product={product}
             focusVariant={focusItem?.variant}
-            quantity={focusItem?.quantity}
-            onSelectQuantity={
-              focusItem && !isWelcomeMembership
-                ? (q) => setItemQuantity(focusItem.variantId, q)
-                : undefined
-            }
           />
-          <ProductShippingNotice product={product} className="pb-2" />
 
           <Separator />
 
@@ -832,6 +831,7 @@ export default function ProductActions({
                     variants={product.variants}
                     selectedOptions={options}
                     selectedValues={selectedValuesMap[option.id]}
+                    optionImages={optionImages}
                     disabled={!!disabled || isPending}
                   />
                 </div>
@@ -856,10 +856,23 @@ export default function ProductActions({
                 {selectedItems.map((item) => (
                   <SelectedItemRow
                     key={item.variantId}
-                    item={item}
+                    item={withMainLabel(
+                      item,
+                      product,
+                      isSimple,
+                      selectedAddons.length > 0
+                    )}
                     product={product}
+                    imageFileId={variantOptionImage(
+                      item.variant,
+                      product.options,
+                      optionImages
+                    )}
                     size="md"
-                    showLabel={!isSimple}
+                    showLabel={showsMainLabel(
+                      isSimple,
+                      selectedAddons.length > 0
+                    )}
                     showRemove={!isSimple}
                     incrementDisabled={
                       isWelcomeMembership && item.quantity >= 1

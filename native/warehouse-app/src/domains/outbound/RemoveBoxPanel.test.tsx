@@ -21,10 +21,20 @@ const session = {
   subscribe: () => () => {},
 } satisfies Session;
 
-function mount(opts: { request: (o: { method?: string; path: string; body?: unknown }) => Promise<unknown> }) {
-  const client: ApiClient = { request: opts.request as unknown as ApiClient['request'] };
+function mount(opts: {
+  request: (o: {
+    method?: string;
+    path: string;
+    body?: unknown;
+  }) => Promise<unknown>;
+}) {
+  const client: ApiClient = {
+    request: opts.request as unknown as ApiClient['request'],
+  };
   const qc = new QueryClient();
-  const prefs = createMemoryPrefs({ 'almondwms.warehouse': JSON.stringify({ id: 'wh', name: '창고' }) });
+  const prefs = createMemoryPrefs({
+    'almondwms.warehouse': JSON.stringify({ id: 'wh', name: '창고' }),
+  });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <SessionProvider session={session}>
       <WarehouseProvider prefs={prefs}>
@@ -36,7 +46,14 @@ function mount(opts: { request: (o: { method?: string; path: string; body?: unkn
       </WarehouseProvider>
     </SessionProvider>
   );
-  render(<RemoveBoxPanel batchId="b-1" onClose={() => {}} onWithdrawing={() => {}} />, { wrapper });
+  render(
+    <RemoveBoxPanel
+      batchId="b-1"
+      onClose={() => {}}
+      onWithdrawing={() => {}}
+    />,
+    { wrapper }
+  );
   return { user: userEvent.setup() };
 }
 
@@ -46,14 +63,21 @@ describe('RemoveBoxPanel', () => {
     const { user } = mount({
       request: async (o) => {
         calls.push({ method: o.method, path: o.path });
-        return o.path.startsWith('/shipments/by-waybill') ? { shipmentId: 's-1', batchId: 'b-1', workItemId: 'wi' } : {};
+        return o.path.startsWith('/shipments/by-waybill')
+          ? { shipmentId: 's-1', batchId: 'b-1', workItemId: 'wi' }
+          : {};
       },
     });
     await user.type(screen.getByLabelText('송장번호'), '452716978431');
     expect(screen.getByRole('button', { name: '빼기' })).toBeDisabled();
     await user.type(screen.getByLabelText('빼는 이유'), '고객 요청');
     await user.click(screen.getByRole('button', { name: '빼기' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('상자를 뺐어요');
-    expect(calls.at(-1)).toEqual({ method: 'DELETE', path: '/outbound-batches/b-1/shipments/s-1' });
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '상자를 뺐어요'
+    );
+    expect(calls.at(-1)).toEqual({
+      method: 'DELETE',
+      path: '/outbound-batches/b-1/shipments/s-1',
+    });
   });
 });

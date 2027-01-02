@@ -6,7 +6,8 @@ import type { ConsolidationOptionDto } from '../../fulfillment/dto/consolidation
 import { canonicalConsolidationRecipient } from '../../fulfillment/services/consolidation-options';
 import { ConsolidationOptionsReader } from '../../fulfillment/services/consolidation-options.reader';
 import { ConsolidationService } from '../../fulfillment/services/consolidation.service';
-import { linesAreInHouse } from '../../fulfillment/services/consolidation-eligibility';
+import { linesShipFromWarehouse, profileSupportsLines } from '../../fulfillment/services/consolidation-eligibility';
+import { loadProfileModes } from '../../fulfillment/services/consolidation-shipment-reads';
 import { loadSellmateShipmentIds } from '../../fulfillment/services/sellmate-handed-over-shipments';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import type {
@@ -192,8 +193,15 @@ export class ConsolidateEditHandler implements TransactionOrderEditHandler<'cons
         message: '아직 나가지 않은 상자만 합칠 수 있습니다. 출고 준비에서 빼기로 되돌린 뒤 다시 하세요',
       };
     }
-    if (shipment.supplierId !== null || !linesAreInHouse(lines, shipment.shippingProfileId)) {
+    if (shipment.supplierId !== null || !linesShipFromWarehouse(lines, shipment.shippingProfileId)) {
       return { code: 'ORDER_EDIT_BLOCKED', message: '입점사 직배 상품이 있는 상자는 합칠 수 없습니다' };
+    }
+    const profileModes = await loadProfileModes(tx, shipment.shippingProfileId ? [shipment.shippingProfileId] : []);
+    if (!profileSupportsLines(profileModes.get(shipment.shippingProfileId ?? ''), lines)) {
+      return {
+        code: 'ORDER_EDIT_BLOCKED',
+        message: '배송 프로필이 이 상자의 출고 방식을 지원하지 않아 합칠 수 없습니다',
+      };
     }
     return null;
   }

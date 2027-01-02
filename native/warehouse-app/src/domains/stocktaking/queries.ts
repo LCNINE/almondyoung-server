@@ -1,6 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { useApiClient } from '../../core/data/ApiClientProvider';
-import type { StocktakingSession, StocktakingSessionDetail, Variance } from './types';
+import type {
+  StocktakingSession,
+  StocktakingSessionDetail,
+  Variance,
+} from './types';
 
 export interface SessionListResult {
   data: StocktakingSession[];
@@ -14,8 +18,13 @@ export function useStocktakingSessions(warehouseId: string | null) {
     queryKey: ['stocktaking-sessions', warehouseId],
     enabled: warehouseId !== null,
     queryFn: () => {
-      const qs = new URLSearchParams({ warehouseId: warehouseId ?? '', limit: '50' });
-      return api.request<SessionListResult>({ path: `/stocktaking/sessions?${qs.toString()}` });
+      const qs = new URLSearchParams({
+        warehouseId: warehouseId ?? '',
+        limit: '50',
+      });
+      return api.request<SessionListResult>({
+        path: `/stocktaking/sessions?${qs.toString()}`,
+      });
     },
   });
 }
@@ -30,7 +39,9 @@ export function useStocktakingSession(sessionId: string | null) {
     queryKey: ['stocktaking-session', sessionId],
     enabled: sessionId !== null,
     queryFn: () =>
-      api.request<StocktakingSessionDetail>({ path: `/stocktaking/sessions/${sessionId}` }),
+      api.request<StocktakingSessionDetail>({
+        path: `/stocktaking/sessions/${sessionId}`,
+      }),
   });
 }
 
@@ -52,6 +63,8 @@ export function useStocktakingVariances(sessionId: string | null) {
     enabled: sessionId !== null,
     staleTime: Infinity,
     queryFn: () =>
-      api.request<Variance[]>({ path: `/stocktaking/sessions/${sessionId}/variances` }),
+      api.request<Variance[]>({
+        path: `/stocktaking/sessions/${sessionId}/variances`,
+      }),
   });
 }

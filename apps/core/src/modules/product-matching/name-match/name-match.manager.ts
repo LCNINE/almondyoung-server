@@ -27,7 +27,6 @@ export class NameMatchManager {
         await this.matchingService.resolveMatchingPending(candidate.matchingId, {
           ignore: false,
           strategy: 'variant',
-          stockPolicy: { preStockSellable: true, alwaysSellableZeroStock: false },
           links,
           skuMappings: links,
           isGift: false,

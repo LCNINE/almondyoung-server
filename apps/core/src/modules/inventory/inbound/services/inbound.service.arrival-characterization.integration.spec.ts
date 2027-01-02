@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
 import { InboundService } from './inbound.service';
 import { Database, inRollbackTx, makeInboundService } from './__fixtures__/inbound-harness';
@@ -366,7 +367,7 @@ describeIfDb('InboundService 입고 경로 동작 기준선 (PostgreSQL integrat
 
         await expect(
           svc.putawayFromOrigin({ lineId, toLocationId: shelf.id, quantity: 2, idempotencyKey: key }, tx),
-        ).resolves.toEqual({ success: true, usualShelfSet: false });
+        ).resolves.toEqual({ success: true, usualShelfSet: false, workLogId: expect.any(String) });
 
         expect((await lineRow(tx, lineId))?.putawayFromOriginQty).toBe(2);
         expect(await onHand(tx, skuA.id, warehouse.id, zoneId)).toBe(3);
@@ -442,17 +443,20 @@ describeIfDb('InboundService 입고 경로 동작 기준선 (PostgreSQL integrat
       });
     });
 
-    it('회송 거절: 적치가 있으면', async () => {
+    it('회송 거절: 적치하고 남은 수량을 넘으면', async () => {
       await inRollbackTx(db, async (tx) => {
         const { warehouse, skuA, shelf } = await seed(tx);
         const { lineId } = await receiveFive(tx, warehouse.id, skuA.id);
         await svc.putawayFromOrigin({ lineId, toLocationId: shelf.id, quantity: 1, idempotencyKey: randomUUID() }, tx);
 
         await expectRejection(
-          svc.returnInbound({ lineId, quantity: 1, idempotencyKey: randomUUID() }, tx),
+          svc.returnInbound({ lineId, quantity: 5, idempotencyKey: randomUUID() }, tx),
           BadRequestException,
-          'cannot return: putaway exists; move all back to origin first',
+          'quantity exceeds origin available',
         );
+        await expect(svc.returnInbound({ lineId, quantity: 4, idempotencyKey: randomUUID() }, tx)).resolves.toEqual({
+          success: true,
+        });
       });
     });
 
@@ -510,17 +514,11 @@ describeIfDb('InboundService 입고 경로 동작 기준선 (PostgreSQL integrat
       });
     });
 
-    it('취소 거절: 부분 수량 · 적치 존재 · 이미 취소', async () => {
+    it('취소 거절: 남은 수량 초과 · 이미 취소', async () => {
       await inRollbackTx(db, async (tx) => {
         const { warehouse, skuA, skuB, shelf } = await seed(tx);
         const first = await receiveFive(tx, warehouse.id, skuA.id);
         const second = await receiveFive(tx, warehouse.id, skuB.id);
-
-        await expectRejection(
-          svc.cancelInbound({ lineId: first.lineId, quantity: 4, idempotencyKey: randomUUID() }, tx),
-          BadRequestException,
-          'must cancel the full received quantity of the line',
-        );
 
         await svc.putawayFromOrigin(
           { lineId: first.lineId, toLocationId: shelf.id, quantity: 1, idempotencyKey: randomUUID() },
@@ -528,15 +526,15 @@ describeIfDb('InboundService 입고 경로 동작 기준선 (PostgreSQL integrat
         );
         await expectRejection(
           svc.cancelInbound({ lineId: first.lineId, quantity: 5, idempotencyKey: randomUUID() }, tx),
-          BadRequestException,
-          'cannot cancel: putaway exists; move all back to origin first',
+          BadRequestError,
+          '취소할 수 있는 수량은 4개예요',
         );
 
         await svc.cancelInbound({ lineId: second.lineId, quantity: 5, idempotencyKey: randomUUID() }, tx);
         await expectRejection(
           svc.cancelInbound({ lineId: second.lineId, quantity: 5, idempotencyKey: randomUUID() }, tx),
-          BadRequestException,
-          'already canceled',
+          BadRequestError,
+          '취소할 수 있는 수량은 0개예요',
         );
       });
     });

@@ -24,40 +24,49 @@ export function WarehousePicker({ onPicked }: { onPicked?: () => void }) {
   }
 
   return (
-    <ul className="space-y-2">
+    <ul className="space-y-2.5">
       {warehouses.map((w) => {
         const active = w.id === warehouseId;
+
         return (
           <li key={w.id}>
             <button
               type="button"
+              aria-pressed={active}
               onClick={() => {
                 setWarehouse({ id: w.id, name: w.name });
                 onPicked?.();
               }}
               className={cn(
-                'flex w-full items-center gap-3 rounded-lg border p-4 text-left active:bg-gray-50',
+                'flex w-full items-center gap-3.5 rounded-xl p-4 text-left text-[#18181b]',
                 active
-                  ? 'border-blue-500 bg-blue-50'
-                  : 'border-gray-200 bg-white'
+                  ? 'border-2 border-[#18181b] bg-white'
+                  : 'border border-[#e3e6ea] bg-white'
               )}
             >
-              <WarehouseIcon
-                className="h-5 w-5 shrink-0 text-blue-600"
-                aria-hidden
-              />
-              <span className="flex-1">
-                <span className="block font-semibold text-gray-800">
-                  {w.name}
-                </span>
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#f1f5f9]">
+                <WarehouseIcon
+                  className="h-[22px] w-[22px] text-[#475569]"
+                  strokeWidth={2}
+                  aria-hidden
+                />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-base font-bold">{w.name}</span>
                 {w.location ? (
-                  <span className="block text-xs text-gray-500">
+                  <span className="mt-[3px] block text-[13px] text-[#71717a]">
                     {w.location}
                   </span>
                 ) : null}
               </span>
               {active ? (
-                <Check className="h-5 w-5 shrink-0 text-blue-600" aria-hidden />
+                <span className="flex h-[26px] w-[26px] items-center justify-center rounded-full bg-[#18181b]">
+                  <Check
+                    className="h-4 w-4 text-white"
+                    strokeWidth={3}
+                    aria-hidden
+                  />
+                </span>
               ) : null}
             </button>
           </li>

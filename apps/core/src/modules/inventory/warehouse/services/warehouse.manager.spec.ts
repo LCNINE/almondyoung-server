@@ -79,7 +79,10 @@ describe('WarehouseService 부팅 — 테넌트 DB 마다', () => {
 
     await service.onModuleInit();
 
-    expect(locationService.ensureSystemLocations.mock.calls.map(([id]) => id)).toEqual(['w-1', 'w-2']);
+    expect((locationService.ensureSystemLocations.mock.calls as Array<[string]>).map(([id]) => id)).toEqual([
+      'w-1',
+      'w-2',
+    ]);
   });
 
   it('한 테넌트 DB 가 깨져도 다른 테넌트는 수렴하고 core 는 뜬다', async () => {
@@ -88,7 +91,7 @@ describe('WarehouseService 부팅 — 테넌트 DB 마다', () => {
 
     await expect(service.onModuleInit()).resolves.toBeUndefined();
 
-    expect(locationService.ensureSystemLocations.mock.calls.map(([id]) => id)).toEqual(['w-1']);
+    expect((locationService.ensureSystemLocations.mock.calls as Array<[string]>).map(([id]) => id)).toEqual(['w-1']);
   });
 
   it('어느 테넌트도 수렴하지 못하면 기동을 거부한다 — 단일 DB(①)의 옛 동작과 같다', async () => {
@@ -195,6 +198,7 @@ describe('WarehouseManager.create', () => {
 
     expect(values).toHaveBeenCalledTimes(1);
     expect(values.mock.calls[0][0]).not.toHaveProperty('isSellable');
+    expect(values.mock.calls[0][0]).not.toHaveProperty('acceptsReturns');
   });
 });
 

@@ -9,7 +9,11 @@ import { findAddedOrderId, finishAddedOrder } from './finish-added-order';
 jest.mock('@/lib/api/domains', () => ({
   orders: {
     fulfillmentOrder: { previewAllocationTier: jest.fn() },
-    salesOrders: { getSalesOrders: jest.fn(), getSalesOrderForCopy: jest.fn() },
+    salesOrders: {
+      getSalesOrders: jest.fn(),
+      searchSalesOrders: jest.fn(),
+      getSalesOrderForCopy: jest.fn(),
+    },
   },
 }));
 jest.mock('@/lib/api/domains/orders/order-work-view.client', () => ({
@@ -121,7 +125,7 @@ describe('findAddedOrderId', () => {
   } as unknown as CreateSalesOrderDto;
 
   it('내용까지 같은 주문만 우리가 저장한 것으로 본다', async () => {
-    const list = jest.mocked(orders.salesOrders.getSalesOrders);
+    const list = jest.mocked(orders.salesOrders.searchSalesOrders);
     const detail = jest.mocked(orders.salesOrders.getSalesOrderForCopy);
     const found = { ...payload, id: 'so' };
 
@@ -133,6 +137,7 @@ describe('findAddedOrderId', () => {
       masked: false,
     } as unknown as Awaited<ReturnType<typeof detail>>);
     expect(await findAddedOrderId(payload)).toBe('so');
+    expect(orders.salesOrders.getSalesOrders).not.toHaveBeenCalled();
 
     detail.mockResolvedValueOnce({
       order: {
@@ -164,7 +169,7 @@ describe('findAddedOrderId', () => {
   });
 
   it('판매처 주문은 판매처 id 를 붙인 번호로 찾는다', async () => {
-    const list = jest.mocked(orders.salesOrders.getSalesOrders);
+    const list = jest.mocked(orders.salesOrders.searchSalesOrders);
     const detail = jest.mocked(orders.salesOrders.getSalesOrderForCopy);
     const found = { ...payload, id: 'so', channelOrderId: 'vendor:추가-1' };
 

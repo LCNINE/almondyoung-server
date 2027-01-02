@@ -55,6 +55,8 @@ const SHOWN: Readonly<Record<string, PiiScreen>> = {
 
   // 미발송 내역 패널이 주문자 이름을 받는다(가린 채)
   '/inventory/status': CUSTOMER,
+  // 고친 사람 이름을 직원 목록으로 받는다
+  '/stock-event-edits-window': CUSTOMER,
   '/account/customer': CUSTOMER,
   '/account/customer-purchases': CUSTOMER,
   '/account/sales-channel/medusa-customers': CUSTOMER,
@@ -62,9 +64,11 @@ const SHOWN: Readonly<Record<string, PiiScreen>> = {
   '/customer-window/[id]': CUSTOMER_MIXED,
 
   // 주문 조회 패널이 판매주문 상세를 연다 — 하위 화면은 상세 [보기]를 물려받지 않게 따로 적는다
-  '/cs': CUSTOMER_MIXED,
+  // 보류 범위 확인이 출고주문 상세의 받는 분 응답에도 닿는다
+  '/cs': RECIPIENT_MIXED,
   '/cs/business-licenses': CUSTOMER,
   '/cs/business-licenses/[id]': CUSTOMER_DETAIL,
+  '/cs/privacy-incident-reports': CUSTOMER,
   '/cs/qna': CUSTOMER,
   // 작성자 이름을 회원 상세로 받는다
   '/cs/qna/[id]': CUSTOMER_DETAIL,
@@ -96,7 +100,7 @@ const SHOWN: Readonly<Record<string, PiiScreen>> = {
   '/order/consolidation': RECIPIENT_MIXED,
   '/order/delivery-messages': RECIPIENT_ALL,
   '/order/fulfillments': RECIPIENT_ALL_MIXED,
-  // 작업 기록의 처리자 이름을 직원 목록으로 받는다
+  // 작업 기록의 처리자 이름과 공급처 배송 확인 근거를 받는다
   '/order/fulfillments/[id]': RECIPIENT_MIXED,
   '/order/stall-board': RECIPIENT_MIXED,
   '/order/waybill-issue': RECIPIENT_ALL,
@@ -110,6 +114,7 @@ const SHOWN: Readonly<Record<string, PiiScreen>> = {
   '/order/regional-invoice': CUSTOMER,
 
   '/payments': CUSTOMER_MIXED,
+  '/payments/cash-receipts': CUSTOMER_DETAIL,
   '/payments/points': CUSTOMER,
   '/payments/refunds': CUSTOMER,
 
@@ -138,15 +143,17 @@ export const PII_SCREEN_NOT_SHOWN: Readonly<Record<string, string>> = {
   '/inventory/inbound-shipments':
     '고객 개인정보를 부르지 않는다. 리스트 비고의 이름은 직원·거래처다',
   '/inventory/warehouses/new': '새로 입력하는 만들기 폼이다',
+  '/inventory/label-queue': '바코드·상품명·옵션·매수만 보인다',
   '/mall/almond-template-categories':
     '카테고리 이름·이미지만 다루고 개인정보 API 를 부르지 않는다',
   '/mall/almond-templates/[id]/publish':
     '템플릿 하나와 와우프레스 견적·배송비 그룹만 다루고 개인정보 API 를 부르지 않는다',
   '/mall/products-list/[masterId]': '상품 상세 — 등록자 고르기가 없다',
+  '/mall/season-themes': '테마 기간과 눈의 양만 다루고 개인정보 API 를 부르지 않는다',
   '/mall/shop-listings/new': '새로 입력하는 만들기 폼이다',
   '/mall/top-notices': '띠 문구와 링크만 다루고 개인정보 API 를 부르지 않는다',
   '/order/consignment-waybills':
-    '고객 개인정보를 부르지 않는다. 상자·송장번호·택배사·출고 시각과 화주(거래처) 이름만 그린다',
+    '고객 개인정보를 부르지 않는다. 상자·송장번호·택배사·출고 시각, 화주(거래처) 이름과 전달을 기록한 직원 이름만 그린다',
   '/order/input':
     '건수만 센다. 수동 입력은 올린 파일을 그리고, 저장 확인에 부른 주문은 그리지 않는다',
   '/order/outbound-batches':

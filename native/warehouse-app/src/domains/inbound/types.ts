@@ -1,3 +1,5 @@
+import type { InspectionReason } from './inspectionState';
+
 import type { ReceiptActionBlockReason } from './receiptState';
 export interface ExpectedArrivalLine {
   skuId: string;
@@ -7,6 +9,12 @@ export interface ExpectedArrivalLine {
   receivedQty: number;
   outstandingQty: number;
   expectedArrival: string | null;
+  /** 옛 서버는 보내지 않는다. */
+  barcode?: string | null;
+  /** 옛 서버는 보내지 않는다. */
+  imageFileIds?: string[];
+  /** 발주 창고의 평소 선반. 옛 서버는 보내지 않는다. */
+  usualLocationCode?: string | null;
 }
 
 export interface PurchaseOrderArrival {
@@ -39,21 +47,39 @@ export interface ExpectedArrivalsResult {
   arrivals: ExpectedArrival[];
 }
 
-export interface ReceivePurchaseOrderInput {
+export interface InspectPurchaseOrderInput {
   poId: string;
   warehouseId: string;
-  lines: Array<{ skuId: string; quantity: number; memo?: string }>;
+  lines: Array<{
+    skuId: string;
+    countedQty: number;
+    reason?: InspectionReason;
+  }>;
   idempotencyKey: string;
 }
 
-export interface ReceivePurchaseOrderResult {
-  receiptId: string;
+export interface InspectPurchaseOrderResult {
+  inspectionId: string;
   poId: string;
-  lines: Array<{ receiptLineId: string; skuId: string; quantity: number }>;
+  receiptId: string | null;
+  extraReceiptId: string | null;
+  lines: Array<{
+    skuId: string;
+    receivedQty: number;
+    extraQty: number;
+    discrepancy: {
+      kind: 'short' | 'over';
+      reason: InspectionReason;
+      quantity: number;
+    } | null;
+  }>;
 }
 
 export interface CancelPurchaseOrderReceiptInput {
   receiptLineId: string;
+  quantity: number;
+  /** 창을 연 때의 창고. 옛 서버는 받지 않고 버린다 */
+  expectedWarehouseId?: string;
   idempotencyKey: string;
 }
 
@@ -66,7 +92,14 @@ export interface CancelPurchaseOrderReceiptResult {
 
 export interface SimpleInboundInput {
   warehouseId: string;
-  items: Array<{ skuId: string; quantity: number; memo?: string }>;
+  items: Array<{
+    skuId: string;
+    quantity: number;
+    /** 없으면 입고존에 들어가 적치 대기로 남는다. */
+    locationId?: string;
+    rememberAsUsual?: boolean;
+    memo?: string;
+  }>;
   idempotencyKey: string;
 }
 
@@ -89,12 +122,61 @@ export interface PutawayInput {
   quantity: number;
   /** 평소 선반이 비어 있으면 이 목적지로 정한다(서버가 비어 있을 때만 채운다). */
   rememberAsUsual?: boolean;
+  /** 선반을 어떻게 골랐는지 — 찍음·입력·목록에서 고름. 옛 서버는 무시한다. */
+  shelfInput?: ShelfInput;
+  idempotencyKey: string;
+}
+
+/** 같은 상품의 여러 입고 줄을 한 선반에 넣는다. 다시 보낼 때는 줄 순서까지 같아야 한다. */
+export interface PutawayBatchInput {
+  lines: Array<{ lineId: string; quantity: number }>;
+  toLocationId: string;
+  rememberAsUsual?: boolean;
+  /** 그 선반에 있던 다른 상품들. 새 선반으로 옮긴 뒤 넣는다 */
+  displaced?: Array<{ skuId: string; toLocationId: string; quantity: number }>;
+  idempotencyKey: string;
+}
+
+export interface UndoPutawayInput {
+  /** 되돌릴 묶음 적치들의 멱등 키 */
+  putawayKeys: string[];
+  idempotencyKey: string;
+}
+
+export interface PutawayBatchResult {
+  success: boolean;
+  usualShelfSet: boolean;
+  workLogIds: string[];
+}
+
+export type ShelfInput = 'scan' | 'typed' | 'picked';
+
+/** GET /inbound/putaway/today 의 한 줄 */
+export interface TodayPutaway {
+  workLogId: string;
+  at: string;
+  lineId: string;
+  skuId: string;
+  skuName: string;
+  skuCode: string;
+  quantity: number;
+  toLocationId: string;
+  toLocationCode: string;
+  shelfInput: ShelfInput | null;
+  canceled: boolean;
+  canCancel: boolean;
+}
+
+export interface CancelPutawayInput {
+  workLogId: string;
   idempotencyKey: string;
 }
 
 export interface CancelInboundInput {
   lineId: string;
   quantity: number;
+  /** 창을 연 때의 창고. 옛 서버는 받지 않고 버린다 */
+  expectedWarehouseId?: string;
   idempotencyKey: string;
 }
 
@@ -124,6 +206,8 @@ export interface PutawayPendingItem {
   putawayBlockReason: ReceiptActionBlockReason | null;
   lineId: string;
   skuId: string;
+  /** 옛 서버는 보내지 않는다. */
+  productName?: string;
   skuName: string;
   skuCode: string;
   pendingQty: number;
@@ -135,6 +219,12 @@ export interface PutawayPendingItem {
   imageFileIds?: string[];
   /** 이 창고의 평소 선반. 옛 서버는 보내지 않는다. */
   usualLocationCode?: string | null;
+  /** 옛 서버는 보내지 않는다. */
+  barcode?: string | null;
+  /** 평소 선반이 비어 있어 이번 적치로 정할 수 있다. 옛 서버는 보내지 않는다. */
+  canRememberUsual?: boolean;
+  requestedAt?: number;
+  respondedAt?: number;
 }
 
 export interface PutawayPendingResult {

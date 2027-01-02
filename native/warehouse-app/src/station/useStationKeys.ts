@@ -1,10 +1,15 @@
 import { useEffect } from 'react';
 import { useRegistryApi } from './ActionRegistry';
 import { stationKeyOf } from './keys';
+import { selectOpen } from '../core/design/Select';
 
 /** 열린 확인창이 있으면 그 창이 키를 쓴다(취소 Esc 등) — 셸은 그 뒤의 화면 액션을 돌리지 않는다. */
 export function modalOpen(): boolean {
   return document.querySelector('[aria-modal="true"]') !== null;
+}
+
+export function barPanelOpen(): boolean {
+  return document.querySelector('[data-bar-panel]') !== null;
 }
 
 /**
@@ -25,12 +30,25 @@ export function useStationKeyCapture(onRejected: () => void): void {
     const onKeyDown = (event: KeyboardEvent) => {
       const key = stationKeyOf(event);
       if (key === null) {
-        if (F_KEY.test(event.key) && !event.altKey && (event.ctrlKey || event.shiftKey || event.metaKey)) {
+        if (
+          F_KEY.test(event.key) &&
+          !event.altKey &&
+          (event.ctrlKey || event.shiftKey || event.metaKey)
+        ) {
           event.preventDefault();
         }
         return;
       }
-      if (key === 'Escape' && (modalOpen() || api.resolveKey('Escape').kind === 'none')) return;
+      if (
+        key === 'Escape' &&
+        (modalOpen() ||
+          selectOpen() ||
+          (event.target instanceof HTMLElement &&
+            event.target.closest('[data-manual-scan]')) ||
+          barPanelOpen() ||
+          api.resolveKey('Escape').kind === 'none')
+      )
+        return;
       event.preventDefault();
       event.stopPropagation();
       if (event.repeat) return;

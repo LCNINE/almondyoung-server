@@ -1,12 +1,15 @@
 import type { SalesChannel } from '@packages/event-contracts/streams';
-import { ChannelOrderTranslator } from './channel-order.translator';
+import { ChannelOrderTranslator, lifecycleItemsOf } from './channel-order.translator';
 import {
   ChannelOrderFetchFailure,
   ChannelOrderSource,
   ChannelOrderSnapshot,
+  MarketOrder,
   ReplayableChannelOrderSource,
+  WindowedFetchResult,
   isAcknowledgingSource,
   isReplayableSource,
+  isRescanningSource,
   isWindowedSource,
 } from './channel-order-source.interface';
 import {
@@ -32,8 +35,10 @@ import { OrderProcessingStageError, errorMessage } from './order-processing-stag
  */
 export class TranslatingOrderProvider implements ChannelOrderProvider {
   readonly channel: SalesChannel;
-  /** source 가 구현할 때만 생긴다 — 없는 채널(Medusa·네이버)에서는 `undefined` 라 오케스트레이터가 부르지 않는다. */
+  /** source 가 구현할 때만 생긴다 — 없는 채널(Medusa)에서는 `undefined` 라 오케스트레이터가 부르지 않는다. */
   readonly acknowledgeCollected?: (externalOrderIds: string[]) => Promise<void>;
+  readonly listUnacknowledged?: () => Promise<string[]>;
+  readonly readMarketOrder?: (externalOrderId: string) => Promise<MarketOrder>;
 
   constructor(
     protected readonly source: ChannelOrderSource,
@@ -42,6 +47,17 @@ export class TranslatingOrderProvider implements ChannelOrderProvider {
     this.channel = source.channel;
     if (isAcknowledgingSource(source)) {
       this.acknowledgeCollected = (externalOrderIds) => source.acknowledgeCollected(externalOrderIds);
+      this.listUnacknowledged = source.listUnacknowledged?.bind(source);
+    }
+    if (isRescanningSource(source)) {
+      this.readMarketOrder = async (externalOrderId) => {
+        const snapshot = await source.fetchOrder(externalOrderId);
+        if (!snapshot) return { externalOrderId, lines: [] };
+        const order = marketOrderOf(snapshot);
+        // 빈 줄로 읽으면 팔리는 주문의 수량이 조용히 지워진다.
+        if (!order) throw new Error(`스냅샷에 마켓 줄이 없다: ${externalOrderId}`);
+        return order;
+      };
     }
   }
 
@@ -51,13 +67,12 @@ export class TranslatingOrderProvider implements ChannelOrderProvider {
     // 열린 질의 갈래의 빈 배열에 타입을 준다 — 맨 `[]` 이면 삼항의 결과가 `never[]` 와 합쳐져
     // 아래 `map` 콜백 인자가 암묵적 `any` 가 된다.
     const noFetchFailures: ChannelOrderFetchFailure[] = [];
-    const { snapshots, completedWindowEnd, fetchFailures } = isWindowedSource(this.source)
-      ? await this.source.fetchOrdersInWindow(since)
-      : {
-          snapshots: await this.source.fetchOrders(since),
-          completedWindowEnd: undefined,
-          fetchFailures: noFetchFailures,
-        };
+    const windowed = isWindowedSource(this.source) ? await this.source.fetchOrdersInWindow(since) : undefined;
+    const { snapshots, completedWindowEnd, fetchFailures } = windowed ?? {
+      snapshots: await this.source.fetchOrders(since),
+      completedWindowEnd: undefined,
+      fetchFailures: noFetchFailures,
+    };
 
     const orders: OrderFetchItem[] = [];
     const failures: OrderCollectionFailureItem[] = [];
@@ -96,12 +111,15 @@ export class TranslatingOrderProvider implements ChannelOrderProvider {
       }
     }
 
+    lifecycleEvents.push(...(windowed?.cancelledOrders ?? []).flatMap(lifecycleItemsOf));
+
     return {
       orders,
       failures,
       lifecycleEvents,
       processingFailures,
       ...(completedWindowEnd !== undefined ? { completedWindowEnd } : {}),
+      ...(windowed ? { marketOrders: marketOrdersOf(windowed), caughtUp: windowed.caughtUp } : {}),
     };
   }
 
@@ -109,6 +127,18 @@ export class TranslatingOrderProvider implements ChannelOrderProvider {
     const { outcome } = await this.translator.translate(this.channel, snapshot);
     return outcome;
   }
+}
+
+function marketOrderOf({ externalOrderId, marketStock }: ChannelOrderSnapshot): MarketOrder | undefined {
+  return marketStock && { externalOrderId, lines: marketStock };
+}
+
+/** 번역 결과와 상관없이 본 주문 전부. */
+function marketOrdersOf({ snapshots, cancelledOrders = [] }: WindowedFetchResult): MarketOrder[] {
+  return [
+    ...snapshots.flatMap((snapshot) => marketOrderOf(snapshot) ?? []),
+    ...cancelledOrders.map(({ externalOrderId, lines }) => ({ externalOrderId, lines })),
+  ];
 }
 
 /** 격리 재처리를 지원하는 source 를 감싼 판본. */
@@ -137,7 +167,9 @@ export class ReplayableTranslatingOrderProvider
       return null;
     }
     try {
-      return await this.translator.translate(this.channel, snapshot);
+      const translated = await this.translator.translate(this.channel, snapshot);
+      const marketOrder = marketOrderOf(snapshot);
+      return marketOrder ? { ...translated, marketOrder } : translated;
     } catch (error) {
       // 재시도가 실패 단계를 «조회»와 «번역»으로 가르려면 여기서 태그해야 한다 (스펙 §6.3).
       throw new OrderProcessingStageError('translate', error, snapshot.raw);
