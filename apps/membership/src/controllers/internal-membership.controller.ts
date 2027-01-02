@@ -1,4 +1,4 @@
-import { Controller, Post, Body, HttpCode, HttpStatus, Logger } from '@nestjs/common';
+import { BadRequestException, Controller, Post, Body, HttpCode, HttpStatus, Logger } from '@nestjs/common';
 import { MembershipInternalAuth } from '../shared/decorators/internal-auth.decorator';
 import { AdminOperationsService } from '../services/admin-operations.service';
 import { EntitlementService } from '../services/entitlement.service';
@@ -60,6 +60,19 @@ export class InternalMembershipController {
   async getAllActiveMemberships(): Promise<{ activeUserIds: string[] }> {
     const activeUserIds = await this.entitlementService.getAllActiveUserIds();
     return { activeUserIds };
+  }
+
+  /**
+   * 이용권이 아직 닫히지 않은 회원. 정지 중이거나 결제 결과를 기다리느라 종료일만 지난 회원도 들어간다.
+   * channel-adapter 가 메두사 고객 그룹에서 뺄 사람을 고를 때 쓴다. userIds 를 생략하면 전수.
+   */
+  @Post('memberships/current-holders')
+  @HttpCode(HttpStatus.OK)
+  async getCurrentHolders(@Body() body?: { userIds?: string[] }): Promise<{ userIds: string[] }> {
+    const asked = body?.userIds;
+    if (asked !== undefined && !Array.isArray(asked)) throw new BadRequestException('userIds must be an array');
+    const userIds = await this.entitlementService.getCurrentHolderUserIds(asked);
+    return { userIds };
   }
 
   /**

@@ -78,4 +78,25 @@ export class MembershipServiceClient {
       throw error;
     }
   }
+
+  /**
+   * 이용권이 아직 닫히지 않은 회원 — 정지 중이거나 결제 결과를 기다리는 회원도 들어간다.
+   * 그룹에서 «뺄» 사람을 고르는 기준이라, 목록이 없는 응답을 빈 목록(= 전원 끝남)으로 바꾸지 않고 던진다.
+   */
+  async getCurrentHolderUserIds(userIds?: string[]): Promise<string[]> {
+    const url = `${this.getBaseUrl()}/internal/memberships/current-holders`;
+    try {
+      const response = await firstValueFrom(
+        this.httpService.post<{ userIds?: string[] } | undefined>(url, userIds ? { userIds } : {}, {
+          headers: this.getAuthHeaders(),
+        }),
+      );
+      const holders = response.data?.userIds;
+      if (!Array.isArray(holders)) throw new Error('응답에 userIds 가 없다');
+      return holders;
+    } catch (error) {
+      this.logger.error(`getCurrentHolderUserIds 실패: ${error instanceof Error ? error.message : String(error)}`);
+      throw error;
+    }
+  }
 }

@@ -129,6 +129,13 @@ export class EntitlementService {
   }
 
   /**
+   * 이용권이 아직 닫히지 않은 회원 (정지 중·결제 결과 대기 포함). userIds 를 생략하면 전수.
+   */
+  async getCurrentHolderUserIds(userIds?: string[]): Promise<string[]> {
+    return this.reader.getCurrentHolderUserIds(userIds);
+  }
+
+  /**
    * 여러 사용자의 권한 정보 일괄 조회
    */
   async getBulkUserEntitlements(userIds: string[]) {
